@@ -192,6 +192,10 @@ the same as for cron.
 
 ## Queue workers
 
+For deployments with the outbox enabled, schedule `outbox:relay` and check
+`outbox:status` for the age of pending jobs. See
+[outbox inspection and retry](../reference/queue.md#inspect-and-retry-outbox-jobs).
+
 A worker is meant to exit, so run it under something that starts it again. On
 systemd the framework writes the units for you:
 

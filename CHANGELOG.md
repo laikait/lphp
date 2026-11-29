@@ -13,6 +13,20 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- **SVG Icons module.** Render interface icons, brand logos, flags, and module
+  icons in PHP or Twig. Browse the full catalog at `/icons-demo`.
+  The factory supports semantic aliases, status badges, RTL mirroring, catalog
+  brand colors, and same-page SVG sprites for repeated icons.
+  See [SVG icons](docs/guides/icons.md).
+
+- **Reliable writes and imports.** API idempotency, a durable webhook inbox,
+  audit history, optimistic locking, background CSV imports, and outbox
+  inspection and retry. See the [workflow guides](docs/README.md#guides).
+
+- **Transactional outbox.** Record a queue job in the same transaction as a
+  business change and deliver it after commit with `outbox:relay`. See
+  [Transactional outbox](docs/reference/queue.md#transactional-outbox).
+
 - **`php laika serve`.** Runs the development server in the foreground, the same
   way `composer serve` does (`public/` as the root, the `server` router), so
   Composer is not needed to start the application. `--host` and `--port` default

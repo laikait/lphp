@@ -20,5 +20,6 @@ final class Webhook
         public readonly array $payload,
         public readonly string $body,
         public readonly bool $duplicate = false,
+        public readonly ?string $deliveryKey = null,
     ) {}
 }

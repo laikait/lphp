@@ -195,6 +195,9 @@ namespace beats a shorter one.
 | `App\Engine\OpenApi\OpenApiRoutes` | Internal | |
 | `App\Engine\OpenApi\OpenApiState` | Internal | written by `openapi:docs` and `openapi:auth`; the file's layout is theirs |
 | `App\Engine\OpenApi\SchemaConverter` | Internal | the mapping is documented; the class is not |
+| `App\Engine\Outbox\*` | Internal | |
+| `App\Engine\Outbox\Outbox` | Stable | record jobs in a business transaction and relay committed jobs |
+| `App\Engine\Outbox\OutboxException` | Stable | |
 | `App\Engine\Queue\*` | Internal | |
 | `App\Engine\Queue\Job` | Stable | |
 | `App\Engine\Queue\Queue` | Stable | |
@@ -225,7 +228,7 @@ namespace beats a shorter one.
 | `App\Engine\Security\Signer` | Stable | `hmac()` is for a protocol's own key (S3, webhooks); `sign()` for this application's |
 | `App\Engine\Security\UploadPolicy` | Stable | |
 | `App\Engine\Security\Webhook` | Stable | |
-| `App\Engine\Security\Webhooks` | Stable | `receive()`, `release()`; the formats are configuration |
+| `App\Engine\Security\Webhooks` | Stable | `receive()`, `verify()`, `release()`; the formats are configuration |
 | `App\Engine\Session\*` | Stable | |
 | `App\Engine\Session\SessionId` | Internal | |
 | `App\Engine\Session\SessionManager` | Internal | |
@@ -246,3 +249,7 @@ namespace beats a shorter one.
 | `App\Engine\Template\TemplateSource` | Internal | |
 | `App\Engine\Template\TwigTemplateEngine` | Internal | registered by `Bootstrap` |
 | `App\Engine\Update\*` | Internal | driven only through `framework:update`, `framework:rollback` and `framework:manifest` |
+| `App\Engine\Workflow\*` | Stable | transactional services and the CSV handler contract |
+| `App\Engine\Workflow\UniqueClaim` | Internal | |
+| `App\Engine\Workflow\WorkflowMigration` | Internal | |
+| `App\Engine\Workflow\RunCsvImport` | Internal | persisted queue job |

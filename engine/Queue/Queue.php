@@ -66,9 +66,21 @@ final class Queue
      */
     public function push(Job $job, ?string $queue = null, int $delay = 0): string
     {
+        $queued = $this->prepare($job, $queue, $delay);
+
+        $this->hooks->do('job.queued', $queued, $job);
+
+        $this->store->push($queued);
+
+        return $queued->id;
+    }
+
+    /** @internal Build the same job envelope for the outbox without dispatching it. */
+    public function prepare(Job $job, ?string $queue, int $delay): QueuedJob
+    {
         $this->runner->assertHandleable($job);
 
-        $queued = new QueuedJob(
+        return new QueuedJob(
             id: $this->identifier(),
             queue: $this->name($queue),
             class: $job::class,
@@ -80,12 +92,6 @@ final class Queue
             // is what makes "what did that request cause" answerable.
             correlationId: $this->tracer?->current()->correlationId,
         );
-
-        $this->hooks->do('job.queued', $queued, $job);
-
-        $this->store->push($queued);
-
-        return $queued->id;
     }
 
     /** The same thing, said in the order people think about it. */

@@ -260,7 +260,7 @@ final class BootstrapTest extends TestCase
         // growing a subsystem, which is a deliberate act rather than a drive-by.
         self::assertSame(
             [
-                'app', 'http', 'mail', 'database', 'assets', 'storage', 'cache', 'queue', 'security', 'auth', 'session',
+                'app', 'http', 'mail', 'database', 'assets', 'storage', 'cache', 'outbox', 'workflows', 'queue', 'security', 'auth', 'session',
                 'scheduler', 'system', 'mcp', 'openapi', 'logging', 'observability', 'localization', 'templates', 'modules', 'features',
             ],
             \array_keys($config->all()),

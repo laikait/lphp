@@ -108,11 +108,12 @@ final class QueuedJob
     }
 
     /** Put back, to be tried again after a delay. */
-    public function releasedAfter(int $delay, ?int $now = null): self
+    public function releasedAfter(int $delay, ?int $now = null, ?string $error = null): self
     {
         return $this->with(
             availableAt: ($now ?? \time()) + \max(0, $delay),
             reservedUntil: null,
+            error: $error,
         );
     }
 

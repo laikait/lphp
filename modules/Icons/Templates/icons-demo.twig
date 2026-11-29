@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SVG icon catalog · LPHP</title>
+    <link rel="stylesheet" href="{{ view.asset().module('Icons', 'icons-demo.css') }}">
+    {{ icon_styles() }}
+    <script type="module" src="{{ view.asset().module('Icons', 'icons-demo.js') }}"></script>
+</head>
+<body>
+<header class="site-header"><div class="frame">
+    <a href="{{ home }}" class="brand">{{ icon('box', {size: 20}) }} <span>LPHP</span></a>
+</div></header>
+<main class="frame">
+    <header class="intro">
+        <h1>SVG icon catalog</h1>
+        <p>Search interface icons, brand logos, flags, and module icons. Open an icon’s usage example to copy its Twig or PHP code.</p>
+    </header>
+    <form method="get" action="{{ path }}" class="filters" role="search" aria-label="Filter icons">
+        <label for="icon-query" class="query">Search
+            <span class="input-with-icon">{{ icon('search', {size: 20}) }}
+                <input type="search" id="icon-query" name="q" value="{{ filters.q }}" placeholder="Try camera, checkout, or Bangladesh" maxlength="100">
+            </span>
+        </label>
+        <label for="icon-pack">Pack
+            <select id="icon-pack" name="pack">
+                <option value="">All packs</option>
+                {% for value, label in packs %}
+                    <option value="{{ value }}"{% if filters.pack == value %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label for="icon-style">Style
+            <select id="icon-style" name="variant">
+                <option value="">All styles</option>
+                {% for value, label in variants %}
+                    <option value="{{ value }}"{% if filters.variant == value %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label for="icon-weight">Outline weight
+            <select id="icon-weight" name="weight">
+                {% for value, label in weights %}
+                    <option value="{{ value }}"{% if filters.weight == value %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button class="primary" type="submit">Search</button>
+    </form>
+
+    <details class="preview-guide" id="icon-examples">
+        <summary>Icon examples</summary>
+        {{ icon_sprite('gallery-examples', ['settings']) }}
+        <div class="example-grid">
+            <figure>
+                {{ icon('lphp-demo:save', {size: 34, badge: 'check'}) }}
+                <figcaption>Save alias with a status badge</figcaption>
+            </figure>
+            <figure>
+                <span dir="ltr">{{ icon('arrow-right', {size: 34, flip: 'rtl', label: 'Left-to-right arrow'}) }}</span>
+                <span dir="rtl">{{ icon('arrow-right', {size: 34, flip: 'rtl', label: 'Right-to-left arrow'}) }}</span>
+                <figcaption>Directional icons adapt to RTL</figcaption>
+            </figure>
+            {% if hasBrandExample %}<figure>
+                {{ icon('brand:firefox', {size: 34, color: 'brand', label: 'Firefox'}) }}
+                <figcaption>Catalog brand color</figcaption>
+            </figure>{% endif %}
+            <figure>
+                {{ icon('settings', {size: 34, sprite: 'gallery-examples', weight: 'thin'}) }}
+                {{ icon('settings', {size: 34, sprite: 'gallery-examples', weight: 'bold'}) }}
+                <figcaption>One sprite, two stroke weights</figcaption>
+            </figure>
+        </div>
+    </details>
+
+    <div class="result-bar">
+        <p>{% if count %}Showing {{ first|number_format }}–{{ last|number_format }} of {{ count|number_format }} icons{% else %}No icons found{% endif %}</p>
+        {% if filters.q or filters.pack or filters.variant or filters.weight != 'normal' %}<a href="{{ path }}">Clear filters</a>{% endif %}
+    </div>
+
+    {% if count %}
+        <div class="catalog" aria-label="Icon results">
+        {% for item in results %}
+            <article class="tile">
+                <div class="image">{{ icon(item.name, item.preview) }}</div>
+                <div class="tile-body">
+                    <h2>{{ item.title }}</h2>
+                    <p><code>{{ item.name }}</code><span>{{ item.style }}</span></p>
+                    <details>
+                        <summary>Usage<span class="sr-only"> for {{ item.title }} ({{ item.style }})</span></summary>
+                        <div class="examples">
+                            {% for language, snippet in {'Twig': item.twig, 'PHP': item.php} %}
+                                <div class="example-heading"><strong>{{ language }}</strong><button type="button" data-copy hidden aria-label="Copy {{ language }} for {{ item.title }}">Copy</button></div>
+                                <pre><code data-snippet>{{ snippet }}</code></pre>
+                            {% endfor %}
+                            {% if item.source or item.guidelines or item.license %}
+                                <ul class="sources">
+                                    {% if item.source %}<li><a href="{{ item.source }}">Logo source</a></li>{% endif %}
+                                    {% if item.guidelines %}<li><a href="{{ item.guidelines }}">Brand guidelines</a></li>{% endif %}
+                                    {% if item.license %}<li>{% if item.licenseUrl %}<a href="{{ item.licenseUrl }}">{{ item.license }}</a>{% else %}{{ item.license }}{% endif %}</li>{% endif %}
+                                </ul>
+                            {% endif %}
+                        </div>
+                    </details>
+                </div>
+            </article>
+        {% endfor %}
+        </div>
+        {% if pages > 1 %}
+            <nav class="pagination" aria-label="Icon result pages">
+                {% if previous %}<a href="{{ previous }}" rel="prev">{{ icon('arrow-left', {size: 16}) }} Previous</a>{% endif %}
+                <span>Page {{ page|number_format }} of {{ pages|number_format }}</span>
+                {% if next %}<a href="{{ next }}" rel="next">Next {{ icon('arrow-right', {size: 16}) }}</a>{% endif %}
+            </nav>
+        {% endif %}
+    {% else %}
+        {% if filters.pack == 'brand' and not brandAvailable %}
+            <p class="empty">Install the optional logo pack with <code>composer --working-dir=modules/Icons install</code>.</p>
+        {% else %}
+            <p class="empty">Try a shorter search term or select a different pack or style.</p>
+        {% endif %}
+    {% endif %}
+    <p class="sr-only" role="status" id="copy-status"></p>
+</main>
+</body>
+</html>

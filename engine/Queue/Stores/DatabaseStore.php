@@ -61,9 +61,19 @@ final class DatabaseStore implements QueueStore
 
     public function reserve(string $queue, int $seconds): ?QueuedJob
     {
-        return $this->run(fn(): ?QueuedJob => $this->connection()->transaction(function () use ($queue, $seconds): ?QueuedJob {
+        return $this->reserveNext($seconds, $queue);
+    }
+
+    /** A relay may claim work for any destination queue. */
+    public function reserveNext(int $seconds, ?string $queue = null, ?string $retryId = null): ?QueuedJob
+    {
+        return $this->run(fn(): ?QueuedJob => $this->connection()->transaction(function () use ($queue, $seconds, $retryId): ?QueuedJob {
             $now = \time();
-            $row = $this->available($this->waiting()->where('queue', $queue)->where('available_at', '<=', $now), $now)
+            $waiting = $retryId === null
+                ? $this->waiting()->where('available_at', '<=', $now)
+                : $this->waiting()->where('id', $retryId)->whereNotNull('error');
+            $waiting = $queue === null ? $waiting : $waiting->where('queue', $queue);
+            $row = $this->available($waiting, $now)
                 ->orderBy('available_at')
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -86,6 +96,11 @@ final class DatabaseStore implements QueueStore
         }));
     }
 
+    public function contains(string $id): bool
+    {
+        return $this->run(fn(): bool => $this->jobs()->where('id', $id)->exists());
+    }
+
     public function acknowledge(QueuedJob $job): bool
     {
         return $this->run(fn(): int => $this->reservation($job)->delete()) > 0;
@@ -99,6 +114,7 @@ final class DatabaseStore implements QueueStore
             'available_at' => $job->availableAt,
             'reserved_until' => $job->reservedUntil,
             'reservation' => null,
+            'error' => $job->error,
         ])) > 0;
     }
 
@@ -164,7 +180,7 @@ final class DatabaseStore implements QueueStore
         return true;
     }
 
-    private function connection(): Connection
+    public function connection(): Connection
     {
         return $this->connection ??= ($this->connect)();
     }

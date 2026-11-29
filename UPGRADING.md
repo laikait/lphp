@@ -11,6 +11,14 @@ order. An entry that cannot say who is affected is not finished.
 
 ## To the next release, from 3.0.1
 
+### SVG icons module
+
+The Icons module now registers the template helpers and demo route. In PHP,
+inject `App\Modules\Icons\IconFactory`. The previous factory name resolves to
+the same service after module registration. To install the optional logo pack,
+run `composer --working-dir=modules/Icons install --no-dev`. See the
+[Icons module guide](modules/Icons/README.md).
+
 ### Queue reservations and route access metadata
 
 - Pause queue workers during deployment. For `QUEUE_STORE=database`, run

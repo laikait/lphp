@@ -49,6 +49,8 @@ A real environment variable beats the same name in `.env`.
 | `CACHE_STORE` | `cache.store` | array | array, file, database or null. |
 | `CACHE_CONNECTION` | `cache.connection` | empty (default connection) | Connection for the database cache store. |
 | `CACHE_TTL` | `cache.ttl` | 3600 | Seconds an entry lives when the caller does not say. |
+| `OUTBOX_ENABLED` | `outbox.enabled` | false | Enables the transactional outbox and its migration. |
+| `WORKFLOWS_ENABLED` | `workflows.enabled` | false | Enables workflow migrations and the outbox. |
 | `QUEUE_STORE` | `queue.store` | sync | sync (no worker), file, database or memory. |
 | `QUEUE_CONNECTION` | `queue.connection` | empty (default connection) | Connection for the database queue store. |
 | `QUEUE_NAME` | `queue.queue` | default | Queue a job goes on when it does not say. |
@@ -181,6 +183,18 @@ See [Storage](storage.md).
 | `mail.smtp.password` | `unset` | `MAIL_PASSWORD` |
 | `mail.smtp.timeout` | `30` | — |
 | `mail.sendmail.path` | `'/usr/sbin/sendmail'` | — |
+
+### `outbox`
+
+| Key | Default | Environment variable |
+|---|---|---|
+| `outbox.enabled` | `false` | `OUTBOX_ENABLED` |
+
+### `workflows`
+
+| Key | Default | Environment variable |
+|---|---|---|
+| `workflows.enabled` | `false` | `WORKFLOWS_ENABLED` |
 
 ### `queue`
 

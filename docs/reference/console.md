@@ -189,6 +189,9 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | `queue:work` | Run queued jobs until told to stop. |
 | `queue:status` | What is waiting on each queue, and what has failed. |
 | `queue:failed` | The jobs that gave up; retry or discard them. |
+| `outbox:relay` | Transfer committed outbox jobs to the configured queue. |
+| `outbox:status` | Show pending jobs, their oldest age, and handoff errors. |
+| `outbox:retry <id>` | Retry one deferred outbox job immediately. |
 | `schedule:run` | Run whatever is due this minute. This is what cron calls. |
 | `schedule:list` | Every scheduled task, when it next runs, and what is running now. |
 | `schedule:unlock` | Release a schedule lock held after a machine died mid-run. |

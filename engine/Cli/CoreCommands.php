@@ -31,6 +31,8 @@ use App\Engine\Cli\Commands\NginxMakeCommand;
 use App\Engine\Cli\Commands\OpenApiAuthCommand;
 use App\Engine\Cli\Commands\OpenApiDocsCommand;
 use App\Engine\Cli\Commands\OpenApiExportCommand;
+use App\Engine\Cli\Commands\OutboxOperationsCommand;
+use App\Engine\Cli\Commands\OutboxRelayCommand;
 use App\Engine\Cli\Commands\QueueFailedCommand;
 use App\Engine\Cli\Commands\QueueStatusCommand;
 use App\Engine\Cli\Commands\QueueWorkCommand;
@@ -161,6 +163,20 @@ final class CoreCommands
             ->describe('Compile config/ and the defaults into one cached file.')
             ->flag('clear', 'Delete the cached file instead of building it.')
             ->note('The cache ignores itself when an environment variable it read has changed.');
+
+        $commands->add('outbox:relay', OutboxRelayCommand::class)
+            ->describe('Transfer committed outbox jobs to the queue.')
+            ->option('connection', 'Database connection holding the outbox.')
+            ->option('limit', 'Maximum jobs to transfer in this run.', default: '100');
+
+        $commands->add('outbox:status', [OutboxOperationsCommand::class, 'status'])
+            ->describe('Show pending outbox jobs and recent handoff errors.')
+            ->option('connection', 'Database connection holding the outbox.');
+
+        $commands->add('outbox:retry', [OutboxOperationsCommand::class, 'retry'])
+            ->describe('Immediately retry one deferred outbox job.')
+            ->argument('id', 'ID of the deferred outbox job.')
+            ->option('connection', 'Database connection holding the outbox.');
 
         $commands->add('queue:work', QueueWorkCommand::class)
             ->describe('Run queued jobs until told to stop.')

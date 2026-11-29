@@ -124,6 +124,8 @@ use App\Engine\OpenApi\OpenApiDocs;
 use App\Engine\OpenApi\OpenApiGenerator;
 use App\Engine\OpenApi\OpenApiRoutes;
 use App\Engine\OpenApi\OpenApiState;
+use App\Engine\Outbox\Outbox;
+use App\Engine\Outbox\OutboxException;
 use App\Engine\Queue\Backoff;
 use App\Engine\Queue\JobRunner;
 use App\Engine\Queue\Queue;
@@ -196,6 +198,7 @@ use App\Engine\Template\TwigTemplateEngine;
 use App\Engine\Update\GithubReleaseSource;
 use App\Engine\Update\ReleaseSource;
 use App\Engine\Update\Updater;
+use App\Engine\Workflow\WorkflowMigration;
 
 /**
  * Builds the container and hands back an application that has not run yet.
@@ -608,6 +611,10 @@ final class Bootstrap
         $container->instance(QueueStore::class, $queue->store());
         $container->instance(Backoff::class, self::backoff($settings));
         $container->singleton(Worker::class);
+        $container->singleton(Outbox::class, static fn(): Outbox => new Outbox(
+            $queue,
+            $settings->bool('outbox.enabled') || $settings->bool('workflows.enabled'),
+        ));
 
         // The scheduler. It is built after the queue because a scheduled job is
         // pushed rather than run, and after the console because a scheduled
@@ -1417,6 +1424,22 @@ final class Bootstrap
             $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, QueueReservationMigration::NAME, new QueueReservationMigration($queueTable));
         }
 
+        if ($settings->bool('outbox.enabled') || $settings->bool('workflows.enabled')) {
+            if (($queueTable ?? null) === Outbox::TABLE) {
+                throw new OutboxException('The database queue and the outbox need different tables. Change queue.table in config/queue.php.');
+            }
+
+            $migrations[] = MigrationFile::supplied(
+                Migrator::FRAMEWORK,
+                '2026_11_29_000000_create_outbox_jobs',
+                new QueueTableMigration(Outbox::TABLE, forOutbox: true),
+            );
+        }
+
+        if ($settings->bool('workflows.enabled')) {
+            $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, WorkflowMigration::NAME, new WorkflowMigration());
+        }
+
         return $migrations;
     }
 
@@ -2208,6 +2231,12 @@ final class Bootstrap
                 // A prefix for every key, for when several installations share
                 // one backend. Nothing needs it while the store is a file.
                 'namespace' => '',
+            ],
+            'outbox' => [
+                'enabled' => Env::bool('OUTBOX_ENABLED', false),
+            ],
+            'workflows' => [
+                'enabled' => Env::bool('WORKFLOWS_ENABLED', false),
             ],
             'queue' => [
                 // sync, file, database or memory. See queueStore() for why sync is the

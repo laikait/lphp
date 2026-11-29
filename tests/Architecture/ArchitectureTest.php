@@ -1581,6 +1581,8 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/OpenApiAuthCommand.php',
             'engine/Cli/Commands/OpenApiDocsCommand.php',
             'engine/Cli/Commands/OpenApiExportCommand.php',
+            'engine/Cli/Commands/OutboxRelayCommand.php',
+            'engine/Cli/Commands/OutboxOperationsCommand.php',
             'engine/Cli/Commands/QueueFailedCommand.php',
             'engine/Cli/Commands/QueueStatusCommand.php',
             'engine/Cli/Commands/QueueWorkCommand.php',
@@ -1722,6 +1724,9 @@ final class ArchitectureTest extends TestCase
             // The one generator: module.php, the documented skeleton, plus only the --with parts.
             'module:make',
             'nginx:make',
+            'outbox:relay',
+            'outbox:status',
+            'outbox:retry',
             'queue:failed',
             'queue:status',
             'queue:work',
@@ -2359,7 +2364,7 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
-     * No job ships with the framework.
+     * Business jobs belong to their modules.
      *
      * Jobs are module-owned, which is the same rule that keeps business models,
      * schemas and repositories out of engine/. A framework that ships a job has
@@ -2368,9 +2373,8 @@ final class ArchitectureTest extends TestCase
      */
     public function test_no_job_lives_in_the_engine(): void
     {
-        // Delivery, not work: it sends a message the application composed and
-        // queued itself, and decides nothing about what background work exists.
-        $plumbing = ['engine/Mail/SendMessageJob.php'];
+        // These jobs relay mail or CSV work supplied by an application.
+        $plumbing = ['engine/Mail/SendMessageJob.php', 'engine/Workflow/RunCsvImport.php'];
 
         foreach ($this->engineFiles() as $path) {
             $relative = $this->relative($path);

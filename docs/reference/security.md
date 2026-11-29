@@ -190,6 +190,9 @@ invalidates every signed CSRF token, as above.
 
 ## Receiving webhooks
 
+Use the [webhook inbox](../guides/reliable-writes.md#webhook-inbox) to commit a
+delivery receipt and its background job together.
+
 ```php
 // config/security.php
 return ['webhooks' => [
