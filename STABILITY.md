@@ -209,6 +209,7 @@ namespace beats a shorter one.
 | `App\Engine\Scheduler\Schedule` | Stable | what `ScheduleCollector` returns |
 | `App\Engine\Scheduler\ScheduleCollector` | Stable | |
 | `App\Engine\Scheduler\ScheduleLock` | Stable | a conformance suite defines it |
+| `App\Engine\Scheduler\OwnedScheduleLock` | Stable | optional ownership checks for locks with an expiry |
 | `App\Engine\Scheduler\ScheduleOutcome` | Stable | |
 | `App\Engine\Scheduler\ScheduleResult` | Stable | what `schedule.finished` passes |
 | `App\Engine\Scheduler\SchedulerException` | Stable | |

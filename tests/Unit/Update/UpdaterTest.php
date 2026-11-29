@@ -188,6 +188,55 @@ final class UpdaterTest extends UpdateTestCase
         $this->updater()->rollback();
     }
 
+    public function test_a_missing_release_file_is_refused_before_installation_changes(): void
+    {
+        $plan = $this->plan();
+        $before = $this->contents($this->app);
+        \unlink($this->new->path('engine/Changed.php'));
+
+        try {
+            $this->updater()->apply($plan, $this->new);
+            self::fail('an incomplete release was applied');
+        } catch (UpdateException $error) {
+            self::assertStringContainsString('engine/Changed.php', $error->getMessage());
+        }
+
+        self::assertSame($before, $this->contents($this->app));
+    }
+
+    public function test_a_write_failure_restores_the_files_already_replaced(): void
+    {
+        $plan = $this->plan();
+        \mkdir($this->app . '/templates/partials/nav.twig', 0o755, true);
+
+        try {
+            $this->updater()->apply($plan, $this->new);
+            self::fail('the update wrote over a directory');
+        } catch (UpdateException $error) {
+            self::assertStringContainsString('nav.twig', $error->getMessage());
+        }
+
+        self::assertSame('v1', \file_get_contents($this->app . '/engine/Changed.php'));
+        self::assertFileDoesNotExist($this->app . '/engine/Added.php');
+        self::assertNull($this->updater()->latestBackup());
+    }
+
+    public function test_the_backup_can_be_restored_without_booting_the_application(): void
+    {
+        $backup = $this->updater()->apply($this->plan(), $this->new);
+        $command = [\PHP_BINARY, $this->app . '/' . $backup . '/rollback.php'];
+        $process = \proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        $output = \stream_get_contents($pipes[1]);
+        $errors = \stream_get_contents($pipes[2]);
+        \fclose($pipes[1]);
+        \fclose($pipes[2]);
+
+        self::assertSame(0, \proc_close($process), (string) $errors);
+        self::assertStringContainsString('Restored framework 3.0.0', (string) $output);
+        self::assertSame('v1', \file_get_contents($this->app . '/engine/Changed.php'));
+    }
+
     public function test_an_application_without_a_manifest_has_none_installed(): void
     {
         \unlink($this->app . '/framework.json');

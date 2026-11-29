@@ -44,7 +44,7 @@ new release changes it too, the update **stops and changes nothing**:
 ```
 Changed here (1):
   engine/Http/Cookie.php  (edited here)
-      diff -u engine/Http/Cookie.php system/Runtime/update/3.1.0/lphp/engine/Http/Cookie.php
+      diff -u engine/Http/Cookie.php system/Runtime/update/<download-id>/lphp/engine/Http/Cookie.php
 ```
 
 Compare the two. The lasting fix is to move your change out of `engine/` — into
@@ -60,6 +60,16 @@ Before writing anything, the update copies every file it will replace or delete
 into `system/Backups/framework-<from>-to-<to>-<time>/`. `framework:rollback`
 restores them, deletes the files the update added, and puts `composer.json` and
 `framework.json` back. Rolling back twice undoes the update before that.
+
+The updater checks the release files against the manifest before writing and
+tries to restore the backup if an installation write fails. After an interrupted
+update, the latest backup contains a recovery script that runs with PHP alone.
+Run it from the application directory using the backup path printed by the
+updater.
+
+```bash
+php system/Backups/<backup-directory>/rollback.php
+```
 
 ## After an update
 

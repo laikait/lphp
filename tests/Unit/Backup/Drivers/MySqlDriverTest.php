@@ -10,6 +10,7 @@ use App\Engine\System\Command\CommandExecutor;
 use App\Tests\Fixtures\Modules\Backup\Drivers\MySqlDriver;
 use App\Tests\Fixtures\Modules\Backup\Dsn;
 use App\Tests\Support\TestCase;
+use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
 
 /**
  * There is no real mysqldump here -- a tiny shell script stands in for it,
@@ -18,6 +19,7 @@ use App\Tests\Support\TestCase;
  * without either running a real MySQL server or mocking CommandExecutor,
  * which is final and has nothing to mock through.
  */
+#[RequiresOperatingSystemFamily('Linux')]
 final class MySqlDriverTest extends TestCase
 {
     private string $directory;

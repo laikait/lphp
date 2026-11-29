@@ -115,9 +115,10 @@ writing the same invoices. So the safe way round is the default. A task that
 genuinely may overlap says `->allowOverlapping()`, where the decision sits next
 to the task it affects and shows up in `schedule:list`.
 
-The lock is one system call: creating a file with `x` mode opens it `O_EXCL`,
-which either creates the file or fails, atomically, on NTFS and on every POSIX
-filesystem — the same argument the file queue store makes with `rename()`.
+The file store serializes acquisition and release. Each acquisition has an
+owner token, so a task finishing after its lock expired cannot release a
+successor's lock. Custom stores can implement `OwnedScheduleLock` to provide
+the same guarantee.
 
 **A lock expires**, because a process killed outright releases nothing, and a
 lock with no expiry would stop its task permanently and silently. A crash costs

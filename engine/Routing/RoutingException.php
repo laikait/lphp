@@ -15,6 +15,11 @@ use App\Engine\Error\FrameworkException;
  */
 final class RoutingException extends FrameworkException
 {
+    public static function invalidMetadata(Route $route, string $key, string $expected): self
+    {
+        return new self(\sprintf('Route %s %s requires %s for metadata "%s".', $route->method(), $route->path(), $expected, $key));
+    }
+
     public static function duplicateName(string $name, ?string $owner, ?string $existingOwner): self
     {
         return new self(\sprintf(

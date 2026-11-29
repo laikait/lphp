@@ -127,6 +127,7 @@ use App\Engine\OpenApi\OpenApiState;
 use App\Engine\Queue\Backoff;
 use App\Engine\Queue\JobRunner;
 use App\Engine\Queue\Queue;
+use App\Engine\Queue\QueueReservationMigration;
 use App\Engine\Queue\QueueStore;
 use App\Engine\Queue\QueueTableMigration;
 use App\Engine\Queue\Stores\DatabaseStore as QueueDatabaseStore;
@@ -1402,15 +1403,18 @@ final class Bootstrap
         }
 
         if ($settings->string('queue.store', 'sync') === 'database') {
-            $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, QueueTableMigration::NAME, new QueueTableMigration(
-                $table('queue.table', QueueDatabaseStore::DEFAULT_TABLE),
-            ));
+            $queueTable = $table('queue.table', QueueDatabaseStore::DEFAULT_TABLE);
+            $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, QueueTableMigration::NAME, new QueueTableMigration($queueTable));
         }
 
         if (\in_array('database', self::stringList($settings->get('logging.writers')), true)) {
             $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, LogTableMigration::NAME, new LogTableMigration(
                 $table('logging.database.table', DatabaseWriter::DEFAULT_TABLE),
             ));
+        }
+
+        if (isset($queueTable)) {
+            $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, QueueReservationMigration::NAME, new QueueReservationMigration($queueTable));
         }
 
         return $migrations;

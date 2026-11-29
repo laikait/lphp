@@ -63,6 +63,30 @@ jobs:
         continue-on-error: true
         run: php -d opcache.enable_cli=1 tests/Benchmark/run.php --rounds=5
 
+  Windows:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 #v2
+        with:
+          php-version: '8.2'
+          extensions: intl, mbstring, pdo_sqlite, fileinfo, openssl, curl, sodium, zip
+          coverage: none
+          tools: composer:v2
+
+      - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda #v4
+
+      - name: Tests
+        run: |
+          if (-not $env:OPENSSL_CONF -or -not (Test-Path -LiteralPath $env:OPENSSL_CONF)) {
+            $config = Join-Path $env:RUNNER_TEMP 'lphp-openssl.cnf'
+            Set-Content -LiteralPath $config -Value @('[req]', 'default_bits = 2048') -Encoding ascii
+            $env:OPENSSL_CONF = $config
+          }
+          composer run test
+
   # composer.json says the framework runs on ^8.2. This job is what makes that
   # a claim about the FRAMEWORK rather than about its test suite.
   #

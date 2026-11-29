@@ -15,6 +15,21 @@ use App\Engine\System\SystemException;
  */
 final class SystemdException extends SystemException
 {
+    public static function cronRestoreFailed(\Throwable $install, \Throwable $restore): self
+    {
+        return new self(
+            'The systemd install failed and the schedule:run cron line could not be restored. Restore it with system:cron:install. '
+            . 'Install error: ' . $install::class . '.',
+            0,
+            $restore,
+        );
+    }
+
+    public static function timerCleanupFailed(string $timer, \Throwable $previous): self
+    {
+        return new self('The systemd install failed and the new timer could not be disabled. Check the state of ' . $timer . '.', 0, $previous);
+    }
+
     public static function relativePath(string $path): self
     {
         return new self(\sprintf('The application path must be absolute; "%s" is not.', $path));

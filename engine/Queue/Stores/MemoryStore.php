@@ -75,19 +75,20 @@ final class MemoryStore implements QueueStore
 
     public function acknowledge(QueuedJob $job): bool
     {
-        return $this->remove($job->queue, $job->id);
+        return $this->removeReservation($job);
     }
 
     public function release(QueuedJob $job): bool
     {
-        $this->remove($job->queue, $job->id);
-
-        return $this->push($job);
+        return $this->removeReservation($job) && $this->push($job);
     }
 
     public function fail(QueuedJob $job): bool
     {
-        $this->remove($job->queue, $job->id);
+        if ($job->reservation !== null && !$this->removeReservation($job)) {
+            return false;
+        }
+
         $this->failures[] = $job;
 
         return true;
@@ -141,15 +142,18 @@ final class MemoryStore implements QueueStore
         return true;
     }
 
-    private function remove(string $queue, string $id): bool
+    private function removeReservation(QueuedJob $job): bool
     {
-        $before = \count($this->jobs[$queue] ?? []);
+        $jobs = $this->jobs[$job->queue] ?? [];
+        foreach ($jobs as $index => $current) {
+            if ($current->id === $job->id && $current->holdsReservation($job)) {
+                \array_splice($jobs, $index, 1);
+                $this->jobs[$job->queue] = $jobs;
 
-        $this->jobs[$queue] = \array_values(\array_filter(
-            $this->jobs[$queue] ?? [],
-            static fn(QueuedJob $job): bool => $job->id !== $id,
-        ));
+                return true;
+            }
+        }
 
-        return \count($this->jobs[$queue]) < $before;
+        return false;
     }
 }

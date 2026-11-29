@@ -68,8 +68,7 @@ final class FrameworkUpdateCommand
         }
 
         $old = $installed ?? $this->baseline($current, $source, $baseline);
-        $work = $this->updater->basePath() . '/' . self::WORK . '/' . $target;
-        self::clear($work);
+        $work = $this->updater->basePath() . '/' . self::WORK . '/' . \bin2hex(\random_bytes(8));
 
         $output->line(\sprintf('Fetching %s from %s...', $target, $source->describe()));
         $release = $source->fetch($target, $work);

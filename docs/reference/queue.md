@@ -135,6 +135,10 @@ finishes, so a job that kills whatever picks it up still runs out of tries
 instead of cycling for ever. Counting on success is the obvious way round and
 the wrong one.
 
+The worker records a job that has already used all its attempts as failed
+without running its handler again. Every claim has a reservation token.
+Acknowledgement, release, and failure apply only to the matching active claim.
+
 **Timeout is a reservation, not an interruption.** Stopping a job in the middle
 of a socket read needs `pcntl_alarm`, which is not portable here. What the
 timeout does is bound how long a job may hold its claim, so a hung process
@@ -170,11 +174,9 @@ database.
 
 ## How the file store claims a job safely
 
-The whole design is one system call. Moving a job from `pending/` to `reserved/`
-is a `rename()`, which either succeeds or fails as a single operation on NTFS
-and on every POSIX filesystem — so the loser of a race gets `false` rather than
-a second copy of the job. No lock files, and nothing to leak when a worker is
-killed.
+A per-queue file lock serializes claims and state changes. Job files are moved
+or replaced with `rename()`. The lock is held only during those changes, and
+the operating system releases it if a worker dies.
 
 ```
 system/Queue/

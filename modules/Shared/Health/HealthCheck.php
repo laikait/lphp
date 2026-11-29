@@ -113,6 +113,10 @@ final class HealthCheck
     /** @return array{status: string} */
     private function cache(): array
     {
+        if ($this->config->string('cache.store') === 'null') {
+            return ['status' => 'skipped'];
+        }
+
         return $this->attempt('cache', function (): void {
             $key = 'health.' . \bin2hex(\random_bytes(4));
             $this->cache->set($key, 'ok', 60);

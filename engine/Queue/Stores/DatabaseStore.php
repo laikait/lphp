@@ -61,9 +61,8 @@ final class DatabaseStore implements QueueStore
 
     public function reserve(string $queue, int $seconds): ?QueuedJob
     {
-        $now = \time();
-
-        return $this->run(fn(): ?QueuedJob => $this->connection()->transaction(function () use ($queue, $seconds, $now): ?QueuedJob {
+        return $this->run(fn(): ?QueuedJob => $this->connection()->transaction(function () use ($queue, $seconds): ?QueuedJob {
+            $now = \time();
             $row = $this->available($this->waiting()->where('queue', $queue)->where('available_at', '<=', $now), $now)
                 ->orderBy('available_at')
                 ->orderBy('id')
@@ -76,10 +75,11 @@ final class DatabaseStore implements QueueStore
                 return null;
             }
 
-            $held = $job->reservedFor($seconds, $now);
+            $held = $job->reservedFor($seconds);
             $claimed = $this->available($this->waiting()->where('id', $job->id), $now)->update([
                 'attempts' => $held->attempts,
                 'reserved_until' => $held->reservedUntil,
+                'reservation' => $held->reservation,
             ]);
 
             return $claimed === 1 ? $held : null;
@@ -88,18 +88,17 @@ final class DatabaseStore implements QueueStore
 
     public function acknowledge(QueuedJob $job): bool
     {
-        $this->run(fn() => $this->waiting()->where('id', $job->id)->delete());
-
-        return true;
+        return $this->run(fn(): int => $this->reservation($job)->delete()) > 0;
     }
 
     /** False when the job is no longer on the queue: it was acknowledged, failed or cleared meanwhile. */
     public function release(QueuedJob $job): bool
     {
-        return $this->run(fn(): int => $this->waiting()->where('id', $job->id)->update([
+        return $this->run(fn(): int => $this->reservation($job)->update([
             'attempts' => $job->attempts,
             'available_at' => $job->availableAt,
             'reserved_until' => $job->reservedUntil,
+            'reservation' => null,
         ])) > 0;
     }
 
@@ -108,18 +107,17 @@ final class DatabaseStore implements QueueStore
         $failed = [
             'attempts' => $job->attempts,
             'reserved_until' => null,
+            'reservation' => null,
             'error' => $job->error,
             'failed_at' => \time(),
         ];
 
-        $this->run(function () use ($job, $failed): void {
-            $this->connection()->transaction(function () use ($job, $failed): void {
-                // A job failed straight from a push, never queued, is kept too.
-                if ($this->jobs()->where('id', $job->id)->update($failed) === 0) {
-                    $this->jobs()->insert([...$this->row($job), ...$failed]);
-                }
-            });
-        });
+        if ($job->reservation !== null) {
+            return $this->run(fn(): int => $this->reservation($job)->update($failed)) > 0;
+        }
+
+        // A job that failed before being queued is recorded separately.
+        $this->run(fn() => $this->jobs()->insert([...$this->row($job), ...$failed]));
 
         return true;
     }
@@ -182,6 +180,15 @@ final class DatabaseStore implements QueueStore
         return $this->jobs()->whereNull('failed_at');
     }
 
+    private function reservation(QueuedJob $job): QueryBuilder
+    {
+        return $this->waiting()
+            ->where('id', $job->id)
+            ->whereNotNull('reservation')
+            ->where('reservation', $job->reservation)
+            ->where('reserved_until', '>', \time());
+    }
+
     /** Narrowed to jobs nobody holds: never reserved, or reserved and lapsed. */
     private function available(QueryBuilder $query, int $now): QueryBuilder
     {
@@ -226,6 +233,7 @@ final class DatabaseStore implements QueueStore
             'available_at' => $job->availableAt,
             'reserved_until' => $job->reservedUntil,
             'created_at' => $job->createdAt,
+            'reservation' => $job->reservation,
             'error' => $job->error,
             'correlation_id' => $job->correlationId,
         ];
@@ -255,6 +263,7 @@ final class DatabaseStore implements QueueStore
             'attempts' => $integer($row['attempts'] ?? null) ?? 0,
             'availableAt' => $integer($row['available_at'] ?? null) ?? 0,
             'reservedUntil' => $integer($row['reserved_until'] ?? null),
+            'reservation' => $row['reservation'] ?? null,
             'createdAt' => $integer($row['created_at'] ?? null) ?? 0,
             'error' => $row['error'] ?? null,
             'correlationId' => $row['correlation_id'] ?? null,

@@ -59,18 +59,21 @@ final class Worker
             return JobOutcome::Idle;
         }
 
+        if ($job->attempts > \max(1, $options->tries)) {
+            return $this->handleFailure($job, QueueException::attemptsExhausted(), $options, attemptStarted: false);
+        }
+
         $this->limitRuntime($options->timeout);
 
         try {
             $this->runner->run($job);
-            $this->queue->store()->acknowledge($job);
-
-            return JobOutcome::Completed;
         } catch (\Throwable $e) {
             return $this->handleFailure($job, $e, $options);
         } finally {
             $this->limitRuntime(0);
         }
+
+        return $this->queue->store()->acknowledge($job) ? JobOutcome::Completed : JobOutcome::LostReservation;
     }
 
     /** Why the last run() ended: "12 jobs", "3600s", "memory (130M used)", "the queue is empty". */
@@ -148,21 +151,19 @@ final class Worker
      * on the application's behalf, and an application that knows the difference
      * can say so by catching its own exception and not throwing.
      */
-    private function handleFailure(QueuedJob $job, \Throwable $e, WorkerOptions $options): JobOutcome
+    private function handleFailure(QueuedJob $job, \Throwable $e, WorkerOptions $options, bool $attemptStarted = true): JobOutcome
     {
         $willRetry = $job->attempts < \max(1, $options->tries);
 
         $this->hooks->do('job.failed', $e, $job, $willRetry);
 
         if ($willRetry) {
-            $this->queue->store()->release($job->releasedAfter($this->backoff->after($job->attempts)));
-
-            return JobOutcome::Released;
+            return $this->queue->store()->release($job->releasedAfter($this->backoff->after($job->attempts)))
+                ? JobOutcome::Released
+                : JobOutcome::LostReservation;
         }
 
-        $this->queue->store()->fail($job->failedWith($e));
-
-        return JobOutcome::Failed;
+        return $this->queue->store()->fail($job->failedWith($e, $attemptStarted)) ? JobOutcome::Failed : JobOutcome::LostReservation;
     }
 
     /**

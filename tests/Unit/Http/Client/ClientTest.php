@@ -176,6 +176,15 @@ final class ClientTest extends TestCase
         $this->client()->get('https://example.com/loop');
     }
 
+    public function test_a_query_only_redirect_preserves_the_path(): void
+    {
+        $this->fake->push(302, '', ['Location' => '?page=2']);
+        $this->fake->push(200);
+        $this->client()->get('https://example.com/reports/list?page=1');
+
+        self::assertSame('https://example.com/reports/list?page=2', $this->sent(1)->url);
+    }
+
     // ---- retries -----------------------------------------------------------
 
     public function test_a_server_error_is_retried_with_a_doubling_wait(): void

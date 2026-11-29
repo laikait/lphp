@@ -427,6 +427,10 @@ final class Client
 
         $path = \is_array($parts) ? ($parts['path'] ?? '/') : '/';
 
+        if (\str_starts_with($location, '?')) {
+            return $origin . $path . $location;
+        }
+
         return $origin . \substr($path, 0, (int) \strrpos($path, '/') + 1) . $location;
     }
 

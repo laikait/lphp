@@ -174,6 +174,13 @@ final class SqlSourceTest extends TestCase
 
         self::assertSame([1, 2], $query->whereNotNull('ownerId')->orderBy('id')->column('id'));
         self::assertSame([3], $query->whereNull('ownerId')->column('id'));
+        self::assertSame([3], $query->whereIs('ownerId', null)->column('id'));
+        self::assertSame([1, 2], $query->whereNot('ownerId', null)->orderBy('id')->column('id'));
+        $owner = $query->whereNotNull('ownerId')->orderBy('id')->value('ownerId');
+        self::assertContains(3, $query->whereNot('ownerId', $owner)->column('id'));
+        self::assertContains(3, $query->whereNotIn('ownerId', [$owner])->column('id'));
+        self::assertContains(3, $query->whereIn('ownerId', [$owner, null])->column('id'));
+        self::assertNotContains(3, $query->whereNotIn('ownerId', [$owner, null])->column('id'));
         self::assertSame([1, 2], $query->whereIn('id', [1, 2])->orderBy('id')->column('id'));
         self::assertSame([3], $query->whereNotIn('id', [1, 2])->column('id'));
         self::assertSame([2], $query->whereLike('name', 'grace%')->column('id'));

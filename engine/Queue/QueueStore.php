@@ -44,13 +44,13 @@ interface QueueStore
      */
     public function reserve(string $queue, int $seconds): ?QueuedJob;
 
-    /** Done with it: take it off the queue for good. */
+    /** Finish the job while this reservation still owns it. */
     public function acknowledge(QueuedJob $job): bool;
 
-    /** Put it back, with whatever availableAt the envelope now carries. */
+    /** Put the job back with its new availableAt while this reservation still owns it. */
     public function release(QueuedJob $job): bool;
 
-    /** Take it off the queue and keep it in the failed list. */
+    /** Record a failure. For a reserved job, the reservation must still own it. */
     public function fail(QueuedJob $job): bool;
 
     /** @return list<QueuedJob> */

@@ -6,7 +6,9 @@ namespace App\Tests\Unit\Auth;
 
 use App\Engine\Auth\AuthGuard;
 use App\Engine\Routing\Route;
+use App\Engine\Routing\RoutingException;
 use App\Tests\Support\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Reading what a route asks for.
@@ -39,17 +41,29 @@ final class AuthGuardTest extends TestCase
     public function test_nothing_declared_is_no_capabilities(): void
     {
         self::assertSame([], AuthGuard::capabilitiesFor($this->route([])));
-        self::assertSame([], AuthGuard::capabilitiesFor($this->route(['can' => ''])));
-        self::assertSame([], AuthGuard::capabilitiesFor($this->route(['can' => null])));
-        self::assertSame([], AuthGuard::capabilitiesFor($this->route(['can' => true])));
     }
 
-    public function test_rubbish_inside_a_list_is_ignored_rather_than_believed(): void
+    /** @return array<string, array{string, mixed}> */
+    public static function invalidMetadata(): array
     {
-        self::assertSame(
-            ['invoice.void'],
-            AuthGuard::capabilitiesFor($this->route(['can' => ['invoice.void', '', null, 7]])),
-        );
+        return [
+            'empty permission' => ['can', ''],
+            'null permission' => ['can', null],
+            'boolean permission' => ['can', true],
+            'empty list' => ['can', []],
+            'partially invalid list' => ['can', ['invoice.void', '', null, 7]],
+            'string auth' => ['auth', 'yes'],
+            'integer auth' => ['auth', 1],
+        ];
+    }
+
+    #[DataProvider('invalidMetadata')]
+    public function test_access_metadata_is_rejected_during_registration(string $key, mixed $value): void
+    {
+        $this->expectException(RoutingException::class);
+        $this->expectExceptionMessage('metadata "' . $key . '"');
+
+        $this->route([$key => $value]);
     }
 
     /** A capability implies a login: checking one against a guest is a login prompt. */
@@ -60,18 +74,8 @@ final class AuthGuardTest extends TestCase
         self::assertFalse(AuthGuard::isProtected($this->route([])));
     }
 
-    /**
-     * Only `true` means true.
-     *
-     * 'auth' => 'yes' is somebody believing they protected a route. Treating a
-     * truthy value as protection would make the same mistake silently, but so
-     * would treating it as public -- which is why route:list and
-     * security:check both print what each route actually resolved to.
-     */
-    public function test_auth_is_only_on_when_it_is_exactly_true(): void
+    public function test_auth_can_be_explicitly_disabled(): void
     {
-        self::assertFalse(AuthGuard::isProtected($this->route(['auth' => 'yes'])));
-        self::assertFalse(AuthGuard::isProtected($this->route(['auth' => 1])));
         self::assertFalse(AuthGuard::isProtected($this->route(['auth' => false])));
     }
 }

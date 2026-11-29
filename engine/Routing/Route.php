@@ -91,6 +91,26 @@ final class Route
     public function meta(array $metadata): self
     {
         $this->assertMutable('meta');
+
+        if (\array_key_exists('auth', $metadata) && !\is_bool($metadata['auth'])) {
+            throw RoutingException::invalidMetadata($this, 'auth', 'a boolean');
+        }
+
+        if (\array_key_exists('can', $metadata)) {
+            $can = $metadata['can'];
+            $permissions = \is_string($can) ? [$can] : $can;
+
+            if (!\is_array($permissions) || !\array_is_list($permissions) || $permissions === []) {
+                throw RoutingException::invalidMetadata($this, 'can', 'a permission or a nonempty list of permissions');
+            }
+
+            foreach ($permissions as $permission) {
+                if (!\is_string($permission) || \trim($permission) === '') {
+                    throw RoutingException::invalidMetadata($this, 'can', 'nonempty permission names');
+                }
+            }
+        }
+
         $this->metadata = [...$this->metadata, ...$metadata];
 
         return $this;

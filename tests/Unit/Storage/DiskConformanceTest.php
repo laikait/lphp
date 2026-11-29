@@ -178,12 +178,13 @@ final class DiskConformanceTest extends TestCase
     public function test_names_that_need_encoding(\Closure $make): void
     {
         $disk = $make();
-        $path = 'docs/rapport final+v2 (copy)/ঢাকা #1?.txt';
+        $suffix = $disk instanceof LocalDisk && \PHP_OS_FAMILY === 'Windows' ? '.txt' : '?.txt';
+        $path = 'docs/rapport final+v2 (copy)/ঢাকা #1' . $suffix;
         $disk->put($path, 'ok');
 
         self::assertSame('ok', $disk->get($path));
         self::assertSame([$path], $disk->files('docs'));
-        self::assertSame('https://cdn.example/m/docs/rapport%20final%2Bv2%20%28copy%29/' . \rawurlencode('ঢাকা') . '%20%231%3F.txt', $disk->url($path));
+        self::assertSame('https://cdn.example/m/docs/rapport%20final%2Bv2%20%28copy%29/' . \rawurlencode('ঢাকা #1' . $suffix), $disk->url($path));
     }
 
     /** @param \Closure(): Disk $make */

@@ -66,6 +66,14 @@ final class HealthSliceTest extends TestCase
         self::assertSame('no-store', $this->health()->header('Cache-Control'));
     }
 
+    public function test_a_disabled_cache_is_skipped(): void
+    {
+        $response = $this->health(['cache' => ['store' => 'null']]);
+
+        self::assertSame(200, $response->status());
+        self::assertSame(['status' => 'skipped'], self::body($response)['checks']['cache'] ?? null);
+    }
+
     public function test_a_failing_database_answers_503(): void
     {
         $response = $this->health(['database' => self::BROKEN_DATABASE]);

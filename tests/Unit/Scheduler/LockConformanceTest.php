@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Scheduler;
 
 use App\Engine\Scheduler\Locks\FileLock;
 use App\Engine\Scheduler\Locks\MemoryLock;
+use App\Engine\Scheduler\OwnedScheduleLock;
 use App\Engine\Scheduler\ScheduleLock;
 use App\Tests\Support\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -34,11 +35,7 @@ final class LockConformanceTest extends TestCase
     public static function tearDownAfterClass(): void
     {
         foreach (self::$directories as $directory) {
-            foreach (\glob($directory . \DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
-                @\unlink($file);
-            }
-
-            @\rmdir($directory);
+            self::removeTemporaryDirectory($directory);
         }
 
         self::$directories = [];
@@ -130,13 +127,17 @@ final class LockConformanceTest extends TestCase
     {
         $lock = $make();
 
-        self::assertTrue($lock->acquire('invoice:send-reminders', 1));
-        self::assertFalse($lock->acquire('invoice:send-reminders', 1), 'it is held while it is fresh');
+        self::assertInstanceOf(OwnedScheduleLock::class, $lock);
+        self::assertTrue($lock->acquire('invoice:send-reminders', 2, 'first'));
+        self::assertFalse($lock->acquire('invoice:send-reminders', 60, 'second'), 'it is held while it is fresh');
 
         \sleep(2);
 
         self::assertNull($lock->heldUntil('invoice:send-reminders'), 'an expired lock is not held');
-        self::assertTrue($lock->acquire('invoice:send-reminders', 60), 'and can be taken over');
+        self::assertTrue($lock->acquire('invoice:send-reminders', 60, 'second'), 'and can be taken over');
+        self::assertFalse($lock->release('invoice:send-reminders', 'first'));
+        self::assertFalse($lock->acquire('invoice:send-reminders', 60, 'third'));
+        self::assertTrue($lock->release('invoice:send-reminders', 'second'));
     }
 
     /** @param \Closure(): ScheduleLock $make */

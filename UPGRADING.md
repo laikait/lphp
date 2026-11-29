@@ -11,6 +11,15 @@ order. An entry that cannot say who is affected is not finished.
 
 ## To the next release, from 3.0.1
 
+### Queue reservations and route access metadata
+
+- Pause queue workers during deployment. For `QUEUE_STORE=database`, run
+  `php laika migrate` before serving traffic or starting the new workers.
+  The migration adds the reservation column to existing queue tables.
+- Route `auth` metadata accepts a boolean. Route `can` metadata accepts a
+  permission name or a nonempty list of names. Omit `can` for a route without a
+  capability requirement.
+
 ### Stability levels
 
 - **Changed:** every API [`STABILITY.md`](STABILITY.md) marked Experimental is

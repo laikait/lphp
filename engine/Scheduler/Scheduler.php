@@ -123,20 +123,27 @@ final class Scheduler
         }
 
         $locking = $schedule->guardsAgainstOverlap($this->lockSeconds);
+        $owner = null;
 
-        if ($locking && !$this->lock->acquire($schedule->id(), $schedule->locksFor($this->lockSeconds))) {
-            return $this->announce(new ScheduleResult(
-                $schedule,
-                ScheduleOutcome::Skipped,
-                $this->stillRunning($schedule),
-            ));
+        if ($locking) {
+            $seconds = $schedule->locksFor($this->lockSeconds);
+            $acquired = $this->lock instanceof OwnedScheduleLock
+                ? $this->lock->acquire($schedule->id(), $seconds, $owner = \bin2hex(\random_bytes(16)))
+                : $this->lock->acquire($schedule->id(), $seconds);
+
+            if (!$acquired) {
+                return $this->announce(new ScheduleResult(
+                    $schedule,
+                    ScheduleOutcome::Skipped,
+                    $this->stillRunning($schedule),
+                ));
+            }
         }
-
-        $this->hooks->do('schedule.started', $schedule);
 
         $started = \microtime(true);
 
         try {
+            $this->hooks->do('schedule.started', $schedule);
             [$outcome, $message, $output] = $this->execute($schedule);
 
             $result = new ScheduleResult(
@@ -159,7 +166,11 @@ final class Scheduler
             $this->hooks->do('schedule.failed', $e, $schedule);
         } finally {
             if ($locking) {
-                $this->lock->release($schedule->id());
+                if ($this->lock instanceof OwnedScheduleLock) {
+                    $this->lock->release($schedule->id(), $owner);
+                } else {
+                    $this->lock->release($schedule->id());
+                }
             }
         }
 

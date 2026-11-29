@@ -37,7 +37,7 @@ final class TranslationCatalogTest extends LocalizationTestCase
         $directory = $this->directory(['en.php' => []]);
         $catalog = new TranslationCatalog($directory);
 
-        self::assertSame($directory . '/en.php', $catalog->file(TranslationCatalog::ROOT, 'en'));
+        self::assertSame(\str_replace('\\', '/', $directory) . '/en.php', $catalog->file(TranslationCatalog::ROOT, 'en'));
         self::assertNull($catalog->file(TranslationCatalog::ROOT, 'bn'));
         self::assertNull($catalog->file(TranslationCatalog::ROOT, '../en'));
         self::assertNull($catalog->file(TranslationCatalog::ROOT, 'en/../../config'));

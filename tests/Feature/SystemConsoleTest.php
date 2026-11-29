@@ -21,6 +21,7 @@ use App\Engine\System\SystemConfig;
 use App\Engine\System\Systemd\SystemdManager;
 use App\Tests\Fixtures\System\MemoryCronTable;
 use App\Tests\Support\TestCase;
+use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
 
 /**
  * The system:* commands through the real console kernel.
@@ -58,7 +59,7 @@ final class SystemConsoleTest extends TestCase
     }
 
     /** The systemd commands against a temporary directory and a systemctl that only succeeds. */
-    private function fakeSystemd(): void
+    private function fakeSystemd(bool $available = true): void
     {
         $this->units = \sys_get_temp_dir() . '/lphp-console-systemd-' . \bin2hex(\random_bytes(4));
         \mkdir($this->units);
@@ -67,7 +68,7 @@ final class SystemConsoleTest extends TestCase
 
         $this->app->container()->instance(
             SystemdManager::class,
-            new SystemdManager(new ServiceManager(new CommandExecutor(), ServicePolicy::none(), $this->units . '/systemctl'), $this->units, runtimeDirectory: null, privileged: true),
+            new SystemdManager(new ServiceManager(new CommandExecutor(), ServicePolicy::none(), $this->units . '/systemctl'), $this->units, runtimeDirectory: $available ? null : $this->units . '/missing', privileged: true),
         );
     }
 
@@ -168,11 +169,11 @@ final class SystemConsoleTest extends TestCase
 
     public function test_systemd_units_are_printed_with_the_steps_to_install_them(): void
     {
-        [$status, $output] = $this->console('system:systemd:generate', '--user=www-data', '--queue=default,billing');
+        [$status, $output] = $this->console('system:systemd:generate', '--user=www-data', '--queue=default,billing', '--php=/usr/bin/php8.3');
 
         self::assertSame(0, $status);
         self::assertStringContainsString($this->prefix() . '-worker@.service', $output);
-        self::assertStringContainsString('ExecStart=' . \PHP_BINARY, $output);
+        self::assertStringContainsString('ExecStart=/usr/bin/php8.3 ', $output);
         self::assertStringContainsString('queue:work --queue=%i', $output);
         self::assertStringContainsString('OnCalendar=*-*-* *:*:00', $output);
         self::assertStringContainsString(
@@ -181,6 +182,7 @@ final class SystemConsoleTest extends TestCase
         );
     }
 
+    #[RequiresOperatingSystemFamily('Linux')]
     public function test_systemd_install_will_not_run_the_scheduler_twice(): void
     {
         $this->fakeSystemd();
@@ -201,6 +203,21 @@ final class SystemConsoleTest extends TestCase
         self::assertSame("MAILTO=\"\"\n", $this->crontab->contents);
     }
 
+    public function test_a_failed_systemd_install_restores_the_existing_cron_job(): void
+    {
+        $this->fakeSystemd(available: false);
+        [$status, $output] = $this->console('system:cron:install');
+        self::assertSame(0, $status, $output);
+        $before = $this->crontab->contents;
+
+        [$status, $output] = $this->console('system:systemd:install', '--user=www-data', '--replace-cron');
+
+        self::assertSame(1, $status, $output);
+        self::assertStringContainsString('Restored the schedule:run cron line.', $output);
+        self::assertSame($before, $this->crontab->contents);
+    }
+
+    #[RequiresOperatingSystemFamily('Linux')]
     public function test_systemd_install_can_leave_the_scheduler_to_cron(): void
     {
         $this->fakeSystemd();
@@ -213,6 +230,7 @@ final class SystemConsoleTest extends TestCase
         self::assertNotNull((new CronManager($this->crontab, 'console-test'))->job(ScheduleRunJob::ID), 'the cron line stays');
     }
 
+    #[RequiresOperatingSystemFamily('Linux')]
     public function test_systemd_units_are_removed(): void
     {
         $this->fakeSystemd();

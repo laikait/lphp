@@ -22,7 +22,7 @@ $routes->get('/visits', static function (Session $session): array {
 | `get($key, $default = null)` · `set($key, $value)` · `has()` · `forget()` | read and write |
 | `flash($key, $value)` | keep it for this request and the next |
 | `now($key, $value)` | this request only; stored nowhere |
-| `regenerate()` | same data, new id — on login |
+| `regenerate()` | same data, new id |
 | `invalidate()` | no data, new id — on logout |
 | `clear()` | discard everything stored |
 
@@ -112,8 +112,8 @@ reset the absolute clock.**
 ## Logging in and out
 
 ```php
-$session->regenerate();   // same data, new id -- call this on login
-$session->invalidate();   // no data, new id -- call this on logout
+$auth->login($identity);   // sign in with a new session id
+$auth->logout();           // clear authentication and invalidate the session
 ```
 
 Changing the id is the defence against **session fixation**: an attacker who

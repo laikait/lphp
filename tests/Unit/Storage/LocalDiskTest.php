@@ -22,7 +22,7 @@ final class LocalDiskTest extends TestCase
 
     protected function tearDown(): void
     {
-        \exec('rm -rf ' . \escapeshellarg($this->base));
+        self::removeTemporaryDirectory($this->base);
     }
 
     /**

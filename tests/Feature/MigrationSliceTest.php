@@ -167,7 +167,7 @@ final class MigrationSliceTest extends TestCase
         [$status, $output] = $this->console($app, 'migrate');
         self::assertSame(0, $status, $output);
         self::assertMatchesRegularExpression(
-            '/framework:2026_09_19_000000_create_sessions.*\n.*framework:2026_09_19_000001_create_cache.*\n.*framework:2026_09_19_000002_create_jobs.*\n.*framework:2026_09_19_000003_create_logs.*\n.*Customers/',
+            '/framework:2026_09_19_000000_create_sessions.*\n.*framework:2026_09_19_000001_create_cache.*\n.*framework:2026_09_19_000002_create_jobs.*\n.*framework:2026_09_19_000003_create_logs.*\n.*framework:2026_09_19_000004_add_queue_reservation.*\n.*Customers/',
             $output,
         );
 
