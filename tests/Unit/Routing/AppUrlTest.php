@@ -50,7 +50,16 @@ final class AppUrlTest extends TestCase
 
     public function test_a_malformed_address_is_refused(): void
     {
-        foreach (['example.com', 'ftp://example.com', 'https://example.com/?a=1', 'https://exa mple.com'] as $bad) {
+        foreach ([
+            'example.com',
+            'ftp://example.com',
+            'https://example.com/?a=1',
+            'https://example.com/#section',
+            'https://exa mple.com',
+            'https://example.com@other.example',
+            'https://example.com\other.example',
+            "https://example.com/\0path",
+        ] as $bad) {
             try {
                 new AppUrl($bad, $this->router());
                 self::fail($bad . ' was accepted.');

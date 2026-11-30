@@ -160,9 +160,41 @@ final class ClientTest extends TestCase
     {
         $this->fake->push(302, '', ['Location' => 'https://cdn.example.net/file'])->push(200);
 
-        $this->client()->withToken('secret')->get('https://api.example.com/file');
+        $this->client()->withToken('secret')->withHeaders(['X-Api-Key' => 'fixture'])->accept('application/json')
+            ->get('https://api.example.com/file');
 
         self::assertNull($this->sent(1)->header('Authorization'));
+        self::assertNull($this->sent(1)->header('X-Api-Key'));
+        self::assertSame('application/json', $this->sent(1)->header('Accept'));
+    }
+
+    public function test_a_cross_origin_redirect_cannot_forward_a_body(): void
+    {
+        foreach ([307, 308] as $status) {
+            $this->fake->push($status, '', ['Location' => 'https://other.example.net/receive']);
+
+            try {
+                $this->client()->asForm()->post('https://api.example.com/submit', ['field' => 'fixture']);
+                self::fail('The client followed a redirect with a body.');
+            } catch (HttpClientException $failure) {
+                self::assertStringContainsString('forward a request body to another origin', $failure->getMessage());
+            }
+        }
+
+        self::assertCount(2, $this->fake->sent());
+    }
+
+    public function test_redirects_can_be_disabled_even_for_the_same_origin(): void
+    {
+        $this->fake->push(302, '', ['Location' => '/other']);
+
+        try {
+            $this->client()->withoutRedirects()->asForm()->post('https://api.example.com/submit', ['field' => 'fixture']);
+            self::fail('The client followed a redirect with redirects disabled.');
+        } catch (HttpClientException $failure) {
+            self::assertStringContainsString('does not follow redirects', $failure->getMessage());
+            self::assertCount(1, $this->fake->sent());
+        }
     }
 
     public function test_redirects_are_limited(): void

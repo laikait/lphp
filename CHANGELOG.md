@@ -13,6 +13,18 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- **Database-managed Accounts roles.** Define role capabilities with a JSON
+  access map and manage assignments through `accounts:role:*` commands.
+  [Database-managed account roles](docs/guides/starter-modules.md#database-managed-account-roles)
+
+- **Public URL lookup.** Absolute links can read the application's address from
+  an existing database settings table. `accounts:bootstrap --url` accepts a
+  one-off address. [Public URL settings](docs/reference/configuration.md#public-application-url)
+
+- `module:enable` and `module:disable` manage activation of installed modules
+  from the CLI. They check dependencies before saving local overrides.
+  [Module activation settings](docs/reference/modules.md#switch-installed-modules-from-the-cli)
+
 - **Shared rate limits and scheduler locks.** Redis and SQL backends sit beside
   the default file stores. Shared scheduler backends retain one claim per
   scheduled task and UTC minute. [Configuration](docs/operations/shared-coordination.md)
@@ -138,8 +150,7 @@ public, is in [`STABILITY.md`](STABILITY.md).
   `auth.password_reset_requested`, `auth.password_reset` and
   `auth.email_verified`. See [Authentication](docs/reference/auth.md#password-reset-and-email-verification).
 - **Social login.** Sign in with Google, Microsoft, Apple, GitHub, Facebook or
-  any OpenID Connect issuer, configured under `auth.social.providers`; the
-  Shared module declares `/auth/{provider}` and its callback. The
+  any OpenID Connect issuer, configured under `auth.social.providers`. The
   authorization-code flow with PKCE, `state` and `nonce`, kept in an encrypted
   cookie so Apple's cross-site POST works. The `id_token` is verified against
   the issuer's published keys (RS/ES 256–512, written in as `Auth\Social\Jwt`)
@@ -213,6 +224,10 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Changed
 
+- **Accounts owns the bundled OAuth routes.** It provides SQL account links,
+  opt-in social registration, and a browser two-factor challenge. The
+  provider callback URLs and route names are preserved. Installations using
+  a custom user provider can register their own routes. [Upgrade instructions](UPGRADING.md#social-sign-in-routes)
 - **Every public API is Stable.** Everything [`STABILITY.md`](STABILITY.md)
   marked Experimental is now Stable: changing it takes a deprecation in a minor
   release and a major version. Internal classes and persisted formats are
@@ -241,6 +256,13 @@ public, is in [`STABILITY.md`](STABILITY.md).
   [Errors](docs/reference/errors.md#the-debug-page-whoops).
 
 ### Security
+
+- Updated the Twig minimum version and excluded affected Symfony Filesystem
+  versions. Accounts now revokes browser sessions and pending sign-ins after
+  password resets and supports administrator access changes and suspension.
+  HTTP redirects protect request bodies and custom headers across origins.
+  Workspace exports enforce current read access, and unknown shared storage
+  backend settings fail at bootstrap.
 
 - **Logins are throttled by the framework.** `AuthManager::attempt()` and
   `verify()` count failed passwords per account and address (`5/15m`), per

@@ -187,7 +187,7 @@ them.
 | Refusal | Means |
 |---|---|
 | **missing** | required and not installed — with a "did you mean" when it is plausibly a typo |
-| **disabled** | installed, but listed in `modules.disabled`. A different fix from "missing", so a different message |
+| **disabled** | Installed but inactive. Enable the required module before its dependent. |
 | **version conflict** | installed, and its `version()` does not fit the constraint |
 | **circular** | no order exists; the circle is printed: `A -> B -> A` |
 
@@ -288,8 +288,31 @@ every other module may rely on it without declaring so.
 A module can include a `module.opt-in` marker beside `module.php`. Discovery
 records the marker and the module stays inactive until its config namespace
 sets `enabled` to `true`. For example, `config/Accounts.php` enables Accounts.
-An entry in `modules.disabled` still takes precedence. Clear the discovery
-cache after adding or removing a marker.
+Without a local override, an entry in `modules.disabled` takes precedence.
+Clear the discovery cache after adding or removing a marker.
+
+### Switch installed modules from the CLI
+
+```bash
+php laika module:enable Accounts
+php laika module:enable Workspaces
+php laika module:list
+php laika module:disable Workspaces
+```
+
+Use the module ID shown by `module:list`. The commands store local overrides
+in `system/Runtime/module-activation.json`, and the next boot reads them even
+with configuration and discovery caches active. These overrides take
+precedence over an opt-in module's `enabled` flag and `modules.disabled`.
+Keep deployment settings in PHP files if you need to manage module activation
+without local overrides. Set `modules.runtime` to `false` to use only those
+declarative settings.
+
+The commands check module dependencies before saving a change. Enable
+required modules first, and disable dependents first. `Shared` stays active.
+On multiple hosts, apply the same switches to each installation and restart
+long-running workers so they load the new state. Run `php laika migrate`
+separately after enabling a module that needs tables.
 
 **Nothing about resolution is cached.** Switching a module off never needs the
 cache cleared. The discovery cache holds only what discovery found — ids and

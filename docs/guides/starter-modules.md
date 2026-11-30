@@ -1,15 +1,30 @@
 # Accounts, Workspaces, and Transfers
 
 These three starters live under `modules/`. Each is opt-in, so a fresh
-installation works without their routes, tables, or services. Enable each
-starter through a PHP file with the matching capitalized name in `config/`.
-The existing `modules.disabled` setting takes precedence.
+installation works without their routes, tables, or services. Use the
+commands for the modules you want.
+
+```bash
+php laika module:enable Accounts
+php laika module:enable Workspaces
+php laika module:enable Transfers
+```
+
+The commands save local activation settings. Use the matching PHP files
+below for other module options or declarative deployments.
+[Module activation settings](../reference/modules.md#switch-installed-modules-from-the-cli)
 
 The starters use the default SQL connection. Configure `DB_DSN` or
 `config/database.php` and run `php laika migrate` after enabling them.
 If the application uses a config or discovery cache, run `php laika cache:clear`
 after deployment and rebuild those caches as usual. Use `php laika module:list`
 and `php laika route:list` to confirm what is active.
+
+Every starter endpoint has a route name. Pass the name and any path
+parameters to `url()`, for example
+`url('workspaces.members.index', ['workspace' => $id])`. To see the names
+for an enabled starter, run `php laika route:list --module=Workspaces` and
+check the NAME column.
 
 ## Accounts
 
@@ -23,8 +38,9 @@ return [
 ];
 ```
 
-Set `APP_URL` to the application's public URL and set `APP_KEY`. Configure mail
-delivery for invitations, registration verification, and password resets.
+Set `APP_KEY` and configure the public URL through `APP_URL`, `app.url`, or
+`app.url_database`. Configure mail delivery for invitations, registration
+verification, and password resets. [Public URL settings](../reference/configuration.md#public-application-url)
 Accounts installs its SQL `UserProvider`. Applications using a different
 provider can enable Workspaces and Transfers with Accounts left inactive.
 The default link routes are `password.reset` and `email.verify`.
@@ -34,25 +50,40 @@ php laika migrate
 php laika accounts:bootstrap admin@example.com
 ```
 
+For a one-off invitation, pass the address you use to open the application.
+
+```bash
+php laika accounts:bootstrap admin@example.com --url=http://localhost/lphp
+```
+
 Open the printed setup link to create the first administrator, and treat the
 link as a credential. The invitation expires in 24 hours. The command can
 replace an expired invitation until the first administrator redeems one.
-After setup, administrators can invite members and promote existing accounts.
+After setup, administrators can invite members, grant or remove administrator
+access, and suspend or reactivate accounts. At least one active administrator
+must remain.
 Account invitations verify possession of the emailed link. With public
 registration enabled, new accounts receive a verification link and can resend
 it from their profile.
+
+Accounts, role assignments, and invitations record `created_at` as Unix
+seconds. Renewing an expired first-administrator invitation keeps its
+original creation time.
 
 | Method and path | Fields or purpose |
 |---|---|
 | `GET /accounts/csrf` | Fetch a CSRF token for a cookie-based client |
 | `POST /accounts/sign-in` | `email`, `password`. Returns 202 when a factor is required |
+| `GET /accounts/challenge` | Open the two-factor form during a pending sign-in |
 | `POST /accounts/challenge` | `code`, either TOTP or a recovery code |
-| `POST /accounts/register` | `email`, `name`, `password`. Requires public registration |
-| `GET/POST /accounts/accept` | The link opens a form. Submit `token`, `name`, and `password` |
+| `GET /auth/{provider}` | Start sign-in with a configured OAuth provider |
+| `GET/POST /auth/{provider}/callback` | Finish the provider callback and prompt for two-factor authentication when required |
+| `POST /accounts/register` | `email`, `first_name`, optional `middle_name` and `last_name`, and `password`. Requires public registration |
+| `GET/POST /accounts/accept` | The link opens a form. Submit `token`, `first_name`, optional `middle_name` and `last_name`, and `password` |
 | `POST /accounts/password/forgot` | `email` |
 | `GET/POST /accounts/password/reset` | The link opens a form. Submit `token` and `password` |
 | `GET/POST /accounts/email/verify` | The link opens a confirmation form. Submit `token` |
-| `GET/PATCH /accounts/me` | Read the profile or update `name` |
+| `GET/PATCH /accounts/me` | Read the profile or update any of `first_name`, `middle_name`, and `last_name` |
 | `POST /accounts/me/sign-out` | End the current session |
 | `POST /accounts/me/password` | `current_password`, new `password`, and `code` when TOTP is enabled |
 | `POST /accounts/me/email/send` | Resend verification for the current account |
@@ -61,13 +92,73 @@ it from their profile.
 | `POST /accounts/me/totp/recovery` or `/totp/disable` under `/accounts/me` | `current_password` and a factor code if enrolled |
 | `GET /accounts/admin` | Administrator listing, up to 100 accounts from `?offset=0` |
 | `POST /accounts/admin/invite` | `email`. Sends a member invitation |
-| `POST /accounts/admin/{id}/promote` | `current_password` and a factor code if enrolled |
+| `POST /accounts/admin/{id}/promote` or `/accounts/admin/{id}/demote` | Change administrator access using `current_password` and a factor code if enrolled |
+| `POST /accounts/admin/{id}/suspend` or `/accounts/admin/{id}/reactivate` | Set account access using `current_password` and a factor code if enrolled |
 
 Use the current cookie jar for consecutive browser requests. Send the
 `X-CSRF-Token` header or the `_token` form field on state changes, and
 refresh the token after sign-in and sign-out. Account API responses are JSON.
+The browser challenge form redirects to the requested local page after sign-in.
 New passwords accept 12 to 72 bytes. TOTP secrets are encrypted with
 `APP_KEY` at rest. Store returned recovery codes securely.
+
+`first_name` is required. Each name field accepts up to 120 characters.
+Omitted fields stay as they are on a profile update. Send an empty value or
+JSON `null` to clear an optional field. Profile and administrator responses
+include the individual fields and a combined display `name`. A request that
+supplies only the legacy `name` field saves the whole value in `first_name`
+and clears the optional fields.
+
+Changing or resetting a password, changing administrator access, or
+suspending an account invalidates its existing browser sessions, pending
+two-factor challenges, and password reset links. Reactivated accounts sign
+in again.
+
+Configure `auth.social.providers` to enable sign-in with an OAuth provider.
+An existing account can link on its first sign-in when both Accounts and the
+provider have verified the same email address. Later sign-ins use the stored
+provider identity. Set `auth.social.register` to allow new members to join with
+a provider-verified email address. Those accounts start without a password and
+can set one through password reset. [OAuth configuration](../reference/auth.md#signing-in-with-google-microsoft-apple-github-or-facebook)
+
+### Database-managed account roles
+
+Run `php laika migrate` with Accounts enabled. The migration adds
+`starter_account_role_definitions` with `role` and `access` columns. Each
+account assignment remains a row in `starter_account_roles`.
+
+Save the access map in a JSON file. This example assumes a module declares
+the four `support` capabilities.
+
+```json
+{
+  "support": {
+    "create": true,
+    "read": true,
+    "update": true,
+    "delete": false
+  }
+}
+```
+
+```bash
+php laika accounts:role:set support support-access.json
+php laika accounts:role:grant ada@example.com support
+php laika accounts:role:list
+php laika accounts:role:revoke ada@example.com support
+```
+
+The set command accepts nested objects with boolean capability values.
+Every capability in the file must be declared by an enabled module. A
+`true` value grants that capability. A `false` value leaves it ungranted by
+this role. Grants from all assigned roles are combined. Routes still check
+capabilities such as `support.read` through `can`.
+
+Run `accounts:role:set` again to update the role for every assigned account.
+The updated grants apply on the next authenticated request. A file containing
+`{}` clears the role's grants. Granting or revoking an assignment requires the
+affected account to sign in again. Code-defined role names such as
+`accounts.admin` are reserved and their permissions are set in `module.php`.
 
 ## Workspaces
 
@@ -181,6 +272,9 @@ workspace. Files are downloaded through the authenticated endpoint. The
 worker also reloads the owner and checks current permissions before
 processing.
 
+Workspace exports require both `workspace.transfers` and `workspace.read`
+when requested, when generated, and when downloaded.
+
 For application-specific types, define `imports` and `exports` maps in
 `config/Transfers.php`. Map each name to `['scope' => 'account', 'handler'
 => YourClass::class]` or use `'workspace'` for tenant data. Import handlers
@@ -200,8 +294,8 @@ according to your retention needs.
 
 ## Disable or remove a starter
 
-Set its config `enabled` value to `false` to stop registering its routes and
-services. Shut down or drain queued work owned by the module before removing
+Run `php laika module:disable Accounts` or substitute the relevant module ID.
+The next boot skips its routes and services. Shut down or drain queued work owned by the module before removing
 its directory. Clean up transfer files before removing Transfers and retain
 or archive application data as appropriate. Run any intended migration
 rollback while its module and migration files are still active. Refresh

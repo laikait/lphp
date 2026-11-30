@@ -14,7 +14,6 @@ use App\Engine\Module\ModuleContext;
 use App\Engine\Routing\RouteCollector;
 use App\Engine\Template\TemplateManager;
 use App\Engine\Storage\Storage;
-use App\Modules\Shared\Auth\SocialSignIn;
 use App\Modules\Shared\Health\HealthCheck;
 use App\Modules\Shared\Storage\FileDownload;
 
@@ -34,7 +33,7 @@ return static function (ModuleContext $module): void {
     $module
         ->name('Shared')
         ->version('0.1.0')
-        ->description('The front page, /health, signed file links, social sign-in, and where repositories store their data.');
+        ->description('The front page, /health, signed file links, and where repositories store their data.');
 
     // GET /health's thresholds, as Shared.health.* (config/Shared.php to change them).
     $module->config(['health' => [
@@ -91,13 +90,5 @@ return static function (ModuleContext $module): void {
         // Where a local disk's temporaryUrl() points: a signed link, refused
         // with 403 when changed and 410 once expired, before the handler runs.
         $routes->get('/files/{disk}', FileDownload::class)->name(Storage::ROUTE)->meta(['signed' => true]);
-
-        // Sign in with the providers under auth.social.providers; a 404 for
-        // any other. The callback takes POST too, because Apple posts it from
-        // its own site -- without a CSRF token, so the check is off there and
-        // the sign-in's own state check is what protects it.
-        $routes->get('/auth/{provider}', [SocialSignIn::class, 'redirect'])->name('social.redirect')->meta(['rate_limit' => '30/1m']);
-        $routes->get('/auth/{provider}/callback', [SocialSignIn::class, 'callback'])->name('social.callback')->meta(['rate_limit' => '30/1m']);
-        $routes->post('/auth/{provider}/callback', [SocialSignIn::class, 'callback'])->meta(['rate_limit' => '30/1m', 'csrf' => false]);
     });
 };

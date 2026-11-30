@@ -88,6 +88,35 @@ already caches it, a typo is a parse error on the line where it happened, and
 your editor can complete the constants it names. A format that needs a parser
 buys you a parser.
 
+## Public application URL
+
+Laika uses the public address for absolute links such as account invitations,
+password resets, and OAuth callbacks. Set `APP_URL` in the environment or
+`.env`, or set `'url'` in `config/app.php`. The PHP setting takes precedence
+over `APP_URL`. Include the subdirectory when the app is mounted under one.
+
+If the address lives in a database, point `config/app.php` at the existing
+settings table:
+
+```php
+return [
+    'url_database' => [
+        'table' => 'settings',
+        'connection' => null, // null uses the default connection
+        'key_column' => 'name',
+        'key' => 'app.url',
+        'value_column' => 'value',
+    ],
+];
+```
+
+Use one row for the key, for example `name = 'app.url'` with
+`value = 'https://example.com/shop'`. Set the column names and key to match
+your table. Laika looks up the row when an absolute link is needed and the
+configured URL is empty. Only the lookup settings are stored in the
+configuration cache. Restrict writes to the URL row to trusted administrators
+because the address receives account invitation, reset, and OAuth links.
+
 ## Configuring a module
 
 A module's id is a path, and a subfolder in `config/` matches it:

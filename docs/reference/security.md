@@ -402,9 +402,9 @@ what is dangerous depends on where a value ends up. Before a handler runs:
   other `Host` header is refused with 400. It is empty by default, which
   `security:check` warns about.
 
-Absolute links (password reset, email verification, OAuth callbacks) are built
-from `APP_URL`, never from the `Host` header, so a forged `Host` cannot put the
-attacker's domain into a link the application emails.
+Absolute links for password resets, email verification, and OAuth callbacks
+use the configured public address. This keeps their destination independent
+of the client-supplied `Host` header. [Public URL settings](configuration.md#public-application-url)
 
 ## Headers
 

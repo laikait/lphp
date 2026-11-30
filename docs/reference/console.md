@@ -154,6 +154,8 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | `about` | Summarise this application: version, modules, routes, connections. |
 | `help` | List the available commands, or explain one of them. |
 | `module:list` | Discovered modules, in the order they load. |
+| `module:enable <name>` | Activate an installed module on this installation. |
+| `module:disable <name>` | Deactivate an installed module while keeping its files and database tables. |
 | `module:make` | Create `modules/<Name>/module.php`, or `modules/<Group>/<Name>/module.php`. Never overwrites. See [below](#modulemake). |
 | `route:list` | Every registered route and its owning module. |
 | `openapi:export` | The OpenAPI description of the routes marked with `openapi` meta, to stdout or `--file`; see [OpenAPI](openapi.md). |

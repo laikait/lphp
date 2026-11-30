@@ -32,12 +32,14 @@ final class Identity
     /**
      * @param list<string>         $roles
      * @param array<string, mixed> $attributes
+     * @param array<string, list<string>> $storedRoles Explicit grants keyed by the assigned storage-backed role.
      */
     public function __construct(
         public readonly string $id,
         public readonly string $name = '',
         public readonly array $roles = [],
         public readonly array $attributes = [],
+        public readonly array $storedRoles = [],
     ) {}
 
     /**
@@ -82,6 +84,7 @@ final class Identity
     /** @param list<string> $roles */
     public function withRoles(array $roles): self
     {
+        // A new role scope (such as a workspace membership) has its own grants.
         return new self($this->id, $this->name, $roles, $this->attributes);
     }
 

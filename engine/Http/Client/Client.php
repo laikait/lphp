@@ -74,6 +74,7 @@ final class Client
         private readonly bool $publicOnly = false,
         private readonly ?\Closure $sleep = null,
         private readonly ?\Closure $resolve = null,
+        private readonly bool $followRedirects = true,
     ) {}
 
     // ---- configuring -------------------------------------------------------
@@ -134,6 +135,12 @@ final class Client
     public function publicOnly(): self
     {
         return $this->with(publicOnly: true);
+    }
+
+    /** Refuse redirects from an endpoint that carries sensitive request data. */
+    public function withoutRedirects(): self
+    {
+        return $this->with(followRedirects: false);
     }
 
     // ---- sending -----------------------------------------------------------
@@ -274,6 +281,10 @@ final class Client
                 return $response;
             }
 
+            if (!$this->followRedirects) {
+                throw HttpClientException::redirectRefused($request->url, 'This request does not follow redirects.');
+            }
+
             if ($hop >= self::MAX_REDIRECTS) {
                 throw HttpClientException::tooManyRedirects($request->url, self::MAX_REDIRECTS);
             }
@@ -284,12 +295,19 @@ final class Client
                 ? $request->asGet()->withUrl($next)
                 : $request->withUrl($next);
 
-            // Credentials go to the host they were meant for and no further.
             if (!$sameOrigin) {
+                if ($request->body !== '') {
+                    throw HttpClientException::redirectRefused($request->url, 'The redirect would forward a request body to another origin.');
+                }
+
+                // Only forward headers that carry ordinary content preferences.
+                // Applications may put credentials in headers with custom names.
                 $request = new ClientRequest(
                     $request->method,
                     $request->url,
-                    \array_filter($request->headers, static fn(string $name): bool => !\in_array(\strtolower($name), ['authorization', 'cookie', 'proxy-authorization'], true), \ARRAY_FILTER_USE_KEY),
+                    \array_filter($request->headers, static fn(string $name): bool => \in_array(\strtolower($name), [
+                        'accept', 'accept-encoding', 'accept-language', 'range', 'user-agent',
+                    ], true), \ARRAY_FILTER_USE_KEY),
                     $request->body,
                     $request->timeout,
                 );
@@ -481,6 +499,7 @@ final class Client
         ?int $retryDelay = null,
         ?bool $retryAlways = null,
         ?bool $publicOnly = null,
+        ?bool $followRedirects = null,
     ): self {
         return new self(
             $this->transport,
@@ -496,6 +515,7 @@ final class Client
             $publicOnly ?? $this->publicOnly,
             $this->sleep,
             $this->resolve,
+            $followRedirects ?? $this->followRedirects,
         );
     }
 }

@@ -1578,6 +1578,7 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/MigrateStatusCommand.php',
             'engine/Cli/Commands/ModuleListCommand.php',
             'engine/Cli/Commands/ModuleMakeCommand.php',
+            'engine/Cli/Commands/ModuleToggleCommand.php',
             'engine/Cli/Commands/NginxMakeCommand.php',
             'engine/Cli/Commands/OpenApiAuthCommand.php',
             'engine/Cli/Commands/OpenApiDocsCommand.php',
@@ -1722,6 +1723,8 @@ final class ArchitectureTest extends TestCase
             'about',
             'help',
             'module:list',
+            'module:enable',
+            'module:disable',
             // The one generator: module.php, the documented skeleton, plus only the --with parts.
             'module:make',
             'nginx:make',
@@ -3462,7 +3465,7 @@ final class ArchitectureTest extends TestCase
         \sort($methods);
 
         self::assertSame(
-            ['__construct', 'allows', 'authorize', 'capabilitiesFor', 'denies', 'grantsFor'],
+            ['__construct', 'allows', 'authorize', 'capabilitiesFor', 'denies', 'grantsFor', 'hasCapability', 'hasDeclaredRole'],
             $methods,
             'Authorizer gained a method. If it takes a callback, it has become a Gate: a decision '
             . 'registered in code rather than declared as data, which is the thing the specification '
@@ -3755,7 +3758,8 @@ final class ArchitectureTest extends TestCase
      * request pays for two stats per module again, invisibly, because nothing
      * breaks.
      *
-     * ModuleRegistry is exempt for the one file it owns, the cache itself.
+     * ModuleRegistry and ModuleActivation read their own state files, which
+     * are outside the module directories.
      */
     public function test_only_discovery_probes_module_directories(): void
     {
@@ -3766,6 +3770,7 @@ final class ArchitectureTest extends TestCase
 
             if (!\str_contains($relative, 'engine/Module/')
                 || \str_ends_with($relative, 'engine/Module/ModuleDiscovery.php')
+                || \str_ends_with($relative, 'engine/Module/ModuleActivation.php')
                 || \str_ends_with($relative, 'engine/Module/ModuleRegistry.php')) {
                 continue;
             }

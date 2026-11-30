@@ -97,13 +97,14 @@ final class TwoFactor
         }
 
         if (!$this->isEnabled($account)) {
-            $this->auth->login($account->identity);
+            $this->auth->loginAccount($account);
 
             return TwoFactorResult::LoggedIn;
         }
 
         $this->sessions->session()->setReserved(self::PENDING, [
             'id' => $account->identity->id,
+            'revision' => $account->sessionRevision,
             'until' => $this->now() + self::TTL,
             'tries' => 0,
         ]);
@@ -172,7 +173,7 @@ final class TwoFactor
 
         $this->limiter?->clear($throttle);
         $this->sessions->session()->forgetReserved(self::PENDING);
-        $this->auth->login($account->identity);
+        $this->auth->loginAccount($account);
 
         if ($recovered) {
             $this->hooks?->do('auth.recovery_code_used', $account->identity, \count($accounts->recoveryCodes($account)));
@@ -258,7 +259,8 @@ final class TwoFactor
 
         $account = $this->provider->byId($pending['id']);
 
-        return $account !== null && $account->active ? $account : null;
+        return $account !== null && $account->active && $account->sessionRevision === ($pending['revision'] ?? null)
+            ? $account : null;
     }
 
     private function countFailure(): void

@@ -42,14 +42,14 @@ final class OpenApiRoutes
             return;
         }
 
-        $routes = [$spec => OpenApiEndpoint::class];
+        $routes = [$spec => ['openapi', OpenApiEndpoint::class]];
 
         if ($docs !== null) {
             $page = [
-                $docs => [OpenApiDocs::class, 'page'],
-                $docs . '/swagger-ui.css' => [OpenApiDocs::class, 'css'],
-                $docs . '/swagger-ui-bundle.js' => [OpenApiDocs::class, 'bundle'],
-                $docs . '/docs.js' => [OpenApiDocs::class, 'script'],
+                $docs => ['openapi.docs', [OpenApiDocs::class, 'page']],
+                $docs . '/swagger-ui.css' => ['openapi.docs.css', [OpenApiDocs::class, 'css']],
+                $docs . '/swagger-ui-bundle.js' => ['openapi.docs.bundle', [OpenApiDocs::class, 'bundle']],
+                $docs . '/docs.js' => ['openapi.docs.script', [OpenApiDocs::class, 'script']],
             ];
 
             // openapi.route = '/docs' and openapi.docs = 'docs/' would put the
@@ -80,18 +80,8 @@ final class OpenApiRoutes
             }
         }
 
-        $names = [$spec => 'openapi'];
-
-        if ($docs !== null) {
-            $names[$docs] = 'openapi.docs';
-        }
-
-        foreach ($routes as $path => $handler) {
-            $route = $router->add(new Route('GET', $path, $handler))->meta($meta);
-
-            if (isset($names[$path])) {
-                $route->name($names[$path]);
-            }
+        foreach ($routes as $path => [$name, $handler]) {
+            $router->add(new Route('GET', $path, $handler))->name($name)->meta($meta);
         }
     }
 

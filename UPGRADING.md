@@ -11,6 +11,47 @@ order. An entry that cannot say who is affected is not finished.
 
 ## To the next release, from 3.0.1
 
+### Security hardening
+
+- Refresh existing dependency lockfiles with
+  `composer update twig/twig symfony/filesystem --with-dependencies`.
+- For a fresh Accounts installation, run `php laika migrate`. If the database
+  already recorded `2026_11_30_000100_create_accounts` before this change,
+  update its schema in place before serving traffic. Add `active` (boolean,
+  default true, required) and `session_nonce` (nullable string of length 32)
+  to `starter_accounts`, and index `starter_account_roles.role`. The migrator
+  skips migrations already recorded. Existing Accounts browser sessions, pending
+  two-factor challenges, and password reset links require renewal.
+- If `starter_accounts` still has a `name` column, rename it to
+  `first_name` and add nullable `middle_name` and `last_name` string columns
+  of length 120. Renaming preserves existing display names as entered.
+- Add `created_at` to any existing Accounts tables that lack it
+  (`starter_accounts`, `starter_account_roles`, and `starter_account_invites`).
+  Use a big integer for Unix seconds and backfill existing rows before making
+  the column required.
+- Check `security.counters` and `scheduler.lock` on every node. Unknown
+  values stop bootstrap.
+- The HTTP client refuses cross-origin redirects that would forward a request
+  body. Point integrations that use such redirects directly at the intended
+  destination. OAuth token endpoints must answer at the configured URL.
+- Workspace export policies must permit both `workspace.transfers` and
+  `workspace.read` for the requester.
+
+### Database-managed account roles
+
+Run `php laika migrate` with Accounts enabled to create the role definitions
+table and mark database-backed assignments separately. Existing Accounts
+assignments continue resolving through their module role definitions.
+
+### Social sign-in routes
+
+The bundled social sign-in routes load with Accounts. Existing Accounts
+installations need `php laika migrate` to create the account-link table.
+Keep the callback URLs already registered with your OAuth providers.
+Applications that use a custom user provider can register the OAuth routes
+in their own module and continue to use the engine's `SocialLogin` service.
+[Authentication reference](docs/reference/auth.md#signing-in-with-google-microsoft-apple-github-or-facebook)
+
 ### SVG icons module
 
 The Icons module now registers the template helpers and demo route. In PHP,

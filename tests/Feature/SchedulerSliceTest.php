@@ -8,6 +8,7 @@ use App\Engine\Cli\CommandDispatcher;
 use App\Engine\Cli\CommandRegistry;
 use App\Engine\Cli\ConsoleKernel;
 use App\Engine\Cli\Output;
+use App\Engine\Config\ConfigurationException;
 use App\Engine\Core\Application;
 use App\Engine\Core\ExecutionContext;
 use App\Engine\Error\ErrorHandler;
@@ -72,15 +73,12 @@ final class SchedulerSliceTest extends TestCase
         );
     }
 
-    /** A lock that locks nothing is not a configuration this framework offers. */
-    public function test_an_unknown_lock_falls_back_to_the_file_lock(): void
+    public function test_an_unknown_lock_rejects_the_configuration(): void
     {
-        $lock = $this->application(['scheduler' => ['lock' => 'zookeeper']])
-            ->boot()
-            ->container()
-            ->get(ScheduleLock::class);
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessage('scheduler.lock');
 
-        self::assertStringStartsWith('file ', $lock->describe());
+        $this->application(['scheduler' => ['lock' => 'redi']])->boot();
     }
 
     // ---- a module's schedules --------------------------------------------------

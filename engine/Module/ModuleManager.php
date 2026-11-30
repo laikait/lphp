@@ -104,6 +104,7 @@ final class ModuleManager
         private readonly McpRegistry $mcp = new McpRegistry(),
         private readonly TranslationCatalog $translations = new TranslationCatalog(),
         private readonly TemplateHelpers $templateHelpers = new TemplateHelpers(),
+        private readonly ?ModuleActivation $activation = null,
     ) {}
 
     public function registry(): ModuleRegistry
@@ -267,26 +268,47 @@ final class ModuleManager
                 continue;
             }
 
-            $context = new ModuleContext($definition);
-            $context->enterStage(ModuleStage::Loading);
-
-            $this->timed('load', $definition->id, static function () use ($definition, $context): void {
-                /** @var mixed $entry */
-                $entry = require $definition->entryFile;
-
-                if (!$entry instanceof \Closure) {
-                    throw ModuleException::entryMustReturnClosure(
-                        $definition->id,
-                        $definition->entryFile,
-                        \get_debug_type($entry),
-                    );
-                }
-
-                $entry($context);
+            $this->timed('load', $definition->id, function () use ($definition): void {
+                $this->registry->setContext(self::declare($definition));
             });
-
-            $this->registry->setContext($context);
         }
+    }
+
+    private static function declare(ModuleDefinition $definition): ModuleContext
+    {
+        $context = new ModuleContext($definition);
+        $context->enterStage(ModuleStage::Loading);
+
+        /** @var mixed $entry */
+        $entry = (static fn(string $file): mixed => require $file)($definition->entryFile);
+        if (!$entry instanceof \Closure) {
+            throw ModuleException::entryMustReturnClosure($definition->id, $definition->entryFile, \get_debug_type($entry));
+        }
+
+        $entry($context);
+
+        return $context;
+    }
+
+    /**
+     * Check the proposed dependency graph without registering services or
+     * running boot callbacks.
+     *
+     * @param array<string, bool> $switches
+     */
+    public function validateActivation(array $switches): void
+    {
+        $this->discover();
+        $preview = new ModuleRegistry();
+        foreach ($this->registry->installed() as $definition) {
+            $preview->add($definition);
+        }
+        $this->configureDisabled($preview, $switches);
+        foreach ($preview->definitions() as $definition) {
+            $preview->setContext($this->registry->context($definition->id) ?? self::declare($definition));
+        }
+
+        (new DependencyResolver())->resolve($preview->contexts(), $preview->disabledIds());
     }
 
     /**
@@ -305,30 +327,34 @@ final class ModuleManager
 
         $this->disabledApplied = true;
 
-        foreach ($this->registry->installed() as $definition) {
-            if ($definition->id !== ModuleDefinition::SHARED && $definition->optIn
-                && !$this->config->bool($definition->id . '.enabled')) {
-                $this->registry->disable($definition->id);
-            }
-        }
+        $this->configureDisabled($this->registry, $this->activation?->read() ?? []);
+    }
 
-        /** @var mixed $configured */
+    /** @param array<string, bool> $switches */
+    private function configureDisabled(ModuleRegistry $registry, array $switches): void
+    {
         $configured = $this->config->get('modules.disabled', []);
 
-        if (!\is_array($configured)) {
-            return;
-        }
-
-        foreach ($configured as $id) {
+        foreach (\is_array($configured) ? $configured : [] as $id) {
             if (!\is_string($id) || $id === '') {
                 continue;
             }
-
             if ($id === ModuleDefinition::SHARED) {
                 throw ModuleException::sharedCannotBeDisabled();
             }
-
-            $this->registry->disable($id);
+            if (!($switches[$id] ?? false) || !$registry->has($id)) {
+                $registry->disable($id);
+            }
+        }
+        if (($switches[ModuleDefinition::SHARED] ?? true) === false) {
+            throw ModuleException::sharedCannotBeDisabled();
+        }
+        foreach ($registry->installed() as $definition) {
+            $enabled = $switches[$definition->id]
+                ?? (!$definition->optIn || $this->config->bool($definition->id . '.enabled'));
+            if ($definition->id !== ModuleDefinition::SHARED && !$enabled) {
+                $registry->disable($definition->id);
+            }
         }
     }
 

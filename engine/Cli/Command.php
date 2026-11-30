@@ -35,6 +35,8 @@ final class Command
 
     private string $description = '';
 
+    private bool $requiresModules = true;
+
     /** @var list<string> */
     private array $notes = [];
 
@@ -61,6 +63,20 @@ final class Command
         $this->description = $description;
 
         return $this;
+    }
+
+    /** @internal Core commands that repair module state can run before module boot. */
+    public function withoutModules(): self
+    {
+        $this->requiresModules = false;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function requiresModules(): bool
+    {
+        return $this->requiresModules;
     }
 
     /** A paragraph shown under the synopsis by `help <command>`. */

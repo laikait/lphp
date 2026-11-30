@@ -114,6 +114,7 @@ the defaults with no environment variable set.
 | `app.debug` | `false` | `APP_DEBUG` |
 | `app.timezone` | `'UTC'` | `APP_TIMEZONE` |
 | `app.url` | `null` | `APP_URL` |
+| `app.url_database` | `null` | —. Optional [database lookup](configuration.md#public-application-url) for absolute links |
 | `app.memory_limit` | `null` | `MEMORY_LIMIT` |
 | `app.max_execution_time` | `null` | `MAX_EXECUTION_TIME` |
 | `app.editor` | `null` | `APP_EDITOR` |
@@ -383,6 +384,7 @@ for PHP configuration files and multi-host deployment.
 |---|---|---|
 | `modules.paths` | `['modules']` | — |
 | `modules.disabled` | `[]` | — |
+| `modules.runtime` | `true` (apply local `module:enable` and `module:disable` overrides) | — |
 
 ### `features`
 

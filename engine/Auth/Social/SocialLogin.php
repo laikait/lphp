@@ -35,8 +35,7 @@ use App\Engine\Security\Signer;
  * An account with two-factor turned on is not logged in by the provider alone:
  * attempt() answers ChallengeRequired and TwoFactor::challenge() finishes it.
  *
- * The Shared module declares both routes, so configuring a provider under
- * auth.social.providers is all a fresh application needs.
+ * The Accounts module supplies these routes and a SQL user provider.
  *
  * **The flow is the authorization-code flow with PKCE.** The state, the PKCE
  * verifier and the OpenID nonce are made here, kept in a short-lived cookie
@@ -257,7 +256,7 @@ final class SocialLogin
             return TwoFactorResult::Failed;
         }
 
-        $this->auth->login($account->identity);
+        $this->auth->loginAccount($account);
 
         return TwoFactorResult::LoggedIn;
     }

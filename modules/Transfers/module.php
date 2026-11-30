@@ -39,13 +39,13 @@ return static function (ModuleContext $module): void {
     });
     $module->routes(static function (RouteCollector $routes): void {
         $routes->group('/transfers', static function (RouteCollector $routes): void {
-            $routes->get('', [TransferEndpoints::class, 'listing']);
-            $routes->get('/catalog', [TransferEndpoints::class, 'catalog']);
-            $routes->post('/imports/{type}', [TransferEndpoints::class, 'startImport'])->meta(['rate_limit' => '10/1m']);
-            $routes->post('/exports/{type}', [TransferEndpoints::class, 'startExport'])->meta(['rate_limit' => '10/1m']);
-            $routes->get('/{id}', [TransferEndpoints::class, 'status']);
-            $routes->get('/{id}/download', [TransferEndpoints::class, 'download']);
-            $routes->get('/{id}/rejections', [TransferEndpoints::class, 'report']);
-        }, meta: ['auth' => true, 'openapi' => false]);
+            $routes->get('', [TransferEndpoints::class, 'listing'])->name('index');
+            $routes->get('/catalog', [TransferEndpoints::class, 'catalog'])->name('catalog');
+            $routes->post('/imports/{type}', [TransferEndpoints::class, 'startImport'])->name('imports.create')->meta(['rate_limit' => '10/1m']);
+            $routes->post('/exports/{type}', [TransferEndpoints::class, 'startExport'])->name('exports.create')->meta(['rate_limit' => '10/1m']);
+            $routes->get('/{id}', [TransferEndpoints::class, 'status'])->name('status');
+            $routes->get('/{id}/download', [TransferEndpoints::class, 'download'])->name('download');
+            $routes->get('/{id}/rejections', [TransferEndpoints::class, 'report'])->name('rejections');
+        }, name: 'transfers.', meta: ['auth' => true, 'openapi' => false]);
     });
 };

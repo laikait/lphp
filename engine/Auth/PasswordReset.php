@@ -108,11 +108,16 @@ final class PasswordReset
     /** A reset token for this account, for a flow that sends it some other way. */
     public function token(Account $account): string
     {
-        return AccountToken::issue($this->signer, self::PURPOSE, [
+        $claims = [
             'sub' => $account->identity->id,
             'exp' => \time() + $this->ttl,
             'pw' => AccountToken::fingerprint($account->passwordHash ?? ''),
-        ]);
+        ];
+        if ($account->sessionRevision !== null) {
+            $claims['rev'] = AccountToken::fingerprint($account->sessionRevision);
+        }
+
+        return AccountToken::issue($this->signer, self::PURPOSE, $claims);
     }
 
     /**
@@ -130,6 +135,11 @@ final class PasswordReset
         $account = $this->provider->byId($claims['sub']);
 
         if ($account === null || !$account->active || !Signer::matches(AccountToken::fingerprint($account->passwordHash ?? ''), $claims['pw'])) {
+            return null;
+        }
+
+        if ($account->sessionRevision !== null && (!\is_string($claims['rev'] ?? null)
+            || !Signer::matches(AccountToken::fingerprint($account->sessionRevision), $claims['rev']))) {
             return null;
         }
 

@@ -147,6 +147,9 @@ configured lock store even when there are no schedules. A configured store
 failure surfaces as an error. The framework keeps using the selected backend
 until the configuration changes.
 
+An unrecognized backend value stops bootstrap and names the setting to
+correct. Omitting the setting uses the file backend.
+
 ## How shared scheduling behaves
 
 - The scheduler acquires an owner-token overlap lease before running a task

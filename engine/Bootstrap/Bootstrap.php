@@ -116,6 +116,7 @@ use App\Engine\Migration\Migrator;
 use App\Engine\Migration\SeedRunner;
 use App\Engine\Model\ModelManager;
 use App\Engine\Model\RelationManager;
+use App\Engine\Module\ModuleActivation;
 use App\Engine\Module\ModuleDefinition;
 use App\Engine\Module\ModuleManager;
 use App\Engine\Module\ModuleRegistry;
@@ -573,6 +574,7 @@ final class Bootstrap
         $translations = new TranslationCatalog(Path::join($basePath, 'lang'));
         $container->instance(TranslationCatalog::class, $translations);
 
+        $container->instance(ModuleActivation::class, $moduleActivation = new ModuleActivation($basePath));
         $container->instance(ModuleManager::class, $modules = new ModuleManager(
             $container,
             $settings,
@@ -589,6 +591,7 @@ final class Bootstrap
             $mcp,
             $translations,
             $helpers,
+            $settings->bool('modules.runtime', true) ? $moduleActivation : null,
         ));
 
         // Before anything boots, so module timing is there from the first
@@ -869,11 +872,12 @@ final class Bootstrap
         );
         $container->singleton(TenantContext::class);
 
-        // Links that leave the page -- in an email, as an OAuth redirect_uri --
-        // are built from APP_URL, never from the Host header the client sent.
+        // Links that leave the page use a configured public address. A database
+        // fallback is read only when one of those links is needed.
         $container->singleton(AppUrl::class, static fn(Container $container): AppUrl => new AppUrl(
             $settings->string('app.url'),
             $container->get(Router::class),
+            static fn(): ?string => self::appUrlFromDatabase($settings, $container),
         ));
 
         // Password reset and email verification. Each refuses, naming the
@@ -1325,12 +1329,13 @@ final class Bootstrap
      */
     private static function counters(Config $settings, string $basePath, Container $container): CounterStore
     {
-        return match ($settings->string('security.counters', 'file')) {
+        return match ($settings->get('security.counters', 'file')) {
+            'file' => new CounterFileStore(Path::join($basePath, 'system', 'Security')),
             'memory', 'array' => new CounterMemoryStore(),
             'database' => new CounterDatabaseStore(static fn(): Connection => $container->get(ConnectionManager::class)
                 ->connection($settings->string('security.counters_connection') ?: null)),
             'redis' => new CounterRedisStore($container->get(RedisConnection::class)),
-            default => new CounterFileStore(Path::join($basePath, 'system', 'Security')),
+            default => throw new ConfigurationException('security.counters must be file, database, redis, memory, or array.'),
         };
     }
 
@@ -1985,12 +1990,13 @@ final class Bootstrap
 
     private static function scheduleLock(Config $settings, string $basePath, Container $container): ScheduleLock
     {
-        return match ($settings->string('scheduler.lock', 'file')) {
+        return match ($settings->get('scheduler.lock', 'file')) {
+            'file' => new FileLock(Path::join($basePath, 'system', 'Schedule')),
             'memory', 'array' => new MemoryLock(),
             'database' => new DatabaseLock(static fn(): Connection => $container->get(ConnectionManager::class)
                 ->connection($settings->string('scheduler.lock_connection') ?: null)),
             'redis' => new RedisLock($container->get(RedisConnection::class)),
-            default => new FileLock(Path::join($basePath, 'system', 'Schedule')),
+            default => throw new ConfigurationException('scheduler.lock must be file, database, redis, memory, or array.'),
         };
     }
 
@@ -2141,6 +2147,7 @@ final class Bootstrap
                 // email, an OAuth callback) are built from it, never from the
                 // Host header, which the client chooses.
                 'url' => Env::string('APP_URL'),
+                'url_database' => null,
                 // PHP's memory_limit, in PHP's notation: 256M, 1G, -1 for none.
                 // null leaves php.ini's. Set it here rather than in php.ini so
                 // the laptop and the server agree.
@@ -2633,6 +2640,7 @@ final class Bootstrap
                 // than half-working. An unknown id is refused too: a typo would
                 // otherwise leave the module on. Shared cannot be disabled.
                 'disabled' => [],
+                'runtime' => true,
             ],
             // Feature flags: name => true, false, or rules (accounts, roles,
             // percent). See Feature\Features.
@@ -2697,6 +2705,35 @@ final class Bootstrap
         foreach ($provider?->errorThemes() ?? [] as $prefix => $theme) {
             $themes->mapErrors($prefix, $theme);
         }
+    }
+
+    private static function appUrlFromDatabase(Config $settings, Container $container): ?string
+    {
+        if ($settings->array('app.url_database') === []) {
+            return null;
+        }
+
+        $table = $settings->string('app.url_database.table') ?? '';
+        if (\trim($table) === '') {
+            throw ConfigurationException::unusableValue('app.url_database.table', 'the application settings table name');
+        }
+
+        $keyColumn = $settings->string('app.url_database.key_column') ?? 'name';
+        $key = $settings->string('app.url_database.key') ?? 'app.url';
+        $valueColumn = $settings->string('app.url_database.value_column') ?? 'value';
+        $db = $container->get(ConnectionManager::class)->connection($settings->string('app.url_database.connection'));
+        $rows = $db->table($table)->select($valueColumn)->where($keyColumn, $key)->limit(2)->get();
+
+        if (\count($rows) > 1) {
+            throw ConfigurationException::unusableValue('app.url_database.key', 'a key that matches at most one settings row');
+        }
+
+        $url = $rows[0][$valueColumn] ?? null;
+        if ($url !== null && !\is_string($url)) {
+            throw ConfigurationException::unusableValue('app.url_database.value_column', 'a column containing a URL string or null');
+        }
+
+        return $url;
     }
 
     private static function assetBaseUrl(Config $settings, ExecutionContext $context): string

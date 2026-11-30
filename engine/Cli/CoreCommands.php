@@ -28,6 +28,7 @@ use App\Engine\Cli\Commands\MigrateRollbackCommand;
 use App\Engine\Cli\Commands\MigrateStatusCommand;
 use App\Engine\Cli\Commands\ModuleListCommand;
 use App\Engine\Cli\Commands\ModuleMakeCommand;
+use App\Engine\Cli\Commands\ModuleToggleCommand;
 use App\Engine\Cli\Commands\NginxMakeCommand;
 use App\Engine\Cli\Commands\OpenApiAuthCommand;
 use App\Engine\Cli\Commands\OpenApiDocsCommand;
@@ -103,6 +104,18 @@ final class CoreCommands
         $commands->add('module:list', ModuleListCommand::class)
             ->describe('List discovered modules, in the order they load.')
             ->note('The order is load order, which is what decides whose hook runs first at equal priority.');
+
+        $commands->add('module:enable', ModuleToggleCommand::class)
+            ->withoutModules()
+            ->describe('Activate an installed module on this installation.')
+            ->argument('name', 'The module ID, such as Accounts.')
+            ->note('Checks dependencies before applying the change. Run migrate separately if the module needs database tables.');
+
+        $commands->add('module:disable', ModuleToggleCommand::class)
+            ->withoutModules()
+            ->describe('Deactivate an installed module on this installation.')
+            ->argument('name', 'The module ID, such as Workspaces.')
+            ->note('Refuses to deactivate Shared or a required dependency of an enabled module.');
 
         $commands->add('module:make', ModuleMakeCommand::class)
             ->describe('Create modules/<name>/module.php, the one file a module needs.')

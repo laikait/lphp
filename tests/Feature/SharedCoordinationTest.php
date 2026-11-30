@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Feature;
 
 use App\Engine\Cache\RedisConnection;
+use App\Engine\Config\ConfigurationException;
 use App\Engine\Database\ConnectionManager;
 use App\Engine\Migration\Migrator;
 use App\Engine\Scheduler\Locks\DatabaseLock;
@@ -19,6 +20,14 @@ use App\Tests\Support\TestCase;
 
 final class SharedCoordinationTest extends TestCase
 {
+    public function test_an_unknown_counter_store_rejects_the_configuration(): void
+    {
+        $this->expectException(ConfigurationException::class);
+        $this->expectExceptionMessage('security.counters');
+
+        $this->shippedApplication(['security' => ['counters' => 'databse']])->boot();
+    }
+
     public function test_independent_connections_and_two_runners_share_counts_and_minutes(): void
     {
         $file = \tempnam(\sys_get_temp_dir(), 'lphp-coordination-');

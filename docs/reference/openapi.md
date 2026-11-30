@@ -212,6 +212,10 @@ operation, see its schemas, and use **Try it out** against this application.
 The files are cached for a year under a URL that carries the version, so a
 framework update that changes Swagger UI is picked up straight away.
 
+The description and docs page use the route names `openapi` and
+`openapi.docs`. The assets use `openapi.docs.css`, `openapi.docs.bundle`
+and `openapi.docs.script`.
+
 ## If it doesn't work
 
 | What you see | Why | Fix |

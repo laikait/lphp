@@ -12,19 +12,25 @@ use App\Engine\Auth\PasswordReset;
 use App\Engine\Auth\TwoFactor;
 use App\Engine\Auth\TwoFactorResult;
 use App\Engine\Config\Config;
+use App\Engine\Container\Container;
 use App\Engine\Http\HttpException;
 use App\Engine\Http\JsonResponse;
+use App\Engine\Http\RedirectResponse;
 use App\Engine\Http\Request;
 use App\Engine\Http\Response;
 use App\Engine\Mail\Mailer;
 use App\Engine\Mail\Message;
 use App\Engine\Routing\AppUrl;
+use App\Engine\Routing\Router;
 use App\Engine\Security\Csrf;
 use App\Engine\Security\Secret;
 use App\Engine\Security\Signer;
+use App\Engine\Session\Session;
 
 final class AccountEndpoints
 {
+    public const CHALLENGE_FORM = 'two_factor.challenge';
+
     public function __construct(
         private readonly Accounts $accounts,
         private readonly AuthManager $auth,
@@ -37,6 +43,7 @@ final class AccountEndpoints
         private readonly Mailer $mailer,
         private readonly AppUrl $urls,
         private readonly Signer $signer,
+        private readonly Router $router,
     ) {
         if ($auth->provider() !== $accounts) {
             throw new \LogicException('The Accounts starter requires its own UserProvider binding.');
@@ -48,9 +55,12 @@ final class AccountEndpoints
         return $this->reply(['csrf' => $this->csrf->token($request)]);
     }
 
-    public function signIn(Request $request): JsonResponse
+    public function signIn(Request $request, Container $container): JsonResponse
     {
         $result = $this->twoFactor->attempt($this->field($request, 'email'), new Secret($this->field($request, 'password')));
+        if ($result !== TwoFactorResult::Failed) {
+            $container->get(Session::class)->forget(SocialSignIn::RETURN_PATH);
+        }
 
         return match ($result) {
             TwoFactorResult::Failed => throw HttpException::unauthorized('Invalid sign-in credentials.'),
@@ -59,13 +69,46 @@ final class AccountEndpoints
         };
     }
 
-    public function challenge(Request $request): JsonResponse
+    public function challengeForm(Request $request): Response
     {
+        if (!$this->twoFactor->pending()) {
+            throw HttpException::notFound();
+        }
+
+        return $this->challengePage($request, 200);
+    }
+
+    public function challenge(Request $request, Container $container): Response
+    {
+        $browser = $request->input('response') === 'redirect' && !$request->expectsJson();
         if ($this->twoFactor->challenge($this->field($request, 'code')) === null) {
+            if ($browser && $this->twoFactor->pending()) {
+                return $this->challengePage($request, 401);
+            }
+
             throw HttpException::unauthorized('The sign-in challenge was not accepted.');
         }
 
+        $return = $container->get(Session::class)->pull(SocialSignIn::RETURN_PATH);
+        if ($browser) {
+            return new RedirectResponse(\is_string($return) ? $return : $request->basePath() . '/', 303, ['Cache-Control' => 'no-store']);
+        }
+
         return $this->me();
+    }
+
+    private function challengePage(Request $request, int $status): Response
+    {
+        $error = $status === 401 ? '<p role="alert">That code was not accepted. Try again.</p>' : '';
+
+        return $this->form(
+            $request,
+            'Two-factor sign-in',
+            $this->router->url('accounts.challenge'),
+            $error . '<input type="hidden" name="response" value="redirect">'
+                . '<label>Authenticator or recovery code <input name="code" autocomplete="one-time-code" maxlength="64" required></label>',
+            $status,
+        );
     }
 
     public function register(Request $request): JsonResponse
@@ -74,7 +117,8 @@ final class AccountEndpoints
             throw HttpException::notFound();
         }
         $this->requireSigning();
-        $account = $this->accounts->register($this->field($request, 'email'), $this->field($request, 'name'), $this->newPassword($request));
+        [$first, $middle, $last] = $this->nameParts($request);
+        $account = $this->accounts->register($this->field($request, 'email'), $first, $this->newPassword($request), $middle, $last);
         $this->verification->send($account);
 
         return $this->reply(['created' => true], 201);
@@ -82,17 +126,21 @@ final class AccountEndpoints
 
     public function acceptForm(Request $request): Response
     {
-        return $this->form(
+        return $this->tokenForm(
             $request,
             'Accept account invitation',
             'accounts.accept',
-            '<label>Name <input name="name" maxlength="120" required></label><label>Password <input name="password" type="password" autocomplete="new-password" required></label>',
+            '<label>First name <input name="first_name" maxlength="120" autocomplete="given-name" required></label>'
+            . '<label>Middle name <input name="middle_name" maxlength="120" autocomplete="additional-name"></label>'
+            . '<label>Last name <input name="last_name" maxlength="120" autocomplete="family-name"></label>'
+            . '<label>Password <input name="password" type="password" autocomplete="new-password" required></label>',
         );
     }
 
     public function accept(Request $request): JsonResponse
     {
-        $this->accounts->accept($this->field($request, 'token'), $this->field($request, 'name'), $this->newPassword($request));
+        [$first, $middle, $last] = $this->nameParts($request);
+        $this->accounts->accept($this->field($request, 'token'), $first, $this->newPassword($request), $middle, $last);
 
         return $this->reply(['created' => true], 201);
     }
@@ -107,7 +155,7 @@ final class AccountEndpoints
 
     public function resetForm(Request $request): Response
     {
-        return $this->form(
+        return $this->tokenForm(
             $request,
             'Reset password',
             'password.reset',
@@ -127,7 +175,7 @@ final class AccountEndpoints
 
     public function verifyForm(Request $request): Response
     {
-        return $this->form($request, 'Verify email address', 'email.verify');
+        return $this->tokenForm($request, 'Verify email address', 'email.verify');
     }
 
     public function verify(Request $request): JsonResponse
@@ -147,6 +195,9 @@ final class AccountEndpoints
 
         return $this->reply([
             'id' => $identity->id, 'name' => $identity->name, 'email' => $this->accounts->emailFor($account),
+            'first_name' => $identity->attribute('first_name'),
+            'middle_name' => $identity->attribute('middle_name'),
+            'last_name' => $identity->attribute('last_name'),
             'roles' => $identity->roles, 'email_verified' => $this->accounts->isEmailVerified($account),
             'totp_enabled' => $this->twoFactor->isEnabled($account),
         ]);
@@ -154,7 +205,7 @@ final class AccountEndpoints
 
     public function profile(Request $request): JsonResponse
     {
-        $this->accounts->profile($this->current(), $this->field($request, 'name'));
+        $this->accounts->updateNameParts($this->current(), $this->submittedNames($request));
 
         return $this->me();
     }
@@ -254,6 +305,30 @@ final class AccountEndpoints
         return $this->reply(['promoted' => true]);
     }
 
+    public function demote(Request $request, string $id): JsonResponse
+    {
+        $this->reauthenticate($request, factor: true);
+        $this->accounts->demote($id);
+
+        return $this->reply(['demoted' => true]);
+    }
+
+    public function suspend(Request $request, string $id): JsonResponse
+    {
+        $this->reauthenticate($request, factor: true);
+        $this->accounts->suspend($id);
+
+        return $this->reply(['active' => false]);
+    }
+
+    public function reactivate(Request $request, string $id): JsonResponse
+    {
+        $this->reauthenticate($request, factor: true);
+        $this->accounts->reactivate($id);
+
+        return $this->reply(['active' => true]);
+    }
+
     private function current(): Account
     {
         return $this->accounts->byId($this->auth->identity()->id) ?? throw HttpException::unauthorized();
@@ -298,21 +373,58 @@ final class AccountEndpoints
         return $value;
     }
 
-    private function form(Request $request, string $title, string $route, string $fields = ''): Response
+    /** @return array{string, ?string, ?string} */
+    private function nameParts(Request $request): array
+    {
+        $parts = $this->submittedNames($request);
+
+        return [
+            $parts['first_name'] ?? throw HttpException::badRequest('Send a first_name.'),
+            $parts['middle_name'] ?? null,
+            $parts['last_name'] ?? null,
+        ];
+    }
+
+    /** @return array<string, ?string> */
+    private function submittedNames(Request $request): array
+    {
+        $input = $request->input();
+        $parts = [];
+        foreach (Accounts::NAME_FIELDS as $key) {
+            if (!\array_key_exists($key, $input)) {
+                continue;
+            }
+            $value = $input[$key];
+            if ($value !== null && !\is_string($value)) {
+                throw HttpException::badRequest('Invalid ' . $key . '.');
+            }
+            $parts[$key] = $value;
+        }
+
+        return $parts === [] ? ['first_name' => $this->field($request, 'name'), 'middle_name' => null, 'last_name' => null] : $parts;
+    }
+
+    private function tokenForm(Request $request, string $title, string $route, string $fields = ''): Response
     {
         $token = $request->query('token');
         if (!\is_string($token) || $token === '' || \strlen($token) > 4096) {
             throw HttpException::notFound();
         }
         $escaped = \htmlspecialchars($token, \ENT_QUOTES, 'UTF-8');
+
+        return $this->form($request, $title, $this->router->url($route), "<input type=\"hidden\" name=\"token\" value=\"$escaped\">" . $fields);
+    }
+
+    private function form(Request $request, string $title, string $action, string $fields, int $status = 200): Response
+    {
         $csrf = \htmlspecialchars($this->csrf->token($request), \ENT_QUOTES, 'UTF-8');
-        $action = \htmlspecialchars($this->urls->route($route), \ENT_QUOTES, 'UTF-8');
+        $action = \htmlspecialchars($action, \ENT_QUOTES, 'UTF-8');
         $html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . "<title>$title</title><main><h1>$title</h1><form method=\"post\" action=\"$action\">"
-            . "<input type=\"hidden\" name=\"_token\" value=\"$csrf\"><input type=\"hidden\" name=\"token\" value=\"$escaped\">"
+            . "<input type=\"hidden\" name=\"_token\" value=\"$csrf\">"
             . $fields . '<button type="submit">Continue</button></form></main></html>';
 
-        return new Response($html, 200, ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store', 'Referrer-Policy' => 'no-referrer']);
+        return new Response($html, $status, ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store', 'Referrer-Policy' => 'no-referrer']);
     }
 
     /** @param array<string, mixed> $body */

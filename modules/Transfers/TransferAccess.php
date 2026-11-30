@@ -27,7 +27,7 @@ final class TransferAccess
      * @param \Closure(?TenantScope): T $operation
      * @return T
      */
-    public function within(Identity $actor, ?string $workspace, \Closure $operation): mixed
+    public function within(Identity $actor, ?string $workspace, \Closure $operation, bool $readWorkspace = false): mixed
     {
         if ($actor->isGuest()) {
             throw HttpException::unauthorized();
@@ -37,7 +37,18 @@ final class TransferAccess
                 throw HttpException::notFound();
             }
 
-            return $this->container->get(Workspaces::class)->within($actor, $workspace, 'workspace.transfers', $operation);
+            return $this->container->get(Workspaces::class)->within(
+                $actor,
+                $workspace,
+                'workspace.transfers',
+                function (TenantScope $scope) use ($operation, $readWorkspace): mixed {
+                    if ($readWorkspace) {
+                        $scope->authorize($this->access, 'workspace.read');
+                    }
+
+                    return $operation($scope);
+                },
+            );
         }
         if (!$this->config->bool('Transfers.allow_authenticated')) {
             $this->access->authorize($actor, 'transfers.use');

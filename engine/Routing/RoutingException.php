@@ -68,14 +68,16 @@ final class RoutingException extends FrameworkException
     public static function noAppUrl(): self
     {
         return new self(
-            'An absolute link needs APP_URL, the application\'s public address (https://example.com, '
-            . 'with a subdirectory if it has one). It is never taken from the request\'s Host header, '
-            . 'which the client chooses.',
+            'An absolute link needs the application\'s public address. Set APP_URL, app.url, or '
+            . 'app.url_database. The address is never taken from the request\'s Host header.',
         );
     }
 
     public static function invalidAppUrl(string $url): self
     {
-        return new self(\sprintf('APP_URL "%s" is not an http or https URL without a query.', $url));
+        return new self(\sprintf(
+            'The application URL "%s" must use http or https and have no credentials, query, or fragment.',
+            \addcslashes($url, "\0..\37\177"),
+        ));
     }
 }

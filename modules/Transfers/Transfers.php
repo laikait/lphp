@@ -104,7 +104,7 @@ final class Transfers
             });
 
             return $id;
-        });
+        }, readWorkspace: true);
     }
 
     /** @return array<string, mixed> */
@@ -152,7 +152,7 @@ final class Transfers
                 'Cache-Control' => 'private, no-store',
                 'X-Content-Type-Options' => 'nosniff',
             ]);
-        });
+        }, readWorkspace: !$report && $row['kind'] === 'export');
     }
 
     public function process(string $id): void
@@ -181,7 +181,7 @@ final class Transfers
                 } else {
                     $this->export($account->identity, $scope, $row, $pending);
                 }
-            });
+            }, readWorkspace: $row['kind'] === 'export');
         } catch (HttpException $failure) {
             if (!\in_array($failure->status(), [401, 403, 404], true)) {
                 throw $failure;

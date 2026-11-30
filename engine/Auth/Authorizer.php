@@ -53,6 +53,16 @@ final class Authorizer
         private readonly ?FilterEngine $filters = null,
     ) {}
 
+    public function hasCapability(string $name): bool
+    {
+        return $this->access->hasPermission($name);
+    }
+
+    public function hasDeclaredRole(string $name): bool
+    {
+        return $this->access->hasRole($name);
+    }
+
     /**
      * Whether this identity may do this, optionally to this thing.
      *
@@ -70,7 +80,7 @@ final class Authorizer
     {
         $required = Capability::of($capability);
 
-        if (!$this->access->hasPermission($capability)) {
+        if (!$this->hasCapability($capability)) {
             throw AuthException::undeclaredCapability($capability, 'a check at runtime');
         }
 
@@ -121,9 +131,25 @@ final class Authorizer
      */
     public function grantsFor(Identity $identity): array
     {
-        $key = \implode("\0", $identity->roles);
+        $stored = $identity->isGuest() ? [] : $identity->storedRoles;
+        // Keep a stored assignment distinct from a code role with the same name.
+        $roles = $stored === [] ? $identity->roles : \array_values(\array_diff($identity->roles, \array_keys($stored)));
+        $key = \implode("\0", $roles);
+        $grants = $this->grants[$key] ??= $this->access->grantsFor($roles);
 
-        return $this->grants[$key] ??= $this->access->grantsFor($identity->roles);
+        if ($stored === []) {
+            return $grants;
+        }
+
+        foreach ($identity->roles as $role) {
+            foreach ($stored[$role] ?? [] as $capability) {
+                if ($this->hasCapability($capability)) {
+                    $grants[] = $capability;
+                }
+            }
+        }
+
+        return \array_values(\array_unique($grants));
     }
 
     /**

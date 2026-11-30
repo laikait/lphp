@@ -123,6 +123,7 @@ abstract class TestCase extends PHPUnitTestCase
         // project's system/Runtime; it must not change what the suite sees. A
         // test that wants the switches says so.
         $config['openapi']['runtime'] ??= false;
+        $config['modules']['runtime'] ??= false;
 
         // Rate-limit counts go to memory unless a test says otherwise.
         //

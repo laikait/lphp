@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Engine\Routing;
 
 /**
- * Absolute URLs to named routes, from APP_URL -- never from the request.
+ * Absolute URLs to named routes, from the application's public address.
  *
  *     $appUrl->route('password.reset', ['token' => $token]);
  *     // https://shop.example/account/reset?token=…
@@ -15,32 +15,30 @@ namespace App\Engine\Routing;
  * client sent: a password reset requested with "Host: evil.example" would
  * otherwise mail the victim a link to the attacker, token included.
  *
- * APP_URL is the application's public address, with its subdirectory if it
- * has one: https://example.com or https://example.com/shop.
+ * The address includes the application's subdirectory when it has one.
  */
 final class AppUrl
 {
-    private readonly ?string $url;
+    private ?string $url;
 
-    public function __construct(?string $url, private readonly Router $router)
-    {
-        $url = $url === null ? '' : \rtrim(\trim($url), '/');
-        $this->url = $url === '' ? null : $url;
-
-        if ($this->url !== null && \preg_match('#^https?://[^/?\#\s]+(/[^?\#\s]*)?$#i', $this->url) !== 1) {
-            throw RoutingException::invalidAppUrl($this->url);
-        }
+    /** @param (\Closure(): ?string)|null $fallback */
+    public function __construct(
+        ?string $url,
+        private readonly Router $router,
+        private readonly ?\Closure $fallback = null,
+    ) {
+        $this->url = self::normalize($url);
     }
 
     public function isConfigured(): bool
     {
-        return $this->url !== null;
+        return $this->publicUrl() !== null;
     }
 
     /**
      * @param array<string, string|int|float> $parameters
      *
-     * @throws RoutingException without APP_URL, or for an unknown route
+     * @throws RoutingException without a public URL, or for an unknown route
      */
     public function route(string $name, array $parameters = []): string
     {
@@ -50,11 +48,12 @@ final class AppUrl
     /**
      * An absolute URL for a path the router made (so starting with its base path).
      *
-     * @throws RoutingException without APP_URL
+     * @throws RoutingException without a public URL
      */
     public function to(string $path): string
     {
-        if ($this->url === null) {
+        $url = $this->publicUrl();
+        if ($url === null) {
             throw RoutingException::noAppUrl();
         }
 
@@ -64,6 +63,28 @@ final class AppUrl
             $path = \substr($path, \strlen($base));
         }
 
-        return $this->url . ($path === '' || $path === '/' ? '/' : (\str_starts_with($path, '/') ? $path : '/' . $path));
+        return $url . ($path === '' || $path === '/' ? '/' : (\str_starts_with($path, '/') ? $path : '/' . $path));
+    }
+
+    private function publicUrl(): ?string
+    {
+        return $this->url ??= $this->fallback === null ? null : self::normalize(($this->fallback)());
+    }
+
+    private static function normalize(?string $url): ?string
+    {
+        $url = \rtrim(\trim($url ?? ''), '/');
+        if ($url === '') {
+            return null;
+        }
+
+        $parts = \parse_url($url);
+        if ($parts === false || !isset($parts['host']) || !\in_array(\strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
+            || isset($parts['user']) || isset($parts['query']) || isset($parts['fragment'])
+            || \str_contains($url, '\\') || \preg_match('/[\x00-\x20\x7F]/', $url) === 1) {
+            throw RoutingException::invalidAppUrl($url);
+        }
+
+        return $url;
     }
 }
