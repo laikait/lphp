@@ -1,6 +1,6 @@
-# Accounts, Workspaces, and Transfers
+# Accounts, Workspaces, Transfers, and Notifications
 
-These three starters live under `modules/`. Each is opt-in, so a fresh
+These starters live under `modules/`. Each is opt-in, so a fresh
 installation works without their routes, tables, or services. Use the
 commands for the modules you want.
 
@@ -8,6 +8,7 @@ commands for the modules you want.
 php laika module:enable Accounts
 php laika module:enable Workspaces
 php laika module:enable Transfers
+php laika module:enable Notifications
 ```
 
 The commands save local activation settings. Use the matching PHP files
@@ -291,6 +292,47 @@ attempt can record an error and remain queued while the worker's retry
 policy applies. Files and rejection data are removed by `transfers:prune`
 after expiry, while the transfer summary remains. Schedule that command
 according to your retention needs.
+
+## Notifications
+
+Enable Notifications and run `php laika migrate`. The inbox uses the
+default SQL connection and the application's signed-in identity. It works
+with Accounts or another user provider. Build your inbox and unread badge
+in your own templates and load their data from these JSON endpoints.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /notifications` | Return `notifications`, `unread_count`, and `next_offset`. Results are newest first. Pass the returned offset as `?offset=...` to load the next page. |
+| `GET /notifications/unread-count` | Return `unread_count` for an inbox badge. |
+| `GET /notifications/{id}` | Return one notification with its title, message, timestamps, and optional action URL. |
+| `POST /notifications/{id}/read` | Mark one notification as read and return `{"read":true}`. Repeating the request is safe. |
+| `POST /notifications/read-all` | Mark the current user's unread notifications as read and return the number of rows in `updated`. |
+
+Send `Accept: application/json` to request JSON error responses. Clients
+using session cookies send a CSRF token on POST requests. Set
+`page_size` in `config/Notifications.php` to an integer from 1 to 100.
+The default is 20.
+
+With Transfers enabled, a completed CSV export sends a notification to
+the requester in the same transaction that marks the export ready. The
+notification links to the authorized download endpoint. Each export has
+a stable notification key, so retrying the job keeps one inbox entry.
+
+Modules can inject `App\Modules\Notifications\Notifications` when they
+declare a dependency on Notifications. To send a message, pass the
+recipient's identity ID, a plain-text title and message, and optionally a
+named local route. Use a stable, namespaced key when an operation can retry.
+
+```php
+$inbox->send(
+    $recipientId,
+    'Your report is ready',
+    'Open the report to view its results.',
+    route: 'reports.show',
+    parameters: ['id' => $reportId],
+    dedupeKey: 'reports.ready:' . $reportId,
+);
+```
 
 ## Disable or remove a starter
 

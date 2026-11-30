@@ -25,6 +25,8 @@ use App\Engine\Routing\RouteCollector;
 use App\Engine\Routing\Router;
 use App\Engine\Scheduler\ScheduleCollector;
 use App\Engine\Scheduler\ScheduleRegistry;
+use App\Engine\Schema\ValidationError;
+use App\Engine\Schema\ValidationResult;
 use App\Engine\Template\TemplateHelperCollector;
 use App\Engine\Template\TemplateHelpers;
 use App\Engine\Template\TemplateRegistry;
@@ -311,6 +313,41 @@ final class ModuleManager
         (new DependencyResolver())->resolve($preview->contexts(), $preview->disabledIds());
     }
 
+    /** See module configuration without registering services or running onBoot handlers. */
+    public function validateConfiguration(): ValidationResult
+    {
+        if (!$this->resolved) {
+            $this->discover();
+            $this->load();
+            $this->resolve();
+        }
+
+        $settings = clone $this->config;
+        $this->applyConfigDefaults($settings);
+        $errors = [];
+        foreach ($this->registry->contexts() as $context) {
+            $schema = $context->declaredConfigSchema();
+            if ($schema === null) {
+                continue;
+            }
+            $id = $context->id();
+            $values = $settings->get($id, []);
+            if (!\is_array($values)) {
+                $errors[] = new ValidationError($id, 'must be a configuration array');
+
+                continue;
+            }
+
+            foreach ($schema->validate($values, strict: true) as $error) {
+                $errors[] = $context->isSecretConfigPath($error->path)
+                    ? new ValidationError($id . '.' . $error->path, 'has an invalid or missing secret value')
+                    : $error->under($id);
+            }
+        }
+
+        return ValidationResult::of($errors);
+    }
+
     /**
      * Switch off what modules.disabled names.
      *
@@ -405,17 +442,7 @@ final class ModuleManager
             $context->enterStage(ModuleStage::Registering);
         }
 
-        foreach ($contexts as $context) {
-            $values = $context->declaredConfig();
-
-            if ($values !== []) {
-                // defaults(), not merge(): a module declares defaults for its
-                // own settings and the application's config/Billing.php
-                // -- read long before this runs -- outranks them.
-                $this->config->defaults($context->id(), $values);
-            }
-        }
-
+        $this->applyConfigDefaults($this->config);
         $this->publishAssets();
         $this->publishTemplates();
         $this->publishTranslations();
@@ -644,6 +671,16 @@ final class ModuleManager
      * confusing, so the guarantee is made structural here rather than left to
      * whoever assembled the container.
      */
+    private function applyConfigDefaults(Config $settings): void
+    {
+        foreach ($this->registry->contexts() as $context) {
+            $values = $context->declaredConfig();
+            if ($values !== []) {
+                $settings->defaults($context->id(), $values);
+            }
+        }
+    }
+
     private function shareCollaborators(): void
     {
         foreach ([

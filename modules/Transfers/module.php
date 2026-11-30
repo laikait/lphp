@@ -7,6 +7,8 @@ use App\Engine\Cli\CommandCollector;
 use App\Engine\Container\ServiceRegistrar;
 use App\Engine\Module\ModuleContext;
 use App\Engine\Routing\RouteCollector;
+use App\Engine\Schema\Field;
+use App\Engine\Schema\Schema;
 use App\Modules\Transfers\PruneTransfers;
 use App\Modules\Transfers\TransferEndpoints;
 use App\Modules\Transfers\Transfers;
@@ -25,6 +27,16 @@ return static function (ModuleContext $module): void {
         'imports' => ['workspace-records' => ['scope' => 'workspace', 'handler' => WorkspaceRecordsImport::class]],
         'exports' => ['workspace-records' => ['scope' => 'workspace', 'handler' => WorkspaceRecordsExport::class]],
     ]);
+    $module->configSchema(Schema::of(
+        'Transfers',
+        Field::bool('allow_authenticated'),
+        Field::string('disk')->length(1, 64),
+        Field::string('queue')->nullable()->pattern('/\A(?:[a-z][a-z0-9_-]*)?\z/', 'a queue name or an empty string'),
+        Field::int('download_ttl')->range(1, null),
+        Field::int('pending_ttl')->range(1, null),
+        Field::object('imports', Schema::of('Transfers.imports')),
+        Field::object('exports', Schema::of('Transfers.exports')),
+    ));
     $module->services(static function (ServiceRegistrar $services): void {
         $services->singleton(Transfers::class);
     });

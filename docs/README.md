@@ -20,7 +20,7 @@ release changes, and [STABILITY.md](../STABILITY.md) lists public contracts.
 |---|---|
 | Build pages and administer access | [Pages and forms](guides/pages-and-forms.md) · [Navigation menus](guides/navigation.md) · [Users and permissions](guides/users-and-permissions.md) |
 | Add interface icons, logos, and flags | [SVG icons](guides/icons.md) |
-| Add accounts, workspace isolation, or CSV transfer endpoints | [Starter modules](guides/starter-modules.md) |
+| Add accounts, workspace isolation, CSV transfers, or an inbox | [Starter modules](guides/starter-modules.md) |
 | Expose an API or accept webhooks | [JSON APIs](guides/json-apis.md) · [Reliable writes and webhooks](guides/reliable-writes.md) |
 | Store data and protect changes | [Storing data](guides/storing-data.md) · [Audit history and optimistic locking](guides/reliable-writes.md#audit-history-and-optimistic-locking) · [Database backups](guides/backups.md) |
 | Run jobs and import files | [Background work](guides/background-work.md) · [Transactional outbox](reference/queue.md#transactional-outbox) · [CSV imports](guides/csv-imports.md) |

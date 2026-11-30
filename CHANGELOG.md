@@ -13,6 +13,13 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- **Notifications inbox.** An opt-in JSON API lets applications deliver private
+  in-app messages, show unread counts, and mark messages as read. It notifies
+  the requester when a CSV export finishes. [Notifications](docs/guides/starter-modules.md#notifications)
+- **Module configuration validation.** Modules can describe their settings
+  with schemas. `config:validate` reports errors for enabled modules without
+  booting them. [Configuration validation](docs/reference/configuration.md#validate-module-configuration)
+
 - **Database-managed Accounts roles.** Define role capabilities with a JSON
   access map and manage assignments through `accounts:role:*` commands.
   [Database-managed account roles](docs/guides/starter-modules.md#database-managed-account-roles)

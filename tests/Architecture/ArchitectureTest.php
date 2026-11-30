@@ -1563,6 +1563,7 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/CacheWarmCommand.php',
             'engine/Cli/Commands/ConfigCacheCommand.php',
             'engine/Cli/Commands/ConfigListCommand.php',
+            'engine/Cli/Commands/ConfigValidateCommand.php',
             'engine/Cli/Commands/CounterPruneCommand.php',
             'engine/Cli/Commands/DbSeedCommand.php',
             'engine/Cli/Commands/DownCommand.php',
@@ -1760,6 +1761,7 @@ final class ArchitectureTest extends TestCase
             'cache:rebuild',
             'config:cache',
             'config:list',
+            'config:validate',
             // Operating-system administration. None of them writes code, and
             // none runs an arbitrary command: there is deliberately no system:exec.
             'system:info',

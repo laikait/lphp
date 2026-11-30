@@ -137,6 +137,7 @@ return static function (ModuleContext $module): void {
 | `templates(…)` | filters and functions every template can call ([Templates](templates.md#filters-and-functions-a-module-offers)) |
 | `hook()` · `filter()` | listeners on extension points |
 | `requires()` · `optionally()` | other modules this one needs |
+| `configSchema()` | settings rules for [`config:validate`](configuration.md#validate-module-configuration) |
 | `onBoot(…)` | code to run once everything has registered |
 
 **Everything above is recorded, not executed.** When the closure returns,

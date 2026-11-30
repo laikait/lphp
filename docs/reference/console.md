@@ -164,6 +164,7 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | `asset:list` | Every published asset folder and the URL prefix it answers on. |
 | `template:list` | The template search path, highest precedence first. |
 | `config:list` | The configuration this process actually resolved to. |
+| `config:validate` | Check enabled modules' configuration schemas and report all validation errors. |
 | `system:info` | The operating system, kernel, memory, disk and load of this machine. |
 
 **Databases**

@@ -13,6 +13,7 @@ use App\Engine\Cli\Commands\CacheRebuildCommand;
 use App\Engine\Cli\Commands\CacheWarmCommand;
 use App\Engine\Cli\Commands\ConfigCacheCommand;
 use App\Engine\Cli\Commands\ConfigListCommand;
+use App\Engine\Cli\Commands\ConfigValidateCommand;
 use App\Engine\Cli\Commands\CounterPruneCommand;
 use App\Engine\Cli\Commands\DbSeedCommand;
 use App\Engine\Cli\Commands\DownCommand;
@@ -172,6 +173,10 @@ final class CoreCommands
             ->option('prefix', 'Only keys starting with this, e.g. logging or Billing.', shortcut: 'p')
             ->flag('sources', 'Also report which files, .env and cache were involved.', shortcut: 's')
             ->note('A few key names print as [hidden]. There is deliberately no flag to reveal them.');
+
+        $commands->add('config:validate', ConfigValidateCommand::class)
+            ->withoutModules()
+            ->describe('Validate resolved configuration for enabled modules.');
 
         $commands->add('config:cache', ConfigCacheCommand::class)
             ->describe('Compile config/ and the defaults into one cached file.')

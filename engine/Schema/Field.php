@@ -341,7 +341,7 @@ final class Field
      *
      * @return array{value: mixed, errors: list<ValidationError>}
      */
-    public function apply(mixed $value, string $path): array
+    public function apply(mixed $value, string $path, bool $strict = false): array
     {
         if ($value === null) {
             return $this->nullable
@@ -349,7 +349,7 @@ final class Field
                 : ['value' => null, 'errors' => [new ValidationError($path, 'must not be null')]];
         }
 
-        $converted = $this->convert($value);
+        $converted = $this->convert($value, $strict);
 
         if ($converted === null) {
             return [
@@ -359,8 +359,8 @@ final class Field
         }
 
         return match ($this->type) {
-            FieldType::Object => $this->applyObject($converted['value'], $path),
-            FieldType::List => $this->applyList($converted['value'], $path),
+            FieldType::Object => $this->applyObject($converted['value'], $path, $strict),
+            FieldType::List => $this->applyList($converted['value'], $path, $strict),
             default => [
                 'value' => $converted['value'],
                 'errors' => $this->constraintErrors($converted['value'], $path),
@@ -376,13 +376,13 @@ final class Field
      *
      * @return array{value: mixed}|null
      */
-    private function convert(mixed $value): ?array
+    private function convert(mixed $value, bool $strict): ?array
     {
         $converted = match ($this->type) {
-            FieldType::Int => Coercion::toInt($value),
-            FieldType::Float => Coercion::toFloat($value),
-            FieldType::String => Coercion::toString($value),
-            FieldType::Bool => Coercion::toBool($value),
+            FieldType::Int => !$strict || \is_int($value) ? Coercion::toInt($value) : null,
+            FieldType::Float => !$strict || \is_int($value) || \is_float($value) ? Coercion::toFloat($value) : null,
+            FieldType::String => !$strict || \is_string($value) ? Coercion::toString($value) : null,
+            FieldType::Bool => !$strict || \is_bool($value) ? Coercion::toBool($value) : null,
             FieldType::Object => \is_array($value) ? $value : null,
             FieldType::List => \is_array($value) && \array_is_list($value) ? $value : null,
         };
@@ -391,11 +391,11 @@ final class Field
     }
 
     /** @return array{value: mixed, errors: list<ValidationError>} */
-    private function applyObject(mixed $value, string $path): array
+    private function applyObject(mixed $value, string $path, bool $strict): array
     {
         /** @var array<string, mixed> $value */
         $schema = $this->schema ?? throw SchemaException::unknownField($this->name, 'schema', '');
-        $shaped = $schema->shape($value);
+        $shaped = $schema->shape($value, $strict);
 
         return [
             'value' => $shaped['value'],
@@ -404,7 +404,7 @@ final class Field
     }
 
     /** @return array{value: mixed, errors: list<ValidationError>} */
-    private function applyList(mixed $value, string $path): array
+    private function applyList(mixed $value, string $path, bool $strict): array
     {
         /** @var list<mixed> $value */
         $element = $this->element ?? throw SchemaException::unknownField($this->name, 'element', '');
@@ -412,7 +412,7 @@ final class Field
         $errors = $this->constraintErrors($value, $path);
 
         foreach ($value as $index => $item) {
-            $applied = $element->apply($item, $path . '.' . $index);
+            $applied = $element->apply($item, $path . '.' . $index, $strict);
             $values[] = $applied['value'];
             $errors = [...$errors, ...$applied['errors']];
         }

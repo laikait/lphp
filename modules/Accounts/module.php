@@ -9,6 +9,8 @@ use App\Engine\Container\Container;
 use App\Engine\Container\ServiceRegistrar;
 use App\Engine\Module\ModuleContext;
 use App\Engine\Routing\RouteCollector;
+use App\Engine\Schema\Field;
+use App\Engine\Schema\Schema;
 use App\Modules\Accounts\AccountEndpoints;
 use App\Modules\Accounts\AccountRoles;
 use App\Modules\Accounts\Accounts;
@@ -21,6 +23,7 @@ return static function (ModuleContext $module): void {
             ->version('1.0.0')
             ->description('SQL-backed accounts, invitations, and account security.');
     $module->config(['public_registration' => false]);
+    $module->configSchema(Schema::of('Accounts', Field::bool('public_registration')));
     $module->services(static function (ServiceRegistrar $services): void {
         $services->singleton(AccountRoles::class);
         $services->singleton(Accounts::class);

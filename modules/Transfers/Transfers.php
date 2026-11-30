@@ -12,6 +12,7 @@ use App\Engine\Container\Container;
 use App\Engine\Database\Connection;
 use App\Engine\Database\ConnectionManager;
 use App\Engine\Database\Query\QueryBuilder;
+use App\Engine\Hook\HookEngine;
 use App\Engine\Http\HttpException;
 use App\Engine\Http\StreamResponse;
 use App\Engine\Outbox\Outbox;
@@ -33,6 +34,7 @@ final class Transfers
         private readonly Storage $storage,
         private readonly Outbox $outbox,
         private readonly CsvImports $imports,
+        private readonly HookEngine $hooks,
     ) {}
 
     /** @return array{imports: list<string>, exports: list<string>} */
@@ -254,7 +256,11 @@ final class Transfers
             \fclose($buffer);
         }
         try {
-            $this->markReady($pending, $path);
+            $this->db()->transaction(function () use ($pending, $path, $actor, $row): void {
+                if ($this->markReady($pending, $path)) {
+                    $this->hooks->do('transfers.export.ready', $actor->id, (string) $row['id']);
+                }
+            });
         } finally {
             // On retries each attempt owns a different temporary object.
             if (!$this->record((string) $row['id'])->where('path', $path)->exists()) {
@@ -263,11 +269,11 @@ final class Transfers
         }
     }
 
-    private function markReady(QueryBuilder $pending, ?string $path = null): void
+    private function markReady(QueryBuilder $pending, ?string $path = null): bool
     {
         $now = \time();
         $fields = ['state' => 'ready', 'last_error' => null, 'expires_at' => $now + $this->downloadTtl()];
-        $pending->where('expires_at', '>', $now)->update($path === null ? $fields : $fields + ['path' => $path]);
+        return $pending->where('expires_at', '>', $now)->update($path === null ? $fields : $fields + ['path' => $path]) === 1;
     }
 
     /**

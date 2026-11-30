@@ -10,6 +10,7 @@ use App\Engine\Container\ServiceRegistrar;
 use App\Engine\MCP\McpCollector;
 use App\Engine\Routing\RouteCollector;
 use App\Engine\Scheduler\ScheduleCollector;
+use App\Engine\Schema\Schema;
 use App\Engine\Template\TemplateHelperCollector;
 
 /**
@@ -97,6 +98,11 @@ final class ModuleContext
 
     /** @var array<string, mixed> */
     private array $config = [];
+
+    private ?Schema $configSchema = null;
+
+    /** @var list<string> */
+    private array $configSecrets = [];
 
     /** @var list<array{name: string, callback: mixed, priority: int, acceptedArgs: int|null}> */
     private array $hooks = [];
@@ -331,6 +337,15 @@ final class ModuleContext
         });
     }
 
+    /** @param list<string> $secrets Dotted paths relative to this module's configuration. */
+    public function configSchema(Schema $schema, array $secrets = []): self
+    {
+        return $this->declaring('configSchema', function () use ($schema, $secrets): void {
+            $this->configSchema = $schema;
+            $this->configSecrets = $secrets;
+        });
+    }
+
     /**
      * Listen for an event.
      *
@@ -490,6 +505,22 @@ final class ModuleContext
     public function declaredConfig(): array
     {
         return $this->config;
+    }
+
+    public function declaredConfigSchema(): ?Schema
+    {
+        return $this->configSchema;
+    }
+
+    public function isSecretConfigPath(string $path): bool
+    {
+        foreach ($this->configSecrets as $secret) {
+            if ($path === $secret || \str_starts_with($path, $secret . '.')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @return list<array{name: string, callback: mixed, priority: int, acceptedArgs: int|null}> */

@@ -34,6 +34,7 @@ use App\Engine\Security\Csrf;
 use App\Engine\Storage\Storage;
 use App\Modules\Accounts\AccountRoles;
 use App\Modules\Accounts\Accounts;
+use App\Modules\Notifications\Notifications;
 use App\Modules\Transfers\Transfers;
 use App\Tests\Support\TestCase;
 
@@ -61,6 +62,7 @@ final class StarterModulesTest extends TestCase
             'Accounts' => ['enabled' => true],
             'Workspaces' => ['enabled' => true],
             'Transfers' => ['enabled' => true, 'disk' => 'transfer-test'],
+            'Notifications' => ['enabled' => true, 'page_size' => 1],
         ])->boot();
         $this->migrate($this->app);
     }
@@ -101,6 +103,73 @@ final class StarterModulesTest extends TestCase
         ])->status());
         self::assertSame(200, $this->send('member', 'POST', '/accounts/me/sign-out')->status());
         self::assertSame(401, $this->send('member', 'GET', '/accounts/me')->status());
+    }
+
+    public function test_export_notifications_are_private_deduplicated_and_can_be_read(): void
+    {
+        $owner = $this->createAccount('owner');
+        $this->createAccount('other');
+        $workspace = $this->id($this->send('owner', 'POST', '/workspaces', ['name' => 'Finance']));
+        $export = $this->id($this->send('owner', 'POST', '/transfers/exports/workspace-records', ['workspace' => $workspace]));
+
+        self::assertSame(401, $this->send('guest', 'GET', '/notifications')->status());
+        $container = $this->app->container();
+        $hooks = $container->get(HookEngine::class);
+        $failure = static function (): never {
+            throw new \RuntimeException('Delivery did not finish.');
+        };
+        $hooks->add('transfers.export.ready', $failure, priority: 20);
+        try {
+            $container->get(Transfers::class)->process($export);
+            self::fail('The export should roll back when notification delivery fails.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Delivery did not finish.', $exception->getMessage());
+        } finally {
+            $hooks->remove('transfers.export.ready', $failure);
+        }
+        $db = $container->get(ConnectionManager::class)->connection();
+        self::assertSame('queued', $db->table(Transfers::TABLE)->where('id', $export)->first()['state'] ?? null);
+        self::assertSame(0, $db->table(Notifications::TABLE)->count());
+
+        $this->processOne();
+        self::assertIsString($owner['id']);
+        $hooks->do('transfers.export.ready', $owner['id'], $export);
+        $response = $this->app->handle(Request::create('GET', '/notifications', [
+            'cookies' => $this->cookies['owner'],
+        ]));
+        self::assertSame(200, $response->status());
+        self::assertSame('application/json; charset=UTF-8', $response->header('Content-Type'));
+        self::assertSame('private, no-store', $response->header('Cache-Control'));
+        $inbox = $this->data($response);
+        self::assertSame(1, $inbox['unread_count']);
+        self::assertNull($inbox['next_offset']);
+        self::assertIsArray($inbox['notifications']);
+        self::assertCount(1, $inbox['notifications']);
+        $notice = $inbox['notifications'][0];
+        self::assertIsArray($notice);
+        self::assertSame('/transfers/' . $export . '/download', $notice['url']);
+        self::assertIsString($notice['id']);
+        $path = '/notifications/' . $notice['id'];
+
+        self::assertSame([], $this->data($this->send('other', 'GET', '/notifications'))['notifications']);
+        self::assertSame(404, $this->send('other', 'GET', $path)->status());
+        self::assertSame(404, $this->send('other', 'POST', $path . '/read')->status());
+        self::assertSame(403, $this->app->handle(Request::create('POST', $path . '/read', [
+            'cookies' => $this->cookies['owner'],
+        ]))->status());
+
+        $next = $container->get(Notifications::class)->send($owner['id'], '<em>Report</em>', '<em>Is ready</em>');
+        $detail = $this->send('owner', 'GET', '/notifications/' . $next, headers: ['Accept' => 'text/html']);
+        self::assertSame(200, $detail->status());
+        self::assertSame('application/json; charset=UTF-8', $detail->header('Content-Type'));
+        self::assertSame('<em>Report</em>', $this->data($detail)['title']);
+        self::assertSame(1, $this->data($this->send('owner', 'GET', '/notifications?offset=0'))['next_offset']);
+        $read = $this->send('owner', 'POST', $path . '/read', headers: ['Accept' => 'text/html']);
+        self::assertSame(200, $read->status());
+        self::assertSame(['read' => true], $this->data($read));
+        self::assertSame(1, $this->data($this->send('owner', 'GET', '/notifications/unread-count'))['unread_count']);
+        self::assertSame(['updated' => 1], $this->data($this->send('owner', 'POST', '/notifications/read-all')));
+        self::assertSame(0, $this->data($this->send('owner', 'GET', '/notifications/unread-count?after=read-all'))['unread_count']);
     }
 
     public function test_database_role_commands_update_permissions_and_keep_other_assignments(): void
