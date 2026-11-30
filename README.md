@@ -51,6 +51,7 @@ composer check       # coding standard + static analysis + tests
 |---|---|
 | `modules/Shared/` | The home page and other shared application routes. |
 | `modules/Icons/` | The optional [Icons module](modules/Icons/README.md), with SVG artwork and template helpers. |
+| `modules/Accounts/`, `modules/Workspaces/`, `modules/Transfers/` | [Opt-in starters](docs/guides/starter-modules.md) for accounts, workspace isolation, and CSV transfers. |
 | `modules/<Name>/` | Not there yet. Each module you write is a folder here, named whatever you like — `modules/Billing/`, `modules/Stripe/` — with a `module.php`. |
 | `templates/` | The site's pages: a layout, the home page and the error pages, as Twig files. |
 | `lang/` | Translations: `en.php`, `bn.php` and `countries.php`. See [Localization](docs/reference/localization.md). |

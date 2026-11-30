@@ -208,7 +208,8 @@ final class AssetResolverTest extends TestCase
      */
     public function test_a_symlink_pointing_out_of_the_directory_is_refused(): void
     {
-        $target = \dirname($this->root) . '/framework-assets-outside.txt';
+        $target = \realpath(\dirname($this->root) . '/framework-assets-outside.txt');
+        self::assertIsString($target);
         $link = $this->root . '/link.css';
 
         if (!@\symlink($target, $link)) {
@@ -225,13 +226,21 @@ final class AssetResolverTest extends TestCase
 
     public function test_a_symlink_inside_the_directory_still_works(): void
     {
+        // symlink() passes the target to the OS as supplied. Use the native
+        // absolute path so Windows can follow the link after creating it.
+        $target = \realpath($this->root . '/js/app.js');
+        self::assertIsString($target);
         $link = $this->root . '/js/alias.js';
 
-        if (!@\symlink($this->root . '/js/app.js', $link)) {
+        if (!@\symlink($target, $link)) {
             self::markTestSkipped('this account cannot create symlinks');
         }
 
-        self::assertTrue($this->resolver->exists($this->source, 'js/alias.js'));
+        self::assertFileExists($link);
+        self::assertSame(
+            $this->resolver->resolve($this->source, 'js/app.js')->absolutePath,
+            $this->resolver->resolve($this->source, 'js/alias.js')->absolutePath,
+        );
     }
 
     // ---- the rest ---------------------------------------------------------

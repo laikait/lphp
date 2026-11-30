@@ -7,6 +7,7 @@ namespace App\Engine\Cli\Commands;
 use App\Engine\Cli\Output;
 use App\Engine\Scheduler\Schedule;
 use App\Engine\Scheduler\Scheduler;
+use App\Engine\Scheduler\SharedScheduleLock;
 
 /**
  * What this application does when nobody is watching.
@@ -28,8 +29,23 @@ final class ScheduleListCommand
     public function __invoke(Output $output, ?string $module = null, bool $due = false): int
     {
         $schedules = $this->scheduler->schedules()->all();
+        $lock = $this->scheduler->lock();
+        $held = [];
+
+        if ($schedules !== [] || $lock instanceof SharedScheduleLock) {
+            try {
+                $held = $lock->held();
+            } catch (\Throwable) {
+                $output->error('The configured scheduler lock store is unavailable. Check the connection, permissions, and SQL migrations.');
+
+                return 1;
+            }
+        }
 
         if ($schedules === []) {
+            if ($lock instanceof SharedScheduleLock) {
+                $output->pairs(['Locks' => $lock->describe()]);
+            }
             $output->warning('No schedules are registered.');
             $output->line();
             $output->line('A module declares them with $module->schedules(...). Nothing is scanned for,');
@@ -39,7 +55,6 @@ final class ScheduleListCommand
         }
 
         $now = new \DateTimeImmutable('now', new \DateTimeZone($this->scheduler->timezone()));
-        $held = $this->scheduler->lock()->held();
 
         $rows = [];
         $shown = 0;
@@ -67,7 +82,7 @@ final class ScheduleListCommand
 
         $output->pairs([
             'Clock' => $this->scheduler->timezone() . ', now ' . $now->format('Y-m-d H:i'),
-            'Locks' => $this->scheduler->lock()->describe(),
+            'Locks' => $lock->describe(),
             'Schedules' => \sprintf('%d registered, %d shown', \count($schedules), $shown),
         ]);
 

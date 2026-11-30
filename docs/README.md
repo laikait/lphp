@@ -20,6 +20,7 @@ release changes, and [STABILITY.md](../STABILITY.md) lists public contracts.
 |---|---|
 | Build pages and administer access | [Pages and forms](guides/pages-and-forms.md) · [Navigation menus](guides/navigation.md) · [Users and permissions](guides/users-and-permissions.md) |
 | Add interface icons, logos, and flags | [SVG icons](guides/icons.md) |
+| Add accounts, workspace isolation, or CSV transfer endpoints | [Starter modules](guides/starter-modules.md) |
 | Expose an API or accept webhooks | [JSON APIs](guides/json-apis.md) · [Reliable writes and webhooks](guides/reliable-writes.md) |
 | Store data and protect changes | [Storing data](guides/storing-data.md) · [Audit history and optimistic locking](guides/reliable-writes.md#audit-history-and-optimistic-locking) · [Database backups](guides/backups.md) |
 | Run jobs and import files | [Background work](guides/background-work.md) · [Transactional outbox](reference/queue.md#transactional-outbox) · [CSV imports](guides/csv-imports.md) |
@@ -38,6 +39,7 @@ a guide links to it, or when you need the details.
 | Data | [Models](reference/models.md) · [Schemas](reference/schemas.md) · [Repositories and queries](reference/data.md) · [The database](reference/database.md) · [Storage](reference/storage.md) |
 | Runtime | [Configuration](reference/configuration.md) · [Default settings](reference/defaults.md) · [Cache](reference/cache.md) · [Feature flags](reference/features.md) · [Logging](reference/logging.md) · [CLI](reference/console.md) |
 | Background | [Queue and worker](reference/queue.md) · [Scheduler](reference/scheduler.md) · [Mail](reference/mail.md) |
+| Shared runtime state | [Shared rate limits and scheduler locks](operations/shared-coordination.md) |
 | Reliable writes | [API idempotency](guides/reliable-writes.md#api-idempotency) · [Webhook inbox](guides/reliable-writes.md#webhook-inbox) · [Audit history and optimistic locking](guides/reliable-writes.md#audit-history-and-optimistic-locking) · [Outbox operations](reference/queue.md#inspect-and-retry-outbox-jobs) |
 | Security | [Security](reference/security.md) · [Sessions](reference/sessions.md) · [Authentication and authorization](reference/auth.md) · [IP addresses](reference/network.md) |
 | Operations | [Performance](reference/performance.md) · [Observability](reference/observability.md) · [System operations](reference/system.md) · [MCP](reference/mcp.md) |

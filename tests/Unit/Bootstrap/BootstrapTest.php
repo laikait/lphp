@@ -197,11 +197,16 @@ final class BootstrapTest extends TestCase
             'queue.tries',
             'queue.backoff.cap',
             'security.key',
+            'security.counters',
+            'security.counters_connection',
             'security.csrf.enabled',
             'security.max_request_bytes',
             'security.headers.csp',
             'scheduler.lock',
+            'scheduler.lock_connection',
             'scheduler.lock_ttl',
+            'redis.url',
+            'redis.prefix',
             'auth.password.options',
             'auth.guest_roles',
             'session.store',
@@ -261,7 +266,7 @@ final class BootstrapTest extends TestCase
         self::assertSame(
             [
                 'app', 'http', 'mail', 'database', 'assets', 'storage', 'cache', 'outbox', 'workflows', 'queue', 'security', 'auth', 'session',
-                'scheduler', 'system', 'mcp', 'openapi', 'logging', 'observability', 'localization', 'templates', 'modules', 'features',
+                'redis', 'scheduler', 'system', 'mcp', 'openapi', 'logging', 'observability', 'localization', 'templates', 'modules', 'features',
             ],
             \array_keys($config->all()),
         );

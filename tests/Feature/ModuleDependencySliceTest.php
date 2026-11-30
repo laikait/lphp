@@ -160,7 +160,7 @@ final class ModuleDependencySliceTest extends TestCase
 
         self::assertSame(ConsoleKernel::SUCCESS, $status);
         self::assertStringContainsString('REQUIRES', $output);
-        self::assertStringContainsString('Disabled (installed, switched off in modules.disabled): Alpha', $output);
+        self::assertStringContainsString('Disabled (installed but inactive): Alpha', $output);
     }
 
     public function test_module_list_marks_an_absent_optional_partner(): void

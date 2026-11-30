@@ -276,9 +276,12 @@ $this->verification->send($account);
 $identity = $this->verification->verify($token);   // null: invalid or expired
 ```
 
-The framework ships no pages for these, as it ships no login page. It mails the
-link, checks the token and changes the account; the routes and the forms are
-yours. The link points at the route named in `auth.passwords.route`
+The optional Accounts starter supplies confirmation and password reset forms.
+[Accounts setup and routes](../guides/starter-modules.md#accounts)
+
+When you build your own account module, define the routes and forms.
+The engine mails the link, checks the token, and changes the account.
+The link points at the route named in `auth.passwords.route`
 (`password.reset`) or `auth.verification.route` (`email.verify`), with
 `?token=…`.
 
@@ -359,6 +362,11 @@ whose clock is a little out.
 - **Your provider stores it**, through `TwoFactorAccounts`. Keep the secret
   encrypted, for example as an `#[Encrypted]` model property, because whoever
   reads it can make codes.
+
+A provider can also implement `AtomicRecoveryCodes`. The engine verifies the
+presented code and passes the matching stored hash to the provider. Atomically
+removing that hash lets concurrent requests consume different codes without
+restoring a code another request already consumed.
 
 `AuthManager::verify()` is `attempt()` without the login, for any other second
 step. The authenticator app shows the name from `auth.two_factor.issuer`.

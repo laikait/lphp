@@ -33,8 +33,12 @@ final class FakeOidc implements Transport
 
     private readonly string $privateKey;
 
-    /** One key for every instance: generating RSA keys is most of a test's time. */
-    private static ?\OpenSSLAsymmetricKey $key = null;
+    /**
+     * Reuse one RSA key across instances.
+     *
+     * @var array{string, array<string, mixed>}|null
+     */
+    private static ?array $key = null;
 
     /** @var array<string, mixed> */
     private readonly array $jwk;
@@ -44,11 +48,7 @@ final class FakeOidc implements Transport
         private readonly string $clientSecret = 'secret-1',
         public string $kid = 'key-1',
     ) {
-        $key = self::$key ??= \openssl_pkey_new(['private_key_type' => \OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]) ?: throw new \RuntimeException('openssl cannot make a key.');
-        \openssl_pkey_export($key, $pem);
-        $this->privateKey = (string) $pem;
-        $details = \openssl_pkey_get_details($key);
-        \assert(\is_array($details));
+        [$this->privateKey, $details] = self::$key ??= SigningKey::generate(['private_key_type' => \OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
         $this->jwk = ['kty' => 'RSA', 'use' => 'sig', 'alg' => 'RS256', 'n' => Jwt::encode($details['rsa']['n']), 'e' => Jwt::encode($details['rsa']['e'])];
     }
 

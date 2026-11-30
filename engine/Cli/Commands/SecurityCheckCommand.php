@@ -14,7 +14,9 @@ use App\Engine\Core\Maintenance;
 use App\Engine\Network\Cidr;
 use App\Engine\OpenApi\OpenApiRoutes;
 use App\Engine\Routing\Router;
+use App\Engine\Security\Counters\DatabaseStore;
 use App\Engine\Security\Counters\MemoryStore;
+use App\Engine\Security\Counters\RedisStore;
 use App\Engine\Security\Csrf;
 use App\Engine\Security\Guard;
 use App\Engine\Security\RateLimiter;
@@ -267,8 +269,9 @@ final class SecurityCheckCommand
     private function checkLimits(): array
     {
         $findings = [];
+        $store = $this->limiter->store();
 
-        if ($this->limiter->store() instanceof MemoryStore) {
+        if ($store instanceof MemoryStore) {
             $findings[] = [
                 self::FAIL,
                 'Rate-limit counts are held in memory.',
@@ -277,7 +280,17 @@ final class SecurityCheckCommand
                 . 'security.counters to "file".',
             ];
         } else {
-            $findings[] = [self::OK, 'Rate-limit counts are shared: ' . $this->limiter->store()->describe(), ''];
+            try {
+                if ($store instanceof DatabaseStore || $store instanceof RedisStore) {
+                    $key = 'security-check:' . \bin2hex(\random_bytes(16));
+                    $store->hit($key, 10);
+                    $store->clear($key);
+                }
+                $findings[] = [self::OK, 'Rate-limit counter store is reachable: ' . $store->describe(), ''];
+            } catch (\Throwable) {
+                $findings[] = [self::FAIL, 'Rate-limit counter store is unavailable.',
+                    'Check the selected backend, its connection and permissions, and run its migrations if using SQL.'];
+            }
         }
 
         $limited = 0;

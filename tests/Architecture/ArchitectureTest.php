@@ -1563,6 +1563,7 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/CacheWarmCommand.php',
             'engine/Cli/Commands/ConfigCacheCommand.php',
             'engine/Cli/Commands/ConfigListCommand.php',
+            'engine/Cli/Commands/CounterPruneCommand.php',
             'engine/Cli/Commands/DbSeedCommand.php',
             'engine/Cli/Commands/DownCommand.php',
             'engine/Cli/Commands/FrameworkManifestCommand.php',
@@ -1740,6 +1741,7 @@ final class ArchitectureTest extends TestCase
             'schedule:run',
             'schedule:unlock',
             'security:check',
+            'security:counters-prune',
             'security:key',
             'auth:access',
             'auth:hash',
@@ -2157,6 +2159,7 @@ final class ArchitectureTest extends TestCase
             'engine/Cache/CacheTableMigration.php',
             'engine/Cache/Lock.php',
             'engine/Cache/PrunableStore.php',
+            'engine/Cache/RedisConnection.php',
             'engine/Cache/Stores/ArrayStore.php',
             'engine/Cache/Stores/DatabaseStore.php',
             'engine/Cache/Stores/FileStore.php',
@@ -2513,8 +2516,10 @@ final class ArchitectureTest extends TestCase
         $infrastructure = [
             'engine/Security/Counter.php',
             'engine/Security/CounterStore.php',
+            'engine/Security/Counters/DatabaseStore.php',
             'engine/Security/Counters/FileStore.php',
             'engine/Security/Counters/MemoryStore.php',
+            'engine/Security/Counters/RedisStore.php',
             'engine/Security/Csrf.php',
             'engine/Security/Encrypter.php',
             'engine/Security/Guard.php',
@@ -2790,8 +2795,10 @@ final class ArchitectureTest extends TestCase
     {
         $infrastructure = [
             'engine/Scheduler/CronExpression.php',
+            'engine/Scheduler/Locks/DatabaseLock.php',
             'engine/Scheduler/Locks/FileLock.php',
             'engine/Scheduler/Locks/MemoryLock.php',
+            'engine/Scheduler/Locks/RedisLock.php',
             'engine/Scheduler/OwnedScheduleLock.php',
             'engine/Scheduler/Schedule.php',
             'engine/Scheduler/ScheduleCollector.php',
@@ -2802,6 +2809,7 @@ final class ArchitectureTest extends TestCase
             'engine/Scheduler/ScheduleTarget.php',
             'engine/Scheduler/Scheduler.php',
             'engine/Scheduler/SchedulerException.php',
+            'engine/Scheduler/SharedScheduleLock.php',
         ];
 
         $found = [];

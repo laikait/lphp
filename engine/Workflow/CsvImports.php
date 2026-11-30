@@ -26,8 +26,11 @@ final class CsvImports
         private readonly Container $container,
     ) {}
 
-    /** @param class-string<CsvImport> $handler */
-    public function start(Connection $db, string $disk, string $path, string $handler, ?string $queue = null): string
+    /**
+     * @param class-string<CsvImport> $handler
+     * @param (\Closure(string, string): \App\Engine\Queue\Job)|null $job Builds a job from the connection name and import ID.
+     */
+    public function start(Connection $db, string $disk, string $path, string $handler, ?string $queue = null, ?\Closure $job = null): string
     {
         if (!\is_a($handler, CsvImport::class, true)) {
             throw new \InvalidArgumentException('The CSV handler must implement CsvImport.');
@@ -40,7 +43,7 @@ final class CsvImports
         }
 
         $id = \bin2hex(\random_bytes(16));
-        $db->transaction(function (Connection $db) use ($id, $disk, $path, $handler, $queue): void {
+        $db->transaction(function (Connection $db) use ($id, $disk, $path, $handler, $queue, $job): void {
             $db->table(self::TABLE)->insert([
                 'id' => $id,
                 'disk' => $disk,
@@ -48,7 +51,7 @@ final class CsvImports
                 'handler' => $handler,
                 'created_at' => \time(),
             ]);
-            $this->outbox->record($db, new RunCsvImport($db->name(), $id), $queue);
+            $this->outbox->record($db, $job === null ? new RunCsvImport($db->name(), $id) : $job($db->name(), $id), $queue);
         });
 
         return $id;

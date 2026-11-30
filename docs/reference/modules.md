@@ -275,7 +275,7 @@ known to the registry so "disabled" and "missing" can be told apart, and
   Shared          shared  Shared           0.1.0    ...  -
   ExampleGateway  module  Example Gateway  0.1.0    ...  Example? ^0.1 (absent)
 
-Disabled (installed, switched off in modules.disabled): Example
+Disabled (installed but inactive): Example
 ```
 
 Anything that *requires* it refuses to boot; anything that uses it *optionally*
@@ -284,6 +284,12 @@ carries on without it.
 Two refusals of its own: an id that is not installed, because a typo would leave
 the module running while the configuration says it is off; and `Shared`, because
 every other module may rely on it without declaring so.
+
+A module can include a `module.opt-in` marker beside `module.php`. Discovery
+records the marker and the module stays inactive until its config namespace
+sets `enabled` to `true`. For example, `config/Accounts.php` enables Accounts.
+An entry in `modules.disabled` still takes precedence. Clear the discovery
+cache after adding or removing a marker.
 
 **Nothing about resolution is cached.** Switching a module off never needs the
 cache cleared. The discovery cache holds only what discovery found — ids and

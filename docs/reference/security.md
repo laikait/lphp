@@ -296,9 +296,11 @@ pedantry:
   two requests arriving together both read 5, both write 6, and the limit is off
   by exactly as much as the traffic it exists to stop.
 
-The file store holds a `flock()` across the read and the write, which is the one
-place in this framework that needed a lock rather than a single atomic system
-call.
+The default file store holds a `flock()` across the read and write. Set
+`security.counters` to `database` for a shared SQL counter table or `redis`
+for a shared Redis counter. Both increment atomically and keep the original
+window expiry. For SQL tables and Redis credentials see
+[Shared rate limits and scheduler locks](../operations/shared-coordination.md).
 
 **Memory counters are no limit at all** — a web request is a process that ends —
 and `security:check` calls that configuration a failure rather than a warning.

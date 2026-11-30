@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Scheduler;
 
+use App\Engine\Cache\RedisConnection;
+use App\Engine\Database\Connection;
+use App\Engine\Database\ConnectionConfig;
+use App\Engine\Scheduler\Locks\DatabaseLock;
 use App\Engine\Scheduler\Locks\FileLock;
 use App\Engine\Scheduler\Locks\MemoryLock;
+use App\Engine\Scheduler\Locks\RedisLock;
 use App\Engine\Scheduler\OwnedScheduleLock;
 use App\Engine\Scheduler\ScheduleLock;
+use App\Engine\Workflow\CoordinationMigration;
 use App\Tests\Support\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -32,6 +38,13 @@ final class LockConformanceTest extends TestCase
     /** @var list<string> */
     private static array $directories = [];
 
+    protected function setUp(): void
+    {
+        if ($this->dataName() === 'redis' && !\getenv('LPHP_TEST_REDIS_URL')) {
+            self::markTestSkipped('Set LPHP_TEST_REDIS_URL to run Redis conformance tests.');
+        }
+    }
+
     public static function tearDownAfterClass(): void
     {
         foreach (self::$directories as $directory) {
@@ -45,6 +58,15 @@ final class LockConformanceTest extends TestCase
     public static function locks(): array
     {
         return [
+            'database' => [static function (): ScheduleLock {
+                $db = new Connection(ConnectionConfig::of('schedule', 'sqlite::memory:'));
+                (new CoordinationMigration(true))->up($db->tables());
+
+                return new DatabaseLock(static fn(): Connection => $db);
+            }],
+            'redis' => [static fn(): ScheduleLock => new RedisLock(
+                new RedisConnection(\getenv('LPHP_TEST_REDIS_URL') ?: 'redis://127.0.0.1:6379', 'lphp-contract-' . \bin2hex(\random_bytes(12))),
+            )],
             'memory' => [static fn(): ScheduleLock => new MemoryLock()],
             'file' => [static function (): ScheduleLock {
                 $directory = \sys_get_temp_dir() . '/schedule-lock-' . \bin2hex(\random_bytes(6));

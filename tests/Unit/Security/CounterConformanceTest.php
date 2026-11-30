@@ -4,9 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Security;
 
+use App\Engine\Cache\RedisConnection;
+use App\Engine\Database\Connection;
+use App\Engine\Database\ConnectionConfig;
+use App\Engine\Security\Counters\DatabaseStore;
 use App\Engine\Security\Counters\FileStore;
 use App\Engine\Security\Counters\MemoryStore;
+use App\Engine\Security\Counters\RedisStore;
 use App\Engine\Security\CounterStore;
+use App\Engine\Workflow\CoordinationMigration;
 use App\Tests\Support\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -29,6 +35,13 @@ final class CounterConformanceTest extends TestCase
     /** @var list<string> */
     private static array $directories = [];
 
+    protected function setUp(): void
+    {
+        if ($this->dataName() === 'redis' && !\getenv('LPHP_TEST_REDIS_URL')) {
+            self::markTestSkipped('Set LPHP_TEST_REDIS_URL to run Redis conformance tests.');
+        }
+    }
+
     public static function tearDownAfterClass(): void
     {
         foreach (self::$directories as $directory) {
@@ -46,6 +59,15 @@ final class CounterConformanceTest extends TestCase
     public static function stores(): array
     {
         return [
+            'database' => [static function (): CounterStore {
+                $db = new Connection(ConnectionConfig::of('counters', 'sqlite::memory:'));
+                (new CoordinationMigration(false))->up($db->tables());
+
+                return new DatabaseStore(static fn(): Connection => $db);
+            }],
+            'redis' => [static fn(): CounterStore => new RedisStore(
+                new RedisConnection(\getenv('LPHP_TEST_REDIS_URL') ?: 'redis://127.0.0.1:6379', 'lphp-contract-' . \bin2hex(\random_bytes(12))),
+            )],
             'memory' => [static fn(): CounterStore => new MemoryStore()],
             'file' => [static function (): CounterStore {
                 $directory = \sys_get_temp_dir() . '/counters-' . \bin2hex(\random_bytes(6));

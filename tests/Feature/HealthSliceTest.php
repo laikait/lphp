@@ -149,10 +149,18 @@ final class HealthSliceTest extends TestCase
 
     public function test_a_disk_that_cannot_be_written_answers_503(): void
     {
-        $response = $this->health(['storage' => ['default' => 'broken', 'disks' => ['broken' => ['driver' => 'local', 'root' => '/proc/no-such-place']]]]);
+        // A regular file cannot be used as a storage directory on any OS.
+        $root = \tempnam(\sys_get_temp_dir(), 'lphp-health-');
+        self::assertIsString($root);
 
-        self::assertSame(503, $response->status());
-        self::assertSame(['status' => 'fail'], self::body($response)['checks']['storage'] ?? null);
+        try {
+            $response = $this->health(['storage' => ['default' => 'broken', 'disks' => ['broken' => ['driver' => 'local', 'root' => $root]]]]);
+
+            self::assertSame(503, $response->status());
+            self::assertSame(['status' => 'fail'], self::body($response)['checks']['storage'] ?? null);
+        } finally {
+            \unlink($root);
+        }
     }
 
     public function test_maintenance_mode_is_reported_to_whoever_still_gets_in(): void

@@ -326,6 +326,9 @@ final class TwoFactor
 
         foreach ($hashes as $index => $hash) {
             if ($this->passwords->verify(new Secret($code), $hash)) {
+                if ($accounts instanceof AtomicRecoveryCodes) {
+                    return $accounts->consumeRecoveryHash($account, $hash);
+                }
                 unset($hashes[$index]);
                 $accounts->replaceRecoveryCodes($account, \array_values($hashes));
 

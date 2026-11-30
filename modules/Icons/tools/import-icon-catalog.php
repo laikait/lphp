@@ -5,14 +5,20 @@ declare(strict_types=1);
 use App\Modules\Icons\IconCatalog;
 use App\Modules\Icons\SvgIcon;
 
-require dirname(__DIR__, 3) . '/vendor/autoload.php';
+if (PHP_SAPI !== 'cli') {
+    exit(1);
+}
 
-if (PHP_SAPI !== 'cli' || count($argv) !== 3) {
+$arguments = $_SERVER['argv'] ?? [];
+$tabler = $arguments[1] ?? null;
+$flags = $arguments[2] ?? null;
+if (count($arguments) !== 3 || !is_string($tabler) || !is_string($flags)) {
     fwrite(STDERR, "Usage: php modules/Icons/tools/import-icon-catalog.php <extracted @tabler/icons package> <extracted flag-icons package>\n");
     exit(1);
 }
 
-[, $tabler, $flags] = $argv;
+require dirname(__DIR__, 3) . '/vendor/autoload.php';
+
 $destination = dirname(__DIR__) . '/catalog';
 $sources = [
     'ui' => ['outline' => $tabler . '/icons/outline', 'filled' => $tabler . '/icons/filled'],

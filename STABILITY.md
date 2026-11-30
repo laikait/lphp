@@ -85,6 +85,7 @@ namespace beats a shorter one.
 | `App\Engine\Auth\*` | Internal | |
 | `App\Engine\Auth\AccessCollector` | Stable | |
 | `App\Engine\Auth\Account` | Stable | |
+| `App\Engine\Auth\AtomicRecoveryCodes` | Stable | optional atomic consumption of a stored recovery hash |
 | `App\Engine\Auth\AuthException` | Stable | |
 | `App\Engine\Auth\AuthManager` | Stable | |
 | `App\Engine\Auth\Authenticators\TokenAuthenticator` | Stable | `fingerprint()`, which a `TokenProvider` looks tokens up by |
@@ -97,6 +98,8 @@ namespace beats a shorter one.
 | `App\Engine\Auth\PasswordReset` | Stable | |
 | `App\Engine\Auth\PasswordResettable` | Stable | |
 | `App\Engine\Auth\Social\*` | Stable | `Provider` and `SocialAccounts` are the extension points |
+| `App\Engine\Auth\TenantContext` | Stable | scoped execution for a verified workspace |
+| `App\Engine\Auth\TenantScope` | Stable | explicit ownership predicates and resource identifiers |
 | `App\Engine\Auth\TokenProvider` | Stable | |
 | `App\Engine\Auth\Totp` | Stable | RFC 6238; checked against its test vectors |
 | `App\Engine\Auth\TwoFactor` | Stable | |
@@ -107,6 +110,7 @@ namespace beats a shorter one.
 | `App\Engine\Bootstrap\Bootstrap` | Stable | `create()`, `settings()` and `defaults()`, for embedding and tests |
 | `App\Engine\Cache\*` | Stable | |
 | `App\Engine\Cache\CacheTableMigration` | Internal | run by `migrate` while `cache.store` is `database` |
+| `App\Engine\Cache\RedisConnection` | Internal | shared Redis connection for coordination |
 | `App\Engine\Cache\Stores\*` | Internal | selected by name: `CACHE_STORE=array\|file\|database\|null` |
 | `App\Engine\Cli\*` | Internal | |
 | `App\Engine\Cli\Command` | Stable | what `CommandCollector::add()` returns |
@@ -250,6 +254,7 @@ namespace beats a shorter one.
 | `App\Engine\Template\TwigTemplateEngine` | Internal | registered by `Bootstrap` |
 | `App\Engine\Update\*` | Internal | driven only through `framework:update`, `framework:rollback` and `framework:manifest` |
 | `App\Engine\Workflow\*` | Stable | transactional services and the CSV handler contract |
-| `App\Engine\Workflow\UniqueClaim` | Internal | |
+| `App\Engine\Workflow\UniqueClaim` | Stable | inserts a uniquely constrained row and returns false on a duplicate |
+| `App\Engine\Workflow\CoordinationMigration` | Internal | creates selected SQL coordination tables |
 | `App\Engine\Workflow\WorkflowMigration` | Internal | |
 | `App\Engine\Workflow\RunCsvImport` | Internal | persisted queue job |

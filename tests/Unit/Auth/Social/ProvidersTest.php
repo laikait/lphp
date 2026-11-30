@@ -14,6 +14,7 @@ use App\Engine\Http\Client\ClientRequest;
 use App\Engine\Http\Client\ClientResponse;
 use App\Engine\Http\Client\FakeTransport;
 use App\Engine\Http\Request;
+use App\Tests\Fixtures\Auth\SigningKey;
 use App\Tests\Support\TestCase;
 
 final class ProvidersTest extends TestCase
@@ -90,11 +91,7 @@ final class ProvidersTest extends TestCase
 
     public function test_apples_client_secret_is_a_token_signed_with_its_key(): void
     {
-        $key = \openssl_pkey_new(['private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
-        self::assertNotFalse($key);
-        \openssl_pkey_export($key, $pem);
-        $details = \openssl_pkey_get_details($key);
-        self::assertIsArray($details);
+        [$pem, $details] = SigningKey::generate(['private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
         $jwk = ['kty' => 'EC', 'crv' => 'P-256', 'x' => Jwt::encode($details['ec']['x']), 'y' => Jwt::encode($details['ec']['y']), 'kid' => 'KEY123'];
 
         $secret = null;
@@ -107,7 +104,7 @@ final class ProvidersTest extends TestCase
                 return new ClientResponse(400, ['Content-Type' => 'application/json'], '{"error":"invalid_grant"}');
             });
 
-        $apple = OidcProvider::apple(new Client($fake), 'com.example.web', 'TEAM123', 'KEY123', (string) $pem);
+        $apple = OidcProvider::apple(new Client($fake), 'com.example.web', 'TEAM123', 'KEY123', $pem);
         self::assertStringContainsString('response_mode=form_post', $apple->authorizationUrl('https://x/cb', 's', 'c', 'n'));
 
         try {
@@ -126,11 +123,7 @@ final class ProvidersTest extends TestCase
 
     public function test_microsofts_tenant_placeholder_is_filled_from_the_token(): void
     {
-        $key = \openssl_pkey_new(['private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
-        self::assertNotFalse($key);
-        \openssl_pkey_export($key, $pem);
-        $details = \openssl_pkey_get_details($key);
-        self::assertIsArray($details);
+        [$pem, $details] = SigningKey::generate(['private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
         $jwk = ['kty' => 'EC', 'crv' => 'P-256', 'x' => Jwt::encode($details['ec']['x']), 'y' => Jwt::encode($details['ec']['y']), 'kid' => 'm1'];
 
         $fake = (new FakeTransport())
@@ -140,12 +133,12 @@ final class ProvidersTest extends TestCase
         $microsoft = OidcProvider::microsoft(new Client($fake), 'ms-client', 'ms-secret');
         $claims = ['aud' => 'ms-client', 'exp' => \time() + 60, 'nonce' => 'n', 'sub' => 's', 'tid' => 'contoso', 'email' => 'a@contoso.example'];
 
-        $good = Jwt::sign($claims + ['iss' => 'https://login.microsoftonline.com/contoso/v2.0'], (string) $pem, 'ES256', 'm1');
+        $good = Jwt::sign($claims + ['iss' => 'https://login.microsoftonline.com/contoso/v2.0'], $pem, 'ES256', 'm1');
         self::assertSame('contoso', $microsoft->claims($good, 'n')['tid']);
 
         $this->expectException(SocialException::class);
         $this->expectExceptionMessage('"iss"');
 
-        $microsoft->claims(Jwt::sign($claims + ['iss' => 'https://login.microsoftonline.com/fabrikam/v2.0'], (string) $pem, 'ES256', 'm1'), 'n');
+        $microsoft->claims(Jwt::sign($claims + ['iss' => 'https://login.microsoftonline.com/fabrikam/v2.0'], $pem, 'ES256', 'm1'), 'n');
     }
 }

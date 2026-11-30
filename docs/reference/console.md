@@ -201,6 +201,7 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | Command | Does |
 |---|---|
 | `security:check` | Audit what this deployment actually has switched on. |
+| `security:counters-prune` | Delete expired rows from the configured SQL rate-limit counter store. |
 | `security:key` | Print a new `APP_KEY`. |
 | `auth:access` | Every capability, every role, and which routes check them. |
 | `auth:hash` | Hash a password, for seeding the first account. |

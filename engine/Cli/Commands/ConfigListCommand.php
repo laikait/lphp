@@ -108,7 +108,7 @@ final class ConfigListCommand
         foreach ($items as $key => $value) {
             $path = $prefix === '' ? (string) $key : $prefix . '.' . $key;
 
-            if (\in_array(\strtolower((string) $key), self::HIDDEN, true)) {
+            if ($path === 'redis.url' || \in_array(\strtolower((string) $key), self::HIDDEN, true)) {
                 $flat[$path] = $value === null ? 'null' : self::MASK;
 
                 continue;

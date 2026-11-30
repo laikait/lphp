@@ -170,10 +170,10 @@ php laika system:cron:remove    # take it out again
 and leaves every other line alone, so it is safe to run on every deployment: an
 unchanged line is not rewritten.
 
-**One line, one machine**, however many modules declare schedules. The locks that
-stop a task running twice are files on that machine, so a second machine would
-run everything again. `schedule:run` exits with 1 if a task failed, which a cron
-monitor can alert on; each task's output goes to the log.
+With the default file lock, install the cron line on one machine. To run
+the scheduler on multiple machines, use the same shared SQL or Redis lock
+backend on each. `schedule:run` exits with 1 if a task failed, and each
+task's output goes to the log. [Shared scheduler setup](shared-coordination.md)
 
 ### Or a systemd timer
 
@@ -288,13 +288,15 @@ as a second machine serves the same site:
 | Setting | Change to | Otherwise |
 |---|---|---|
 | `SESSION_STORE=file` | `database` | a visitor sent to the other machine is logged out |
-| `security.counters` `file` | nothing yet — no shared counter store is built | each rate limit counts per machine |
+| `SECURITY_COUNTERS=file` | `database` or `redis` | each rate limit counts per machine |
 | `CACHE_STORE=file` | `database` | each machine caches, and clears, on its own |
 | `QUEUE_STORE=file` | `database` | each machine's workers see only that machine's jobs |
 | `logging.writers` `file` | add `database`, or ship the file with `syslog` | each machine's log stays on that machine |
 
-`php laika migrate` creates the tables for whichever of these you set to
-`database`. And, as above: `schedule:run` on exactly one machine.
+`php laika migrate` creates the tables for SQL-backed services. Use
+`--connection` if counters or scheduler locks use a named database.
+Use a shared lock backend before adding another scheduler host.
+[Shared store configuration](shared-coordination.md)
 
 ## Watching it
 

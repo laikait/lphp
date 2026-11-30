@@ -82,8 +82,14 @@ A real environment variable beats the same name in `.env`.
 | `SESSION_COOKIE` | `session.cookie.name` | session | Session cookie name. |
 | `SESSION_COOKIE_LIFETIME` | `session.cookie.lifetime` | 0 (browser session) | Cookie lifetime in seconds. |
 | `SESSION_COOKIE_SECURE` | `session.cookie.secure` | unset (follow the request) | Require HTTPS for the session cookie. |
+| `SECURITY_COUNTERS` | `security.counters` | file | file, database, redis, or memory (tests). |
+| `SECURITY_COUNTERS_CONNECTION` | `security.counters_connection` | empty (default connection) | Connection for SQL counters. |
+| `SCHEDULER_LOCK` | `scheduler.lock` | file | file, database, redis, or memory (tests). |
+| `SCHEDULER_LOCK_CONNECTION` | `scheduler.lock_connection` | empty (default connection) | Connection for SQL scheduler locks and claims. |
 | `SCHEDULER_TIMEZONE` | `scheduler.timezone` | unset (APP_TIMEZONE) | Clock scheduled tasks are read against. |
 | `SCHEDULER_LOCK_TTL` | `scheduler.lock_ttl` | 3600 | Seconds a schedule lock survives a crashed process. |
+| `REDIS_URL` | `redis.url` | unset | Redis endpoint for counters and scheduler locks. |
+| `REDIS_PREFIX` | `redis.prefix` | lphp | Key prefix shared by the nodes of one deployment. |
 | `LOG_LEVEL` | `logging.level` | unset (debug if APP_DEBUG, else info) | Lowest level written. |
 | `LOG_CONNECTION` | `logging.database.connection` | empty (default connection) | Connection for the database log writer. |
 | `APP_PROFILE` | `observability.profile` | false | Record where each request's time went. Do not leave on. |
@@ -223,7 +229,8 @@ See [Storage](storage.md).
 | `security.csrf.check_origin` | `true` | — |
 | `security.csrf.lifetime` | `7200` | — |
 | `security.csrf.host_prefix` | `true` | — |
-| `security.counters` | `'file'` | — |
+| `security.counters` | `'file'` | `SECURITY_COUNTERS` |
+| `security.counters_connection` | `null` | `SECURITY_COUNTERS_CONNECTION` |
 | `security.max_request_bytes` | `8388608` | `MAX_REQUEST_BYTES` |
 | `security.headers.csp` | `null` (the default policy on HTML pages while debug is off; `''` for none) | — |
 | `security.headers.hsts_days` | `0` | — |
@@ -270,9 +277,20 @@ See [Storage](storage.md).
 
 | Key | Default | Environment variable |
 |---|---|---|
-| `scheduler.lock` | `'file'` | — |
+| `scheduler.lock` | `'file'` | `SCHEDULER_LOCK` |
+| `scheduler.lock_connection` | `null` | `SCHEDULER_LOCK_CONNECTION` |
 | `scheduler.lock_ttl` | `3600` | `SCHEDULER_LOCK_TTL` |
 | `scheduler.timezone` | `null` | `SCHEDULER_TIMEZONE` |
+
+### `redis`
+
+| Key | Default | Environment variable |
+|---|---|---|
+| `redis.url` | `null` | `REDIS_URL` |
+| `redis.prefix` | `'lphp'` | `REDIS_PREFIX` |
+
+See [Shared rate limits and scheduler locks](../operations/shared-coordination.md)
+for PHP configuration files and multi-host deployment.
 
 ### `system`
 

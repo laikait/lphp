@@ -28,12 +28,14 @@ use App\Engine\Auth\Social\OidcProvider;
 use App\Engine\Auth\Social\Provider;
 use App\Engine\Auth\Social\SocialException;
 use App\Engine\Auth\Social\SocialLogin;
+use App\Engine\Auth\TenantContext;
 use App\Engine\Auth\TokenProvider;
 use App\Engine\Auth\TwoFactor;
 use App\Engine\Auth\UserProvider;
 use App\Engine\Cache\Cache;
 use App\Engine\Cache\CacheStore;
 use App\Engine\Cache\CacheTableMigration;
+use App\Engine\Cache\RedisConnection;
 use App\Engine\Cache\Stores\ArrayStore;
 use App\Engine\Cache\Stores\DatabaseStore as CacheDatabaseStore;
 use App\Engine\Cache\Stores\FileStore;
@@ -142,13 +144,17 @@ use App\Engine\Routing\Route;
 use App\Engine\Routing\Router;
 use App\Engine\Routing\RoutingException;
 use App\Engine\Routing\UrlSigner;
+use App\Engine\Scheduler\Locks\DatabaseLock;
 use App\Engine\Scheduler\Locks\FileLock;
 use App\Engine\Scheduler\Locks\MemoryLock;
+use App\Engine\Scheduler\Locks\RedisLock;
 use App\Engine\Scheduler\ScheduleLock;
 use App\Engine\Scheduler\Scheduler;
 use App\Engine\Scheduler\ScheduleRegistry;
+use App\Engine\Security\Counters\DatabaseStore as CounterDatabaseStore;
 use App\Engine\Security\Counters\FileStore as CounterFileStore;
 use App\Engine\Security\Counters\MemoryStore as CounterMemoryStore;
+use App\Engine\Security\Counters\RedisStore as CounterRedisStore;
 use App\Engine\Security\CounterStore;
 use App\Engine\Security\Csrf;
 use App\Engine\Security\Encrypter;
@@ -198,6 +204,7 @@ use App\Engine\Template\TwigTemplateEngine;
 use App\Engine\Update\GithubReleaseSource;
 use App\Engine\Update\ReleaseSource;
 use App\Engine\Update\Updater;
+use App\Engine\Workflow\CoordinationMigration;
 use App\Engine\Workflow\WorkflowMigration;
 
 /**
@@ -533,7 +540,7 @@ final class Bootstrap
             $container->get(ConnectionManager::class),
             $container->get(ModuleRegistry::class),
             $settings->string('database.migrations.table', 'migrations') ?? 'migrations',
-            framework: self::frameworkMigrations($settings),
+            framework: self::frameworkMigrations($settings, $container->get(ConnectionManager::class)->defaultName()),
         ));
         $container->singleton(SeedRunner::class, static fn(Container $container): SeedRunner => new SeedRunner(
             $container->get(ConnectionManager::class),
@@ -619,7 +626,11 @@ final class Bootstrap
         // The scheduler. It is built after the queue because a scheduled job is
         // pushed rather than run, and after the console because a scheduled
         // command is dispatched through the same registry a person types at.
-        $lock = self::scheduleLock($settings, $basePath);
+        $container->singleton(RedisConnection::class, static fn(): RedisConnection => new RedisConnection(
+            $settings->string('redis.url') ?? '',
+            $settings->string('redis.prefix', 'lphp') ?? 'lphp',
+        ));
+        $lock = self::scheduleLock($settings, $basePath, $container);
 
         $container->instance(ScheduleLock::class, $lock);
 
@@ -692,7 +703,7 @@ final class Bootstrap
             $settings->int('security.csrf.lifetime', 7200) ?? 7200,
             $settings->bool('security.csrf.host_prefix', true),
         );
-        $limiter = new RateLimiter(self::counters($settings, $basePath));
+        $limiter = new RateLimiter(self::counters($settings, $basePath, $container));
         $limits = new RequestLimits(
             $settings->int('security.max_request_bytes', RequestLimits::DEFAULT_BYTES)
                 ?? RequestLimits::DEFAULT_BYTES,
@@ -856,6 +867,7 @@ final class Bootstrap
             Authorizer::class,
             static fn(): Authorizer => new Authorizer($access, $filters),
         );
+        $container->singleton(TenantContext::class);
 
         // Links that leave the page -- in an email, as an OAuth redirect_uri --
         // are built from APP_URL, never from the Host header the client sent.
@@ -1309,14 +1321,15 @@ final class Bootstrap
      * process that ends, so counts held in it have already been forgotten by
      * the time the next request arrives.
      *
-     * An unknown name falls back to the file store rather than to memory,
-     * because a typo in a deployment's configuration must not quietly turn
-     * rate limiting off.
+     * Shared stores are selected explicitly and kept separate from the cache.
      */
-    private static function counters(Config $settings, string $basePath): CounterStore
+    private static function counters(Config $settings, string $basePath, Container $container): CounterStore
     {
         return match ($settings->string('security.counters', 'file')) {
             'memory', 'array' => new CounterMemoryStore(),
+            'database' => new CounterDatabaseStore(static fn(): Connection => $container->get(ConnectionManager::class)
+                ->connection($settings->string('security.counters_connection') ?: null)),
+            'redis' => new CounterRedisStore($container->get(RedisConnection::class)),
             default => new CounterFileStore(Path::join($basePath, 'system', 'Security')),
         };
     }
@@ -1392,10 +1405,28 @@ final class Bootstrap
      *
      * @return list<MigrationFile>
      */
-    private static function frameworkMigrations(Config $settings): array
+    private static function frameworkMigrations(Config $settings, string $defaultConnection): array
     {
         $table = static fn(string $key, string $default): string => $settings->string($key, $default) ?? $default;
         $migrations = [];
+
+        if ($settings->string('security.counters', 'file') === 'database') {
+            $migrations[] = MigrationFile::supplied(
+                Migrator::FRAMEWORK,
+                CoordinationMigration::COUNTERS,
+                new CoordinationMigration(false),
+                $settings->string('security.counters_connection') ?: $defaultConnection,
+            );
+        }
+
+        if ($settings->string('scheduler.lock', 'file') === 'database') {
+            $migrations[] = MigrationFile::supplied(
+                Migrator::FRAMEWORK,
+                CoordinationMigration::SCHEDULER,
+                new CoordinationMigration(true),
+                $settings->string('scheduler.lock_connection') ?: $defaultConnection,
+            );
+        }
 
         if ($settings->string('session.store', 'file') === 'database') {
             $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, SessionTableMigration::NAME, new SessionTableMigration(
@@ -1952,10 +1983,13 @@ final class Bootstrap
         }, 85, 'engine');
     }
 
-    private static function scheduleLock(Config $settings, string $basePath): ScheduleLock
+    private static function scheduleLock(Config $settings, string $basePath, Container $container): ScheduleLock
     {
         return match ($settings->string('scheduler.lock', 'file')) {
             'memory', 'array' => new MemoryLock(),
+            'database' => new DatabaseLock(static fn(): Connection => $container->get(ConnectionManager::class)
+                ->connection($settings->string('scheduler.lock_connection') ?: null)),
+            'redis' => new RedisLock($container->get(RedisConnection::class)),
             default => new FileLock(Path::join($basePath, 'system', 'Schedule')),
         };
     }
@@ -2292,9 +2326,8 @@ final class Bootstrap
                     // the other name -- and gives that protection up.
                     'host_prefix' => true,
                 ],
-                // file or memory. Never the cache: a cache may forget, and a
-                // counter that forgets is not a limit. See CounterStore.
-                'counters' => 'file',
+                'counters' => Env::string('SECURITY_COUNTERS', 'file'),
+                'counters_connection' => Env::string('SECURITY_COUNTERS_CONNECTION'),
                 // Refused with 413 before anything reads the body.
                 'max_request_bytes' => Env::int('MAX_REQUEST_BYTES', RequestLimits::DEFAULT_BYTES),
                 // Host names this application answers to: ['example.com',
@@ -2410,21 +2443,21 @@ final class Bootstrap
                     'secure' => Env::bool('SESSION_COOKIE_SECURE'),
                 ],
             ],
+            'redis' => [
+                'url' => Env::string('REDIS_URL'),
+                'prefix' => Env::string('REDIS_PREFIX', 'lphp'),
+            ],
             'scheduler' => [
-                // file or memory. Memory is for tests only and is never right
-                // in production: schedule:run is a fresh process every minute,
-                // so a lock in its memory has excluded nothing by the time it
-                // exits. See Bootstrap::scheduleLock().
-                'lock' => 'file',
+                'lock' => Env::string('SCHEDULER_LOCK', 'file'),
+                'lock_connection' => Env::string('SCHEDULER_LOCK_CONNECTION'),
                 // How long a lock outlives the process that took it. It exists
                 // because a killed process releases nothing, so the cost of a
                 // crash has to be a bounded number of skipped runs rather than
                 // a task that never runs again. A schedule with a longer run
                 // than this says so with ->withoutOverlapping($seconds).
                 'lock_ttl' => Env::int('SCHEDULER_LOCK_TTL', 3600),
-                // Unset means app.timezone. Worth setting to UTC on its own:
-                // a wall clock repeats an hour every autumn, and a task that
-                // must run exactly once should not be read against one.
+                // Unset means app.timezone. Using UTC keeps scheduled times
+                // consistent through daylight-saving clock changes.
                 'timezone' => Env::string('SCHEDULER_TIMEZONE'),
             ],
             'system' => [

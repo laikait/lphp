@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Auth\Social;
 
 use App\Engine\Auth\Social\Jwt;
 use App\Engine\Auth\Social\SocialException;
+use App\Tests\Fixtures\Auth\SigningKey;
 use App\Tests\Support\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -21,17 +22,13 @@ final class JwtTest extends TestCase
         $options = \str_starts_with($alg, 'RS')
             ? ['private_key_type' => \OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]
             : ['private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => ['ES256' => 'prime256v1', 'ES384' => 'secp384r1', 'ES512' => 'secp521r1'][$alg]];
-        $key = \openssl_pkey_new($options);
-        self::assertNotFalse($key);
-        \openssl_pkey_export($key, $pem);
-        $details = \openssl_pkey_get_details($key);
-        self::assertIsArray($details);
+        [$pem, $details] = SigningKey::generate($options);
 
         $jwk = isset($details['rsa'])
             ? ['kty' => 'RSA', 'n' => Jwt::encode($details['rsa']['n']), 'e' => Jwt::encode($details['rsa']['e'])]
             : ['kty' => 'EC', 'crv' => ['ES256' => 'P-256', 'ES384' => 'P-384', 'ES512' => 'P-521'][$alg], 'x' => Jwt::encode($details['ec']['x']), 'y' => Jwt::encode($details['ec']['y'])];
 
-        return [(string) $pem, $jwk + ['kid' => $alg . '-key', 'use' => 'sig']];
+        return [$pem, $jwk + ['kid' => $alg . '-key', 'use' => 'sig']];
     }
 
     /** @return iterable<string, array{string}> */

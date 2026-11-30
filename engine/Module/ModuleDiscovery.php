@@ -147,6 +147,7 @@ final class ModuleDiscovery
             hasAssets: \is_dir(Path::join($path, ModuleDefinition::ASSETS)),
             hasTemplates: \is_dir(Path::join($path, ModuleDefinition::TEMPLATES)),
             hasLang: \is_dir(Path::join($path, ModuleDefinition::LANG)),
+            optIn: \is_file(Path::join($path, ModuleDefinition::OPT_IN)),
         );
     }
 }

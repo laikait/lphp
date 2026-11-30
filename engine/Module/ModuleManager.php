@@ -305,6 +305,13 @@ final class ModuleManager
 
         $this->disabledApplied = true;
 
+        foreach ($this->registry->installed() as $definition) {
+            if ($definition->id !== ModuleDefinition::SHARED && $definition->optIn
+                && !$this->config->bool($definition->id . '.enabled')) {
+                $this->registry->disable($definition->id);
+            }
+        }
+
         /** @var mixed $configured */
         $configured = $this->config->get('modules.disabled', []);
 

@@ -13,6 +13,13 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- **Shared rate limits and scheduler locks.** Redis and SQL backends sit beside
+  the default file stores. Shared scheduler backends retain one claim per
+  scheduled task and UTC minute. [Configuration](docs/operations/shared-coordination.md)
+- **Opt-in Accounts, Workspaces, and Transfers.** Add SQL-backed accounts,
+  workspace membership and scoped data, and authorized queued CSV imports
+  and exports. [Setup](docs/guides/starter-modules.md)
+
 - **SVG Icons module.** Render interface icons, brand logos, flags, and module
   icons in PHP or Twig. Browse the full catalog at `/icons-demo`.
   The factory supports semantic aliases, status badges, RTL mirroring, catalog

@@ -75,10 +75,14 @@ final class Migrator
      */
     public function status(?string $connection = null): array
     {
-        $ran = $this->repository($this->connections->connection($connection))->ran();
+        $db = $this->connections->connection($connection);
+        $ran = $this->repository($db)->ran();
         $status = [];
 
         foreach ($this->files() as $file) {
+            if ($file->connection !== null && $file->connection !== $db->name()) {
+                continue;
+            }
             $status[] = ['id' => $file->id(), 'batch' => $ran[$file->id()]['batch'] ?? null, 'file' => true];
             unset($ran[$file->id()]);
         }
@@ -108,7 +112,7 @@ final class Migrator
         $repository = $this->repository($db);
 
         if ($pretend) {
-            $pending = $this->pending($repository->ran());
+            $pending = $this->pending($repository->ran(), $db->name());
 
             foreach ($pending as [$file, $migration]) {
                 $tables = $db->tables(pretend: true);
@@ -128,7 +132,7 @@ final class Migrator
             }
 
             $recorded = $repository->ran();
-            $pending = $this->pending($recorded);
+            $pending = $this->pending($recorded, $db->name());
             $batch = \max([0, ...\array_column($recorded, 'batch')]) + 1;
             $position = \max([0, ...\array_column($recorded, 'position')]);
 
@@ -221,12 +225,12 @@ final class Migrator
      *
      * @return list<array{MigrationFile, Migration}>
      */
-    private function pending(array $recorded): array
+    private function pending(array $recorded, string $connection): array
     {
         $pending = [];
 
         foreach ($this->files() as $file) {
-            if (!isset($recorded[$file->id()])) {
+            if (($file->connection === null || $file->connection === $connection) && !isset($recorded[$file->id()])) {
                 $pending[] = [$file, $file->load()];
             }
         }

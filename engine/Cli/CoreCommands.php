@@ -13,6 +13,7 @@ use App\Engine\Cli\Commands\CacheRebuildCommand;
 use App\Engine\Cli\Commands\CacheWarmCommand;
 use App\Engine\Cli\Commands\ConfigCacheCommand;
 use App\Engine\Cli\Commands\ConfigListCommand;
+use App\Engine\Cli\Commands\CounterPruneCommand;
 use App\Engine\Cli\Commands\DbSeedCommand;
 use App\Engine\Cli\Commands\DownCommand;
 use App\Engine\Cli\Commands\FrameworkManifestCommand;
@@ -306,6 +307,9 @@ final class CoreCommands
             ->describe('Audit what this deployment actually has switched on.')
             ->flag('verbose', 'Also show the checks that passed.', shortcut: 'v')
             ->note('Exits 1 on a problem, so it can be a deployment step rather than a thing to remember.');
+
+        $commands->add('security:counters-prune', CounterPruneCommand::class)
+            ->describe('Delete expired rows from the configured SQL rate-limit counter store.');
 
         $commands->add('security:key', SecurityKeyCommand::class)
             ->describe('Print a new APP_KEY.')

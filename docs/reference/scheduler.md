@@ -100,9 +100,9 @@ process, which this framework does not have and will not pretend to.
 `scheduler.timezone`, falling back to `app.timezone`, and `->timezone()` per
 task — because an ERP that bills in two countries has month ends in two places.
 
-Over a daylight-saving boundary a wall clock repeats an hour and skips another,
-so **a task that must run exactly once and never twice belongs on UTC**, which
-is what it gets unless something says otherwise.
+Over a daylight-saving boundary a wall clock repeats an hour and skips
+another. Schedule recurring tasks in UTC if they must follow a consistent
+clock throughout the year.
 
 ## Not twice
 
@@ -115,10 +115,13 @@ writing the same invoices. So the safe way round is the default. A task that
 genuinely may overlap says `->allowOverlapping()`, where the decision sits next
 to the task it affects and shows up in `schedule:list`.
 
-The file store serializes acquisition and release. Each acquisition has an
-owner token, so a task finishing after its lock expired cannot release a
-successor's lock. Custom stores can implement `OwnedScheduleLock` to provide
-the same guarantee.
+The file, SQL, and Redis stores use owner tokens, so a task finishing after
+its lease expired cannot release a successor's lease. Set `scheduler.lock`
+to `database` or `redis` to share leases across hosts. Those stores also
+claim each task ID once per UTC minute while the claim survives, so a
+second runner skips the same scheduled occurrence even after release of
+the overlap lease. See [Shared scheduler setup](../operations/shared-coordination.md).
+Custom stores can implement `OwnedScheduleLock` for owner-checked release.
 
 **A lock expires**, because a process killed outright releases nothing, and a
 lock with no expiry would stop its task permanently and silently. A crash costs
@@ -132,10 +135,8 @@ php laika schedule:run --id=<id> --force      # run one now; still takes the loc
 php laika schedule:unlock --id=<id>           # after a machine died mid-run
 ```
 
-`--force` ignores the clock and nothing else. "Run this now" is a decision about
-timing; "this may run beside a copy of itself" is a decision about safety, and
-conflating them would let somebody debugging a task at their desk start a second
-copy of the one already running.
+`--force` bypasses the clock and shared minute claim. The overlap check
+still applies according to the task's setting.
 
 **There is no lock that does not lock.** `CacheStore` has a null store and
 `QueueStore` has a sync store, because "do not cache" and "run it here" are

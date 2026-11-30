@@ -20,7 +20,8 @@
         "phpunit/phpunit": "^11.5"
     },
     "suggest": {
-        "ext-sodium": "Security\\Encrypter. Bundled with PHP; only needed if it was switched off."
+        "ext-sodium": "Security\\Encrypter. Bundled with PHP; only needed if it was switched off.",
+        "predis/predis": "Required when rate-limit counters or scheduler locks use Redis."
     },
     "autoload": {
         "psr-4": {
