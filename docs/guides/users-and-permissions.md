@@ -178,9 +178,9 @@ the `staff` table.
 
 ## Step 3: log in and out
 
-The framework ships no login page, because the right one depends on your
-application: a JSON endpoint, an HTML form, a second factor. You write it, and
-call `AuthManager::attempt()`:
+The [Accounts starter](starter-modules.md#accounts) provides JSON sign-in
+and two-factor endpoints. To build your own login flow, call
+`AuthManager::attempt()` from your sign-in handler.
 
 ```php
 final class SessionEndpoints

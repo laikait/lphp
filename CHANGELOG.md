@@ -13,6 +13,46 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- **Notifications inbox.** An opt-in JSON API lets applications deliver private
+  in-app messages, show unread counts, and mark messages as read. It notifies
+  the requester when a CSV export finishes. [Notifications](docs/guides/starter-modules.md#notifications)
+- **Module configuration validation.** Modules can describe their settings
+  with schemas. `config:validate` reports errors for enabled modules without
+  booting them. [Configuration validation](docs/reference/configuration.md#validate-module-configuration)
+
+- **Database-managed Accounts roles.** Define role capabilities with a JSON
+  access map and manage assignments through `accounts:role:*` commands.
+  [Database-managed account roles](docs/guides/starter-modules.md#database-managed-account-roles)
+
+- **Public URL lookup.** Absolute links can read the application's address from
+  an existing database settings table. `accounts:bootstrap --url` accepts a
+  one-off address. [Public URL settings](docs/reference/configuration.md#public-application-url)
+
+- `module:enable` and `module:disable` manage activation of installed modules
+  from the CLI. They check dependencies before saving local overrides.
+  [Module activation settings](docs/reference/modules.md#switch-installed-modules-from-the-cli)
+
+- **Shared rate limits and scheduler locks.** Redis and SQL backends sit beside
+  the default file stores. Shared scheduler backends retain one claim per
+  scheduled task and UTC minute. [Configuration](docs/operations/shared-coordination.md)
+- **Opt-in Accounts, Workspaces, and Transfers.** Add SQL-backed accounts,
+  workspace membership and scoped data, and authorized queued CSV imports
+  and exports. [Setup](docs/guides/starter-modules.md)
+
+- **SVG Icons module.** Render interface icons, brand logos, flags, and module
+  icons in PHP or Twig. Browse the full catalog at `/icons-demo`.
+  The factory supports semantic aliases, status badges, RTL mirroring, catalog
+  brand colors, and same-page SVG sprites for repeated icons.
+  See [SVG icons](docs/guides/icons.md).
+
+- **Reliable writes and imports.** API idempotency, a durable webhook inbox,
+  audit history, optimistic locking, background CSV imports, and outbox
+  inspection and retry. See the [workflow guides](docs/README.md#guides).
+
+- **Transactional outbox.** Record a queue job in the same transaction as a
+  business change and deliver it after commit with `outbox:relay`. See
+  [Transactional outbox](docs/reference/queue.md#transactional-outbox).
+
 - **`php laika serve`.** Runs the development server in the foreground, the same
   way `composer serve` does (`public/` as the root, the `server` router), so
   Composer is not needed to start the application. `--host` and `--port` default
@@ -117,8 +157,7 @@ public, is in [`STABILITY.md`](STABILITY.md).
   `auth.password_reset_requested`, `auth.password_reset` and
   `auth.email_verified`. See [Authentication](docs/reference/auth.md#password-reset-and-email-verification).
 - **Social login.** Sign in with Google, Microsoft, Apple, GitHub, Facebook or
-  any OpenID Connect issuer, configured under `auth.social.providers`; the
-  Shared module declares `/auth/{provider}` and its callback. The
+  any OpenID Connect issuer, configured under `auth.social.providers`. The
   authorization-code flow with PKCE, `state` and `nonce`, kept in an encrypted
   cookie so Apple's cross-site POST works. The `id_token` is verified against
   the issuer's published keys (RS/ES 256–512, written in as `Auth\Social\Jwt`)
@@ -192,6 +231,10 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Changed
 
+- **Accounts owns the bundled OAuth routes.** It provides SQL account links,
+  opt-in social registration, and a browser two-factor challenge. The
+  provider callback URLs and route names are preserved. Installations using
+  a custom user provider can register their own routes. [Upgrade instructions](UPGRADING.md#social-sign-in-routes)
 - **Every public API is Stable.** Everything [`STABILITY.md`](STABILITY.md)
   marked Experimental is now Stable: changing it takes a deprecation in a minor
   release and a major version. Internal classes and persisted formats are
@@ -220,6 +263,13 @@ public, is in [`STABILITY.md`](STABILITY.md).
   [Errors](docs/reference/errors.md#the-debug-page-whoops).
 
 ### Security
+
+- Updated the Twig minimum version and excluded affected Symfony Filesystem
+  versions. Accounts now revokes browser sessions and pending sign-ins after
+  password resets and supports administrator access changes and suspension.
+  HTTP redirects protect request bodies and custom headers across origins.
+  Workspace exports enforce current read access, and unknown shared storage
+  backend settings fail at bootstrap.
 
 - **Logins are throttled by the framework.** `AuthManager::attempt()` and
   `verify()` count failed passwords per account and address (`5/15m`), per

@@ -1563,6 +1563,8 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/CacheWarmCommand.php',
             'engine/Cli/Commands/ConfigCacheCommand.php',
             'engine/Cli/Commands/ConfigListCommand.php',
+            'engine/Cli/Commands/ConfigValidateCommand.php',
+            'engine/Cli/Commands/CounterPruneCommand.php',
             'engine/Cli/Commands/DbSeedCommand.php',
             'engine/Cli/Commands/DownCommand.php',
             'engine/Cli/Commands/FrameworkManifestCommand.php',
@@ -1577,10 +1579,13 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/MigrateStatusCommand.php',
             'engine/Cli/Commands/ModuleListCommand.php',
             'engine/Cli/Commands/ModuleMakeCommand.php',
+            'engine/Cli/Commands/ModuleToggleCommand.php',
             'engine/Cli/Commands/NginxMakeCommand.php',
             'engine/Cli/Commands/OpenApiAuthCommand.php',
             'engine/Cli/Commands/OpenApiDocsCommand.php',
             'engine/Cli/Commands/OpenApiExportCommand.php',
+            'engine/Cli/Commands/OutboxRelayCommand.php',
+            'engine/Cli/Commands/OutboxOperationsCommand.php',
             'engine/Cli/Commands/QueueFailedCommand.php',
             'engine/Cli/Commands/QueueStatusCommand.php',
             'engine/Cli/Commands/QueueWorkCommand.php',
@@ -1719,9 +1724,14 @@ final class ArchitectureTest extends TestCase
             'about',
             'help',
             'module:list',
+            'module:enable',
+            'module:disable',
             // The one generator: module.php, the documented skeleton, plus only the --with parts.
             'module:make',
             'nginx:make',
+            'outbox:relay',
+            'outbox:status',
+            'outbox:retry',
             'queue:failed',
             'queue:status',
             'queue:work',
@@ -1735,6 +1745,7 @@ final class ArchitectureTest extends TestCase
             'schedule:run',
             'schedule:unlock',
             'security:check',
+            'security:counters-prune',
             'security:key',
             'auth:access',
             'auth:hash',
@@ -1750,6 +1761,7 @@ final class ArchitectureTest extends TestCase
             'cache:rebuild',
             'config:cache',
             'config:list',
+            'config:validate',
             // Operating-system administration. None of them writes code, and
             // none runs an arbitrary command: there is deliberately no system:exec.
             'system:info',
@@ -2152,6 +2164,7 @@ final class ArchitectureTest extends TestCase
             'engine/Cache/CacheTableMigration.php',
             'engine/Cache/Lock.php',
             'engine/Cache/PrunableStore.php',
+            'engine/Cache/RedisConnection.php',
             'engine/Cache/Stores/ArrayStore.php',
             'engine/Cache/Stores/DatabaseStore.php',
             'engine/Cache/Stores/FileStore.php',
@@ -2330,6 +2343,7 @@ final class ArchitectureTest extends TestCase
             'engine/Queue/JobRunner.php',
             'engine/Queue/Queue.php',
             'engine/Queue/QueueException.php',
+            'engine/Queue/QueueReservationMigration.php',
             'engine/Queue/QueueStore.php',
             'engine/Queue/QueueTableMigration.php',
             'engine/Queue/QueuedJob.php',
@@ -2358,7 +2372,7 @@ final class ArchitectureTest extends TestCase
     }
 
     /**
-     * No job ships with the framework.
+     * Business jobs belong to their modules.
      *
      * Jobs are module-owned, which is the same rule that keeps business models,
      * schemas and repositories out of engine/. A framework that ships a job has
@@ -2367,9 +2381,8 @@ final class ArchitectureTest extends TestCase
      */
     public function test_no_job_lives_in_the_engine(): void
     {
-        // Delivery, not work: it sends a message the application composed and
-        // queued itself, and decides nothing about what background work exists.
-        $plumbing = ['engine/Mail/SendMessageJob.php'];
+        // These jobs relay mail or CSV work supplied by an application.
+        $plumbing = ['engine/Mail/SendMessageJob.php', 'engine/Workflow/RunCsvImport.php'];
 
         foreach ($this->engineFiles() as $path) {
             $relative = $this->relative($path);
@@ -2508,8 +2521,10 @@ final class ArchitectureTest extends TestCase
         $infrastructure = [
             'engine/Security/Counter.php',
             'engine/Security/CounterStore.php',
+            'engine/Security/Counters/DatabaseStore.php',
             'engine/Security/Counters/FileStore.php',
             'engine/Security/Counters/MemoryStore.php',
+            'engine/Security/Counters/RedisStore.php',
             'engine/Security/Csrf.php',
             'engine/Security/Encrypter.php',
             'engine/Security/Guard.php',
@@ -2785,8 +2800,11 @@ final class ArchitectureTest extends TestCase
     {
         $infrastructure = [
             'engine/Scheduler/CronExpression.php',
+            'engine/Scheduler/Locks/DatabaseLock.php',
             'engine/Scheduler/Locks/FileLock.php',
             'engine/Scheduler/Locks/MemoryLock.php',
+            'engine/Scheduler/Locks/RedisLock.php',
+            'engine/Scheduler/OwnedScheduleLock.php',
             'engine/Scheduler/Schedule.php',
             'engine/Scheduler/ScheduleCollector.php',
             'engine/Scheduler/ScheduleLock.php',
@@ -2796,6 +2814,7 @@ final class ArchitectureTest extends TestCase
             'engine/Scheduler/ScheduleTarget.php',
             'engine/Scheduler/Scheduler.php',
             'engine/Scheduler/SchedulerException.php',
+            'engine/Scheduler/SharedScheduleLock.php',
         ];
 
         $found = [];
@@ -3448,7 +3467,7 @@ final class ArchitectureTest extends TestCase
         \sort($methods);
 
         self::assertSame(
-            ['__construct', 'allows', 'authorize', 'capabilitiesFor', 'denies', 'grantsFor'],
+            ['__construct', 'allows', 'authorize', 'capabilitiesFor', 'denies', 'grantsFor', 'hasCapability', 'hasDeclaredRole'],
             $methods,
             'Authorizer gained a method. If it takes a callback, it has become a Gate: a decision '
             . 'registered in code rather than declared as data, which is the thing the specification '
@@ -3741,7 +3760,8 @@ final class ArchitectureTest extends TestCase
      * request pays for two stats per module again, invisibly, because nothing
      * breaks.
      *
-     * ModuleRegistry is exempt for the one file it owns, the cache itself.
+     * ModuleRegistry and ModuleActivation read their own state files, which
+     * are outside the module directories.
      */
     public function test_only_discovery_probes_module_directories(): void
     {
@@ -3752,6 +3772,7 @@ final class ArchitectureTest extends TestCase
 
             if (!\str_contains($relative, 'engine/Module/')
                 || \str_ends_with($relative, 'engine/Module/ModuleDiscovery.php')
+                || \str_ends_with($relative, 'engine/Module/ModuleActivation.php')
                 || \str_ends_with($relative, 'engine/Module/ModuleRegistry.php')) {
                 continue;
             }

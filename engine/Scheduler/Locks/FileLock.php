@@ -4,35 +4,18 @@ declare(strict_types=1);
 
 namespace App\Engine\Scheduler\Locks;
 
-use App\Engine\Scheduler\ScheduleLock;
+use App\Engine\Scheduler\OwnedScheduleLock;
 use App\Engine\Scheduler\SchedulerException;
+use App\Engine\Support\FileMutex;
 
 /**
  * One file per held lock, under system/Schedule.
  *
- * The whole design is one flag. Creating the file with "x" mode opens it
- * O_EXCL, which the operating system guarantees either creates the file or
- * fails -- on NTFS and on every POSIX filesystem -- so two processes racing for
- * the same lock produce one winner and one false. No lock file to leak, no
- * second lock protecting the first, nothing to unwind if a process disappears
- * between the two lines of a check-then-write.
- *
- * The same argument the file queue store makes with rename(). Taking it twice
- * is not repetition: both places need one atomic filesystem operation and
- * nothing else, and both are wrong the moment they need two.
- *
- * **Expiry is the other half.** A lock whose time has passed is not held, and
- * taking it over is deliberately not a delete-then-create -- that is two
- * operations with a race in the middle. It is a rename to a private name: the
- * loser's rename fails because the file is already gone, so exactly one process
- * gets to clear the way and then compete for the fresh create.
- *
- * **One machine.** Two servers sharing this over NFS would be trusting a
- * network filesystem's O_EXCL semantics, which is a well-known way to discover
- * that both of them ran the billing job. That is what the ScheduleLock
- * interface is for.
+ * Serialize changes to the lease files with a small filesystem mutex.
+ * Releasing the mutex does not release the lease. The mutex is held only
+ * while reading or changing a lease, never while a task runs.
  */
-final class FileLock implements ScheduleLock
+final class FileLock implements OwnedScheduleLock
 {
     public const EXTENSION = '.lock';
 
@@ -46,41 +29,27 @@ final class FileLock implements ScheduleLock
         return 'file ' . $this->directory;
     }
 
-    public function acquire(string $key, int $seconds): bool
+    public function acquire(string $key, int $seconds, ?string $owner = null): bool
     {
         $this->ensureDirectory();
 
         $file = $this->pathFor($key);
 
-        if ($this->create($file, $key, $seconds)) {
-            return true;
-        }
+        return FileMutex::run($this->mutex(), function () use ($file, $key, $seconds, $owner): bool {
+            $record = $this->read($file);
 
-        $record = $this->read($file);
-
-        // Held by somebody who is still within their time.
-        if ($record !== null && $record['expiresAt'] > \time()) {
-            return false;
-        }
-
-        // Abandoned or unreadable. Whoever wins this rename gets to clear it;
-        // the others fail here rather than racing each other to unlink.
-        $claim = $file . '.' . \bin2hex(\random_bytes(6)) . '.stale';
-
-        if (!@\rename($file, $claim)) {
-            return false;
-        }
-
-        @\unlink($claim);
-
-        return $this->create($file, $key, $seconds);
+            return ($record === null || $record['expiresAt'] <= \time())
+                && $this->write($file, $key, $seconds, $owner);
+        });
     }
 
-    public function release(string $key): bool
+    public function release(string $key, ?string $owner = null): bool
     {
         $file = $this->pathFor($key);
 
-        return \is_file($file) && @\unlink($file);
+        return \is_dir($this->directory) && FileMutex::run($this->mutex(), function () use ($file, $owner): bool {
+            return ($owner === null || ($this->read($file)['owner'] ?? null) === $owner) && \is_file($file) && @\unlink($file);
+        });
     }
 
     public function heldUntil(string $key): ?int
@@ -121,15 +90,21 @@ final class FileLock implements ScheduleLock
      */
     public function flush(): int
     {
-        $removed = 0;
-
-        foreach ($this->files() as $file) {
-            if (@\unlink($file)) {
-                ++$removed;
-            }
+        if (!\is_dir($this->directory)) {
+            return 0;
         }
 
-        return $removed;
+        return FileMutex::run($this->mutex(), function (): int {
+            $removed = 0;
+
+            foreach ($this->files() as $file) {
+                if (@\unlink($file)) {
+                    ++$removed;
+                }
+            }
+
+            return $removed;
+        });
     }
 
     /** @return list<string> */
@@ -140,39 +115,34 @@ final class FileLock implements ScheduleLock
         return $found === false ? [] : $found;
     }
 
-    /**
-     * The exclusive create that is the whole lock.
-     *
-     * The record is written after the handle exists, so a reader that arrives
-     * between the two sees an empty file -- which read() reports as unreadable,
-     * which acquire() treats as abandoned. That would be a race, except that
-     * taking it over needs the rename above, and the process holding the open
-     * handle is microseconds from finishing. The cost of losing it is one
-     * skipped run of one task.
-     */
-    private function create(string $file, string $key, int $seconds): bool
+    private function mutex(): string
     {
-        $handle = @\fopen($file, 'xb');
+        return $this->directory . \DIRECTORY_SEPARATOR . '.mutex';
+    }
 
-        if ($handle === false) {
-            return false;
-        }
-
+    private function write(string $file, string $key, int $seconds, ?string $owner): bool
+    {
         $payload = \json_encode([
             'key' => $key,
             'acquiredAt' => \time(),
             'expiresAt' => \time() + \max(1, $seconds),
             'pid' => \getmypid(),
             'host' => \gethostname(),
-        ], \JSON_PRETTY_PRINT);
+            'owner' => $owner,
+        ], \JSON_PRETTY_PRINT | \JSON_THROW_ON_ERROR);
 
-        @\fwrite($handle, $payload === false ? '{}' : $payload);
-        @\fclose($handle);
+        $temporary = $file . '.tmp';
 
-        return true;
+        if (@\file_put_contents($temporary, $payload) === \strlen($payload) && @\rename($temporary, $file)) {
+            return true;
+        }
+
+        @\unlink($temporary);
+
+        return false;
     }
 
-    /** @return array{key: string, expiresAt: int}|null */
+    /** @return array{key: string, expiresAt: int, owner: ?string}|null */
     private function read(string $file): ?array
     {
         if (!\is_file($file)) {
@@ -192,7 +162,11 @@ final class FileLock implements ScheduleLock
             return null;
         }
 
-        return ['key' => $decoded['key'], 'expiresAt' => $decoded['expiresAt']];
+        return [
+            'key' => $decoded['key'],
+            'expiresAt' => $decoded['expiresAt'],
+            'owner' => \is_string($decoded['owner'] ?? null) ? $decoded['owner'] : null,
+        ];
     }
 
     /**

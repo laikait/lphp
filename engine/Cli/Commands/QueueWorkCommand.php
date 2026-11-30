@@ -86,6 +86,10 @@ final class QueueWorkCommand
             'Failed' => (string) $summary[JobOutcome::Failed->value],
         ]);
 
+        if ($summary[JobOutcome::LostReservation->value] > 0) {
+            $output->line('Lost reservations: ' . $summary[JobOutcome::LostReservation->value]);
+        }
+
         if ($summary[JobOutcome::Failed->value] > 0) {
             $output->error('Some jobs were given up on. See: php laika queue:failed');
 

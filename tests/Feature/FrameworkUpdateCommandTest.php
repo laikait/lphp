@@ -86,8 +86,8 @@ final class FrameworkUpdateCommandTest extends UpdateTestCase
         [$status, $output] = $this->console('framework:update', '--dry-run');
 
         self::assertSame(0, $status, $output);
-        self::assertStringContainsString("Replace (1):\n  engine/A.php", $output);
-        self::assertStringContainsString("Add (1):\n  engine/B.php", $output);
+        self::assertStringContainsString('Replace (1):' . \PHP_EOL . '  engine/A.php', $output);
+        self::assertStringContainsString('Add (1):' . \PHP_EOL . '  engine/B.php', $output);
         self::assertStringContainsString('Dry run', $output);
         self::assertFileDoesNotExist($this->application . '/engine/B.php');
     }
@@ -112,7 +112,7 @@ final class FrameworkUpdateCommandTest extends UpdateTestCase
         self::assertStringContainsString('Updated the framework from 3.0.0 to 3.1.0', $output);
         self::assertSame('a v2', \file_get_contents($this->application . '/engine/A.php'));
         self::assertSame('mine', \file_get_contents($this->application . '/tests/Unit/MyTest.php'));
-        self::assertDirectoryDoesNotExist($this->application . '/system/Runtime/update/3.1.0', 'the work directory is cleared');
+        self::assertSame([], \glob($this->application . '/system/Runtime/update/*'), 'the work directory is cleared');
 
         [$status, $output] = $this->console('framework:update');
         self::assertStringContainsString('already at 3.1.0', $output);

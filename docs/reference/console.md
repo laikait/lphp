@@ -154,6 +154,8 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | `about` | Summarise this application: version, modules, routes, connections. |
 | `help` | List the available commands, or explain one of them. |
 | `module:list` | Discovered modules, in the order they load. |
+| `module:enable <name>` | Activate an installed module on this installation. |
+| `module:disable <name>` | Deactivate an installed module while keeping its files and database tables. |
 | `module:make` | Create `modules/<Name>/module.php`, or `modules/<Group>/<Name>/module.php`. Never overwrites. See [below](#modulemake). |
 | `route:list` | Every registered route and its owning module. |
 | `openapi:export` | The OpenAPI description of the routes marked with `openapi` meta, to stdout or `--file`; see [OpenAPI](openapi.md). |
@@ -162,6 +164,7 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | `asset:list` | Every published asset folder and the URL prefix it answers on. |
 | `template:list` | The template search path, highest precedence first. |
 | `config:list` | The configuration this process actually resolved to. |
+| `config:validate` | Check enabled modules' configuration schemas and report all validation errors. |
 | `system:info` | The operating system, kernel, memory, disk and load of this machine. |
 
 **Databases**
@@ -189,6 +192,9 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | `queue:work` | Run queued jobs until told to stop. |
 | `queue:status` | What is waiting on each queue, and what has failed. |
 | `queue:failed` | The jobs that gave up; retry or discard them. |
+| `outbox:relay` | Transfer committed outbox jobs to the configured queue. |
+| `outbox:status` | Show pending jobs, their oldest age, and handoff errors. |
+| `outbox:retry <id>` | Retry one deferred outbox job immediately. |
 | `schedule:run` | Run whatever is due this minute. This is what cron calls. |
 | `schedule:list` | Every scheduled task, when it next runs, and what is running now. |
 | `schedule:unlock` | Release a schedule lock held after a machine died mid-run. |
@@ -198,6 +204,7 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | Command | Does |
 |---|---|
 | `security:check` | Audit what this deployment actually has switched on. |
+| `security:counters-prune` | Delete expired rows from the configured SQL rate-limit counter store. |
 | `security:key` | Print a new `APP_KEY`. |
 | `auth:access` | Every capability, every role, and which routes check them. |
 | `auth:hash` | Hash a password, for seeding the first account. |

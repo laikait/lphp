@@ -48,9 +48,10 @@ final class SmtpTransportTest extends TestCase
     private function server(string $mode = 'plain'): int
     {
         $script = \dirname(__DIR__, 2) . '/Fixtures/Mail/smtp-server.php';
+        $null = \PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
         $this->process = \proc_open(
             [\PHP_BINARY, $script, $this->directory . '/port', $this->directory . '/log', $mode],
-            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            [1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']],
             $pipes,
         ) ?: null;
 

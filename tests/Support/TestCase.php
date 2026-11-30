@@ -19,6 +19,35 @@ use PHPUnit\Framework\TestCase as PHPUnitTestCase;
  */
 abstract class TestCase extends PHPUnitTestCase
 {
+    protected static function removeTemporaryDirectory(string $path): void
+    {
+        if (!\is_dir($path)) {
+            return;
+        }
+
+        $root = \realpath($path);
+        $temporary = \realpath(\sys_get_temp_dir());
+
+        if ($root === false || $temporary === false || \dirname($root) !== $temporary || \is_link($path)) {
+            throw new \InvalidArgumentException('Expected a test directory directly inside the temporary directory.');
+        }
+
+        $entries = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST,
+        );
+
+        foreach ($entries as $entry) {
+            if ($entry->isDir() && !$entry->isLink()) {
+                \rmdir($entry->getPathname());
+            } else {
+                \unlink($entry->getPathname());
+            }
+        }
+
+        \rmdir($root);
+    }
+
     protected function basePath(string $relative = ''): string
     {
         $base = \dirname(__DIR__, 2);
@@ -94,6 +123,7 @@ abstract class TestCase extends PHPUnitTestCase
         // project's system/Runtime; it must not change what the suite sees. A
         // test that wants the switches says so.
         $config['openapi']['runtime'] ??= false;
+        $config['modules']['runtime'] ??= false;
 
         // Rate-limit counts go to memory unless a test says otherwise.
         //

@@ -135,6 +135,10 @@ finishes, so a job that kills whatever picks it up still runs out of tries
 instead of cycling for ever. Counting on success is the obvious way round and
 the wrong one.
 
+The worker records a job that has already used all its attempts as failed
+without running its handler again. Every claim has a reservation token.
+Acknowledgement, release, and failure apply only to the matching active claim.
+
 **Timeout is a reservation, not an interruption.** Stopping a job in the middle
 of a socket read needs `pcntl_alarm`, which is not portable here. What the
 timeout does is bound how long a job may hold its claim, so a hung process
@@ -142,6 +146,65 @@ delays work rather than stopping it. `set_time_limit()` is asked as well, which
 covers the runaway-loop case where it is supported. Between them, that is what
 this framework can honestly enforce — and saying so beats a `timeout` setting
 that quietly does nothing.
+
+## Transactional outbox
+
+Use the outbox when a database change must create a job even if the web request
+stops immediately after commit. Enable `OUTBOX_ENABLED=true` and run
+`php laika migrate` on every connection where you will record jobs. The migration
+creates `outbox_jobs`. Use the same `APP_KEY` in the web app, relay, and worker
+so they can share sealed queue payloads.
+
+Inject `App\Engine\Outbox\Outbox` and pass the connection from the business
+transaction to `record()`. It returns the ID the job will have on the queue.
+
+```php
+$db->transaction(function (Connection $db) use ($invoiceId, $paymentId, $outbox): void {
+    $db->table('invoices')->where('id', $invoiceId)->update(['status' => 'paid']);
+    $outbox->record($db, new SendInvoicePaidWebhook($invoiceId, $paymentId), queue: 'billing');
+});
+```
+
+Schedule the relay to run regularly, using the connection holding the outbox.
+Omit `--connection` to use the default. The relay processes up to 100 due jobs
+per run unless you set `--limit`.
+
+```bash
+php laika outbox:relay --connection=default --limit=100
+php laika queue:work --queue=billing
+```
+
+If you already run Laika's [scheduler](scheduler.md), a declaration in
+`module.php` can run the relay every minute.
+
+```php
+$module->schedules(static function (\App\Engine\Scheduler\ScheduleCollector $schedules): void {
+    $schedules->command('outbox:relay')->everyMinute();
+});
+```
+
+The relay and a database queue on the same connection transfer each job in
+one transaction. Across connections or with a file queue, a crash after
+enqueueing can cause the relay to retry the handoff. With the synchronous
+store, the relay runs the handler itself. The memory store is reserved for
+work within one process and cannot receive outbox jobs.
+
+Give handlers a stable business event ID, such as a payment ID, and make
+delivery safe to retry. Even with an atomic handoff, a worker can crash after
+an external service accepts a request and before the worker acknowledges it.
+Once a job is handed off, the queue handles worker retries and failures.
+Outbox jobs use the regular execution hooks. `job.queued` remains a hook for
+direct calls to `Queue::push()`.
+
+### Inspect and retry outbox jobs
+
+Run `php laika outbox:status` to see the pending count, the age of the oldest
+record, and recent handoff errors. Errors show exception classes and attempt
+counts. Use `--connection` for a named database.
+
+After fixing the destination, run `php laika outbox:retry <id>` to retry a
+deferred handoff immediately. The command leaves current reservations in
+effect. Jobs already handed to a queue are managed with `queue:failed`.
 
 ## How the database store claims a job safely
 
@@ -170,11 +233,9 @@ database.
 
 ## How the file store claims a job safely
 
-The whole design is one system call. Moving a job from `pending/` to `reserved/`
-is a `rename()`, which either succeeds or fails as a single operation on NTFS
-and on every POSIX filesystem — so the loser of a race gets `false` rather than
-a second copy of the job. No lock files, and nothing to leak when a worker is
-killed.
+A per-queue file lock serializes claims and state changes. Job files are moved
+or replaced with `rename()`. The lock is held only during those changes, and
+the operating system releases it if a worker dies.
 
 ```
 system/Queue/

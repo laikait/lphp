@@ -1,0 +1,10 @@
+[dir="rtl" i] { --lphp-icon-mirror: -1; }
+[dir="ltr" i] { --lphp-icon-mirror: 1; }
+
+.lphp-icon-mirror {
+    transform: scaleX(var(--lphp-icon-mirror, 1));
+    transform-box: view-box;
+    transform-origin: center;
+}
+
+.lphp-icon-sprite { position: absolute; }

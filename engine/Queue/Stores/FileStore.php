@@ -7,16 +7,15 @@ namespace App\Engine\Queue\Stores;
 use App\Engine\Queue\QueuedJob;
 use App\Engine\Queue\QueueException;
 use App\Engine\Queue\QueueStore;
+use App\Engine\Support\FileMutex;
 use App\Engine\Support\Path;
 
 /**
- * A durable queue made of files and one system call.
+ * A durable queue for workers on one machine.
  *
- * The whole design rests on rename(). Moving a file from pending/ to reserved/
- * either succeeds or fails as a single operation, on NTFS and on every POSIX
- * filesystem, and the loser of a race gets false rather than a second copy of
- * the job. That is the entire concurrency story: no lock files, no advisory
- * locking, nothing to leak when a worker is killed.
+ * A per-queue lock serializes claiming, recovery and changes to reservations.
+ * Job files are replaced or moved with rename(), and the lock is held only
+ * while changing files. The operating system releases it if a worker dies.
  *
  *     system/Queue/
  *       <queue>/pending/<due>-<id>.job     waiting; the name sorts by due time
@@ -73,6 +72,11 @@ final class FileStore implements QueueStore
 
     public function reserve(string $queue, int $seconds): ?QueuedJob
     {
+        return $this->locked($queue, fn(): ?QueuedJob => $this->reserveNext($queue, $seconds));
+    }
+
+    private function reserveNext(string $queue, int $seconds): ?QueuedJob
+    {
         // Lapsed reservations first: a worker that was killed left work behind,
         // and it is due before anything queued since.
         $this->recoverExpired($queue);
@@ -102,8 +106,6 @@ final class FileStore implements QueueStore
 
             $claim = Path::join($reserved, $job->id . self::EXTENSION);
 
-            // The race, and its resolution. Whoever's rename() returns true has
-            // the job; everybody else moves on to the next file.
             if (!@\rename(Path::join($pending, $file), $claim)) {
                 continue;
             }
@@ -124,17 +126,20 @@ final class FileStore implements QueueStore
     {
         $file = Path::join($this->path($job->queue, self::RESERVED), $job->id . self::EXTENSION);
 
-        return !\is_file($file) || @\unlink($file);
+        return $this->locked($job->queue, fn(): bool => $this->read($file)?->holdsReservation($job) === true && @\unlink($file));
     }
 
     public function release(QueuedJob $job): bool
     {
+        return $this->locked($job->queue, fn(): bool => $this->releaseReservation($job));
+    }
+
+    private function releaseReservation(QueuedJob $job): bool
+    {
         $reserved = Path::join($this->path($job->queue, self::RESERVED), $job->id . self::EXTENSION);
         $pending = $this->path($job->queue, self::PENDING);
 
-        if (!\is_file($reserved)) {
-            // Its reservation lapsed and something else recovered it; the
-            // recovered copy is the live one and this call has nothing to do.
+        if ($this->read($reserved)?->holdsReservation($job) !== true) {
             return false;
         }
 
@@ -151,6 +156,11 @@ final class FileStore implements QueueStore
 
     public function fail(QueuedJob $job): bool
     {
+        return $this->locked($job->queue, fn(): bool => $this->recordFailure($job));
+    }
+
+    private function recordFailure(QueuedJob $job): bool
+    {
         $reserved = Path::join($this->path($job->queue, self::RESERVED), $job->id . self::EXTENSION);
         $failed = Path::join($this->directory, self::FAILED);
 
@@ -158,11 +168,12 @@ final class FileStore implements QueueStore
             return false;
         }
 
-        if (!\is_file($reserved)) {
+        if ($job->reservation === null) {
             return $this->write(Path::join($failed, $job->id . self::EXTENSION), $job);
         }
 
-        return $this->write($reserved, $job)
+        return $this->read($reserved)?->holdsReservation($job) === true
+            && $this->write($reserved, $job)
             && @\rename($reserved, Path::join($failed, $job->id . self::EXTENSION));
     }
 
@@ -221,13 +232,15 @@ final class FileStore implements QueueStore
     public function clear(?string $queue = null): bool
     {
         foreach ($queue === null ? $this->allQueueDirectories() : [$queue] as $name) {
-            foreach ([self::PENDING, self::RESERVED] as $state) {
-                $directory = $this->path($name, $state);
+            $this->locked($name, function () use ($name): void {
+                foreach ([self::PENDING, self::RESERVED] as $state) {
+                    $directory = $this->path($name, $state);
 
-                foreach ($this->entries($directory) as $file) {
-                    @\unlink(Path::join($directory, $file));
+                    foreach ($this->entries($directory) as $file) {
+                        @\unlink(Path::join($directory, $file));
+                    }
                 }
-            }
+            });
         }
 
         return true;
@@ -322,6 +335,20 @@ final class FileStore implements QueueStore
     private function path(string $queue, string $state): string
     {
         return Path::join($this->directory, $queue, $state);
+    }
+
+    /**
+     * @template T
+     *
+     * @param \Closure(): T $operation
+     *
+     * @return T
+     */
+    private function locked(string $queue, \Closure $operation): mixed
+    {
+        $this->ensure(Path::join($this->directory, $queue));
+
+        return FileMutex::run($this->path($queue, '.lock'), $operation);
     }
 
     private function ensure(string $directory): bool

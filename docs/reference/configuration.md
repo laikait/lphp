@@ -88,6 +88,35 @@ already caches it, a typo is a parse error on the line where it happened, and
 your editor can complete the constants it names. A format that needs a parser
 buys you a parser.
 
+## Public application URL
+
+Laika uses the public address for absolute links such as account invitations,
+password resets, and OAuth callbacks. Set `APP_URL` in the environment or
+`.env`, or set `'url'` in `config/app.php`. The PHP setting takes precedence
+over `APP_URL`. Include the subdirectory when the app is mounted under one.
+
+If the address lives in a database, point `config/app.php` at the existing
+settings table:
+
+```php
+return [
+    'url_database' => [
+        'table' => 'settings',
+        'connection' => null, // null uses the default connection
+        'key_column' => 'name',
+        'key' => 'app.url',
+        'value_column' => 'value',
+    ],
+];
+```
+
+Use one row for the key, for example `name = 'app.url'` with
+`value = 'https://example.com/shop'`. Set the column names and key to match
+your table. Laika looks up the row when an absolute link is needed and the
+configured URL is empty. Only the lookup settings are stored in the
+configuration cache. Restrict writes to the URL row to trusted administrators
+because the address receives account invitation, reset, and OAuth links.
+
 ## Configuring a module
 
 A module's id is a path, and a subfolder in `config/` matches it:
@@ -114,6 +143,38 @@ separate method from `merge()`, with a test holding each direction.
 
 Only the keys your file names are overridden. The rest of the module's defaults
 stay as they are, so your file never has to be kept in step with the module's.
+
+### Validate module configuration
+
+Use `php laika config:validate` before deploying or in CI. It checks the
+resolved settings of all enabled modules that declare a configuration schema.
+It reports every schema error with its dotted key and exits with status 1
+when validation fails. Module manifests supply the declarations and defaults.
+The command skips service registration and module boot callbacks.
+
+A schema uses the existing `Schema` and `Field` classes. Put actual defaults
+in the module's `config()` declaration.
+
+```php
+use App\Engine\Schema\Field;
+use App\Engine\Schema\Schema;
+
+$module->config(['page_size' => 20, 'format' => 'csv']);
+$module->configSchema(Schema::of(
+    'Reports',
+    Field::int('page_size')->range(1, 100),
+    Field::string('format')->oneOf(['csv', 'json']),
+    Field::string('api_key')->length(1, null),
+), secrets: ['api_key']);
+```
+
+Configuration types are checked as PHP types, including in nested fields.
+Write `20` for an integer setting. Use `Env::int()` or `Env::bool()` when a
+PHP config file reads text from the environment. Fields are required unless
+declared optional or supplied by defaults. Modules can cover part of their
+settings and leave open maps and extension keys outside the schema.
+Validation output omits input values. Errors under a path listed in
+`secrets` also hide detailed constraints and allowed values.
 
 ## Environment variables
 

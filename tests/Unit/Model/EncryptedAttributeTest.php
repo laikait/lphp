@@ -34,7 +34,8 @@ final class EncryptedAttributeTest extends TestCase
     public function test_an_encrypted_attribute_is_stored_as_a_token_and_read_back_in_the_clear(): void
     {
         $source = new ArraySource(['patients' => []]);
-        $patients = new PatientRepository($source, new ModelManager(Encrypter::fromEnvironment(self::KEY)));
+        $encrypter = Encrypter::fromEnvironment(self::KEY);
+        $patients = new PatientRepository($source, new ModelManager($encrypter));
 
         $saved = $patients->save(new Patient(null, 'Ada', 'flu', 'rest'));
 
@@ -45,7 +46,7 @@ final class EncryptedAttributeTest extends TestCase
         self::assertSame('Ada', $row['name']);
         self::assertIsString($row['diagnosis']);
         self::assertStringStartsWith('v1.', $row['diagnosis']);
-        self::assertStringNotContainsString('flu', $row['diagnosis']);
+        self::assertSame('flu', $encrypter->decrypt($row['diagnosis'], ModelManager::purpose(Patient::class, 'diagnosis')));
 
         // A fresh manager, so the identity map cannot answer for the source.
         $reloaded = (new PatientRepository($source, new ModelManager(Encrypter::fromEnvironment(self::KEY))))->find(1);
@@ -69,7 +70,8 @@ final class EncryptedAttributeTest extends TestCase
     public function test_a_change_is_encrypted_too(): void
     {
         $source = new ArraySource(['patients' => []]);
-        $patients = new PatientRepository($source, new ModelManager(Encrypter::fromEnvironment(self::KEY)));
+        $encrypter = Encrypter::fromEnvironment(self::KEY);
+        $patients = new PatientRepository($source, new ModelManager($encrypter));
 
         $patient = $patients->save(new Patient(null, 'Ada', 'flu'));
         $patient->rediagnose('measles');
@@ -77,7 +79,7 @@ final class EncryptedAttributeTest extends TestCase
 
         $stored = $source->all('patients')[0]['diagnosis'];
         self::assertIsString($stored);
-        self::assertStringNotContainsString('measles', $stored);
+        self::assertSame('measles', $encrypter->decrypt($stored, ModelManager::purpose(Patient::class, 'diagnosis')));
         self::assertSame('measles', (new PatientRepository($source, new ModelManager(Encrypter::fromEnvironment(self::KEY))))->find(1)?->diagnosis());
     }
 

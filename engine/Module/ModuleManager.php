@@ -25,6 +25,8 @@ use App\Engine\Routing\RouteCollector;
 use App\Engine\Routing\Router;
 use App\Engine\Scheduler\ScheduleCollector;
 use App\Engine\Scheduler\ScheduleRegistry;
+use App\Engine\Schema\ValidationError;
+use App\Engine\Schema\ValidationResult;
 use App\Engine\Template\TemplateHelperCollector;
 use App\Engine\Template\TemplateHelpers;
 use App\Engine\Template\TemplateRegistry;
@@ -104,6 +106,7 @@ final class ModuleManager
         private readonly McpRegistry $mcp = new McpRegistry(),
         private readonly TranslationCatalog $translations = new TranslationCatalog(),
         private readonly TemplateHelpers $templateHelpers = new TemplateHelpers(),
+        private readonly ?ModuleActivation $activation = null,
     ) {}
 
     public function registry(): ModuleRegistry
@@ -267,26 +270,82 @@ final class ModuleManager
                 continue;
             }
 
-            $context = new ModuleContext($definition);
-            $context->enterStage(ModuleStage::Loading);
-
-            $this->timed('load', $definition->id, static function () use ($definition, $context): void {
-                /** @var mixed $entry */
-                $entry = require $definition->entryFile;
-
-                if (!$entry instanceof \Closure) {
-                    throw ModuleException::entryMustReturnClosure(
-                        $definition->id,
-                        $definition->entryFile,
-                        \get_debug_type($entry),
-                    );
-                }
-
-                $entry($context);
+            $this->timed('load', $definition->id, function () use ($definition): void {
+                $this->registry->setContext(self::declare($definition));
             });
-
-            $this->registry->setContext($context);
         }
+    }
+
+    private static function declare(ModuleDefinition $definition): ModuleContext
+    {
+        $context = new ModuleContext($definition);
+        $context->enterStage(ModuleStage::Loading);
+
+        /** @var mixed $entry */
+        $entry = (static fn(string $file): mixed => require $file)($definition->entryFile);
+        if (!$entry instanceof \Closure) {
+            throw ModuleException::entryMustReturnClosure($definition->id, $definition->entryFile, \get_debug_type($entry));
+        }
+
+        $entry($context);
+
+        return $context;
+    }
+
+    /**
+     * Check the proposed dependency graph without registering services or
+     * running boot callbacks.
+     *
+     * @param array<string, bool> $switches
+     */
+    public function validateActivation(array $switches): void
+    {
+        $this->discover();
+        $preview = new ModuleRegistry();
+        foreach ($this->registry->installed() as $definition) {
+            $preview->add($definition);
+        }
+        $this->configureDisabled($preview, $switches);
+        foreach ($preview->definitions() as $definition) {
+            $preview->setContext($this->registry->context($definition->id) ?? self::declare($definition));
+        }
+
+        (new DependencyResolver())->resolve($preview->contexts(), $preview->disabledIds());
+    }
+
+    /** See module configuration without registering services or running onBoot handlers. */
+    public function validateConfiguration(): ValidationResult
+    {
+        if (!$this->resolved) {
+            $this->discover();
+            $this->load();
+            $this->resolve();
+        }
+
+        $settings = clone $this->config;
+        $this->applyConfigDefaults($settings);
+        $errors = [];
+        foreach ($this->registry->contexts() as $context) {
+            $schema = $context->declaredConfigSchema();
+            if ($schema === null) {
+                continue;
+            }
+            $id = $context->id();
+            $values = $settings->get($id, []);
+            if (!\is_array($values)) {
+                $errors[] = new ValidationError($id, 'must be a configuration array');
+
+                continue;
+            }
+
+            foreach ($schema->validate($values, strict: true) as $error) {
+                $errors[] = $context->isSecretConfigPath($error->path)
+                    ? new ValidationError($id . '.' . $error->path, 'has an invalid or missing secret value')
+                    : $error->under($id);
+            }
+        }
+
+        return ValidationResult::of($errors);
     }
 
     /**
@@ -305,23 +364,34 @@ final class ModuleManager
 
         $this->disabledApplied = true;
 
-        /** @var mixed $configured */
+        $this->configureDisabled($this->registry, $this->activation?->read() ?? []);
+    }
+
+    /** @param array<string, bool> $switches */
+    private function configureDisabled(ModuleRegistry $registry, array $switches): void
+    {
         $configured = $this->config->get('modules.disabled', []);
 
-        if (!\is_array($configured)) {
-            return;
-        }
-
-        foreach ($configured as $id) {
+        foreach (\is_array($configured) ? $configured : [] as $id) {
             if (!\is_string($id) || $id === '') {
                 continue;
             }
-
             if ($id === ModuleDefinition::SHARED) {
                 throw ModuleException::sharedCannotBeDisabled();
             }
-
-            $this->registry->disable($id);
+            if (!($switches[$id] ?? false) || !$registry->has($id)) {
+                $registry->disable($id);
+            }
+        }
+        if (($switches[ModuleDefinition::SHARED] ?? true) === false) {
+            throw ModuleException::sharedCannotBeDisabled();
+        }
+        foreach ($registry->installed() as $definition) {
+            $enabled = $switches[$definition->id]
+                ?? (!$definition->optIn || $this->config->bool($definition->id . '.enabled'));
+            if ($definition->id !== ModuleDefinition::SHARED && !$enabled) {
+                $registry->disable($definition->id);
+            }
         }
     }
 
@@ -372,17 +442,7 @@ final class ModuleManager
             $context->enterStage(ModuleStage::Registering);
         }
 
-        foreach ($contexts as $context) {
-            $values = $context->declaredConfig();
-
-            if ($values !== []) {
-                // defaults(), not merge(): a module declares defaults for its
-                // own settings and the application's config/Billing.php
-                // -- read long before this runs -- outranks them.
-                $this->config->defaults($context->id(), $values);
-            }
-        }
-
+        $this->applyConfigDefaults($this->config);
         $this->publishAssets();
         $this->publishTemplates();
         $this->publishTranslations();
@@ -611,6 +671,16 @@ final class ModuleManager
      * confusing, so the guarantee is made structural here rather than left to
      * whoever assembled the container.
      */
+    private function applyConfigDefaults(Config $settings): void
+    {
+        foreach ($this->registry->contexts() as $context) {
+            $values = $context->declaredConfig();
+            if ($values !== []) {
+                $settings->defaults($context->id(), $values);
+            }
+        }
+    }
+
     private function shareCollaborators(): void
     {
         foreach ([

@@ -85,11 +85,26 @@ final class UpdateException extends FrameworkException
 
     public static function unwritable(string $path): self
     {
-        return new self(\sprintf('%s could not be written. Nothing after it was changed; framework:rollback restores what was.', $path));
+        return new self(\sprintf('%s could not be written.', $path));
     }
 
     public static function noBackup(): self
     {
         return new self('There is no framework update to roll back: system/Backups/ holds none.');
+    }
+
+    public static function invalidReleaseFile(string $path): self
+    {
+        return new self(\sprintf('Release file "%s" is missing or differs from its manifest.', $path));
+    }
+
+    public static function notLatestBackup(string $path): self
+    {
+        return new self(\sprintf('"%s" is not the latest backup. Roll back newer updates first.', $path));
+    }
+
+    public static function recoveryRequired(string $backup, \Throwable $previous): self
+    {
+        return new self('Update and automatic rollback failed. Run: php ' . $backup . '/rollback.php', 0, $previous);
     }
 }

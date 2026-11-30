@@ -83,4 +83,9 @@ final class QueueException extends FrameworkException
             $directory,
         ));
     }
+
+    public static function attemptsExhausted(): self
+    {
+        return new self('The job used all of its attempts before the last reservation expired.');
+    }
 }

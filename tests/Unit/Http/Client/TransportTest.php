@@ -31,7 +31,8 @@ final class TransportTest extends TestCase
         \fclose($socket);
 
         $router = \dirname(__DIR__, 3) . '/Fixtures/Http/server.php';
-        $process = \proc_open([\PHP_BINARY, '-S', $address, $router], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
+        $null = \PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+        $process = \proc_open([\PHP_BINARY, '-S', $address, $router], [1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']], $pipes);
         self::assertIsResource($process);
         self::$server = $process;
         self::$base = 'http://' . $address;

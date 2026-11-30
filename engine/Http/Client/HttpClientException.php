@@ -61,6 +61,11 @@ final class HttpClientException extends FrameworkException
         return new self(\sprintf('%s redirected more than %d times.', self::where($url), $limit));
     }
 
+    public static function redirectRefused(string $url, string $reason): self
+    {
+        return new self(\sprintf('Redirect from %s refused. %s', self::where($url), $reason));
+    }
+
     public static function unencodable(string $why): self
     {
         return new self(\sprintf('The request body cannot be encoded: %s.', $why));

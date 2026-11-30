@@ -6,6 +6,7 @@ namespace App\Tests\Feature;
 
 use App\Engine\Auth\AuthException;
 use App\Engine\Auth\AuthManager;
+use App\Engine\Auth\PasswordReset;
 use App\Engine\Auth\Providers\EmptyProvider;
 use App\Engine\Auth\Social\OidcProvider;
 use App\Engine\Auth\Social\SocialException;
@@ -20,9 +21,12 @@ use App\Engine\Filter\FilterEngine;
 use App\Engine\Hook\HookEngine;
 use App\Engine\Http\Client\Client;
 use App\Engine\Http\Cookie;
+use App\Engine\Http\HttpException;
 use App\Engine\Http\Request;
 use App\Engine\Http\Response;
+use App\Engine\Routing\Router;
 use App\Engine\Security\Signer;
+use App\Modules\Accounts\Accounts;
 use App\Tests\Fixtures\Auth\FakeOidc;
 use App\Tests\Fixtures\Auth\SocialMemoryAccounts;
 use App\Tests\Support\TestCase;
@@ -35,6 +39,8 @@ final class SocialLoginTest extends TestCase
 
     private SocialMemoryAccounts $accounts;
 
+    private const PASSWORD = 'valid-account-password';
+
     /** @var list<string> who auth.login saw */
     private array $logins = [];
 
@@ -42,12 +48,14 @@ final class SocialLoginTest extends TestCase
      * @param array<string, mixed> $social
      * @param array<string, mixed> $twoFactor
      */
-    private function boot(array $social = [], array $twoFactor = []): void
+    private function boot(array $social = [], array $twoFactor = [], bool $sqlAccounts = false): void
     {
         $this->app = $this->shippedApplication([
             'app' => ['url' => 'https://shop.example'],
             'security' => ['key' => Signer::generate()],
             'session' => ['store' => 'memory'],
+            'Accounts' => ['enabled' => true],
+            'database' => ['connections' => ['default' => ['dsn' => 'sqlite::memory:']]],
             'auth' => ['social' => [
                 'providers' => ['idp' => ['driver' => 'oidc', 'issuer' => FakeOidc::ISSUER, 'client_id' => 'client-1', 'client_secret' => 'secret-1']],
                 ...$social,
@@ -57,9 +65,13 @@ final class SocialLoginTest extends TestCase
         $container = $this->app->container();
         $this->idp = new FakeOidc();
         $container->instance(Client::class, new Client($this->idp));
-        $this->accounts = new SocialMemoryAccounts();
-        $this->accounts->add('ada', 'ada@example.test');
-        $container->instance(UserProvider::class, $this->accounts);
+        if ($sqlAccounts) {
+            $this->migrate($this->app);
+        } else {
+            $this->accounts = new SocialMemoryAccounts();
+            $this->accounts->add('ada', 'ada@example.test');
+            $container->instance(UserProvider::class, $this->accounts);
+        }
         $container->get(HookEngine::class)->add('auth.login', function ($identity): void {
             $this->logins[] = $identity->id;
         });
@@ -90,7 +102,7 @@ final class SocialLoginTest extends TestCase
      *
      * @return array{Response, string, string, string} the callback's response, the flow cookie, the state and the code
      */
-    private function signIn(array $claims, string $return = '/account'): array
+    private function signIn(array $claims, string $return = '/account', string $method = 'GET'): array
     {
         $start = $this->request('GET', '/auth/idp?return=' . \rawurlencode($return));
         self::assertSame(302, $start->status());
@@ -114,7 +126,11 @@ final class SocialLoginTest extends TestCase
 
         $code = $this->idp->authorize($location, $claims);
         $state = self::str($query, 'state');
-        $callback = $this->request('GET', '/auth/idp/callback?' . \http_build_query(['state' => $state, 'code' => $code]), [SocialLogin::COOKIE => $cookie->value]);
+        $payload = ['state' => $state, 'code' => $code];
+        $cookies = [SocialLogin::COOKIE => $cookie->value];
+        $callback = $method === 'POST'
+            ? $this->request('POST', '/auth/idp/callback', $cookies, $payload)
+            : $this->request('GET', '/auth/idp/callback?' . \http_build_query($payload), $cookies);
 
         return [$callback, $cookie->value, $state, $code];
     }
@@ -164,6 +180,7 @@ final class SocialLoginTest extends TestCase
      */
     public function test_two_factor_is_still_asked_for_after_the_provider(): void
     {
+        $this->boot(twoFactor: ['route' => 'missing.challenge']);
         $this->accounts->links['idp:sub-1'] = 'ada';
         $this->accounts->secrets['ada'] = Totp::secret();
 
@@ -292,6 +309,137 @@ final class SocialLoginTest extends TestCase
     {
         self::assertSame(404, $this->request('GET', '/auth/myspace')->status());
         self::assertSame(404, $this->request('GET', '/auth/myspace/callback?code=x&state=y')->status());
+    }
+
+    public function test_shared_boots_without_social_routes_when_accounts_is_disabled(): void
+    {
+        $app = $this->shippedApplication(['Accounts' => ['enabled' => false]])->boot();
+        $router = $app->container()->get(Router::class);
+
+        self::assertSame('Shared', $router->route('home')?->module());
+        self::assertNull($router->route('social.redirect'));
+        self::assertNull($router->route('social.callback'));
+        self::assertNull($router->route('social.callback.post'));
+        self::assertSame('Accounts', $this->app->container()->get(Router::class)->route('social.callback')?->module());
+    }
+
+    public function test_sql_accounts_link_only_after_both_email_addresses_are_verified(): void
+    {
+        $this->boot(sqlAccounts: true);
+        $accounts = $this->app->container()->get(Accounts::class);
+        $account = $accounts->register('ada@example.test', 'Ada', Accounts::validPassword(self::PASSWORD));
+        $claims = ['sub' => 'CaseSensitive', 'email' => 'ADA@example.test', 'email_verified' => true];
+
+        [$refused] = $this->signIn($claims);
+        self::assertSame(403, $refused->status());
+        self::assertNull($accounts->findBySocial('idp', 'CaseSensitive'));
+
+        $accounts->markEmailVerified($account);
+        [$refused] = $this->signIn(['email_verified' => false] + $claims);
+        self::assertSame(403, $refused->status());
+        [$linked] = $this->signIn($claims);
+        self::assertSame(302, $linked->status());
+        self::assertSame($account->identity->id, $accounts->findBySocial('idp', 'CaseSensitive')?->identity->id);
+        self::assertNull($accounts->findBySocial('idp', 'casesensitive'));
+
+        [$returning] = $this->signIn(['sub' => 'CaseSensitive']);
+        self::assertSame(302, $returning->status());
+        self::assertSame([$account->identity->id, $account->identity->id], $this->logins);
+    }
+
+    public function test_sql_social_signup_is_opt_in_and_stores_a_passwordless_member(): void
+    {
+        $claims = ['sub' => 'grace', 'email' => 'grace@example.test', 'email_verified' => true, 'given_name' => 'Grace', 'family_name' => 'Hopper'];
+        $this->boot(sqlAccounts: true);
+        [$disabled] = $this->signIn($claims);
+        self::assertSame(403, $disabled->status());
+
+        $this->boot(['register' => true], sqlAccounts: true);
+        [$unverified] = $this->signIn(['email_verified' => false] + $claims);
+        self::assertSame(403, $unverified->status());
+        $accounts = $this->app->container()->get(Accounts::class);
+        self::assertNull($accounts->byLogin('grace@example.test'));
+
+        [$registered] = $this->signIn($claims);
+        self::assertSame(302, $registered->status());
+        $account = $accounts->findBySocial('idp', 'grace');
+        self::assertNotNull($account);
+        self::assertSame('Grace Hopper', $account->identity->name);
+        self::assertSame([Accounts::MEMBER], $account->identity->roles);
+        self::assertTrue($accounts->isEmailVerified($account));
+        self::assertNull($account->passwordHash);
+
+        $reset = $this->app->container()->get(PasswordReset::class);
+        $token = $reset->token($account);
+        self::assertSame($account->identity->id, $reset->reset($token, Accounts::validPassword(self::PASSWORD))?->id);
+        self::assertNull($reset->check($token));
+        self::assertTrue($accounts->byId($account->identity->id)?->canUsePassword());
+    }
+
+    public function test_social_signup_rolls_back_when_the_subject_already_belongs_to_someone(): void
+    {
+        $this->boot(sqlAccounts: true);
+        $accounts = $this->app->container()->get(Accounts::class);
+        $original = $accounts->createFromSocial(new SocialUser('idp', 'subject', 'first@example.test', true));
+
+        try {
+            $accounts->createFromSocial(new SocialUser('idp', 'subject', 'second@example.test', true));
+            self::fail('The duplicate provider identity was accepted.');
+        } catch (HttpException $exception) {
+            self::assertSame(409, $exception->status());
+        }
+
+        self::assertNull($accounts->byLogin('second@example.test'));
+        self::assertSame($original->identity->id, $accounts->findBySocial('idp', 'subject')?->identity->id);
+    }
+
+    public function test_browser_challenge_requires_csrf_and_completes_social_sign_in(): void
+    {
+        $this->boot(sqlAccounts: true);
+        $accounts = $this->app->container()->get(Accounts::class);
+        $account = $accounts->createFromSocial(new SocialUser('idp', 'ada', 'ada@example.test', true));
+        $accounts->enableTwoFactor($account, $secret = Totp::secret(), []);
+        self::assertSame(404, $this->request('GET', '/accounts/challenge')->status());
+
+        [$callback] = $this->signIn(['sub' => 'ada'], '/account?from=sso', 'POST');
+        self::assertSame(303, $callback->status());
+        self::assertSame('/accounts/challenge', $callback->header('Location'));
+        $cookies = self::browserCookies($callback);
+        self::assertSame([], $this->logins);
+        self::assertSame(401, $this->request('GET', '/accounts/me', $cookies)->status());
+
+        $form = $this->request('GET', '/accounts/challenge', $cookies);
+        self::assertSame(200, $form->status());
+        self::assertSame('no-store', $form->header('Cache-Control'));
+        self::assertStringContainsString('action="/accounts/challenge"', $form->body());
+        if (\preg_match('/name="_token" value="([^"]+)"/', $form->body(), $matches) !== 1) {
+            self::fail('The challenge form did not include a CSRF token.');
+        }
+        $cookies = self::browserCookies($form) + $cookies;
+
+        $code = Totp::code($secret);
+        self::assertSame(403, $this->request('POST', '/accounts/challenge', $cookies, ['code' => $code, 'response' => 'redirect'])->status());
+        $body = ['_token' => \htmlspecialchars_decode($matches[1], \ENT_QUOTES), 'response' => 'redirect'];
+        $wrong = $this->request('POST', '/accounts/challenge', $cookies, ['code' => 'invalid'] + $body);
+        self::assertSame(401, $wrong->status());
+        self::assertStringContainsString('Try again', $wrong->body());
+
+        $completed = $this->request('POST', '/accounts/challenge', self::browserCookies($wrong) + $cookies, ['code' => $code] + $body);
+        self::assertSame(303, $completed->status());
+        self::assertSame('/account?from=sso', $completed->header('Location'));
+        self::assertSame([$account->identity->id], $this->logins);
+        self::assertSame(200, $this->request('GET', '/accounts/me', self::browserCookies($completed))->status());
+    }
+
+    /** @return array<string, string> */
+    private static function browserCookies(Response $response): array
+    {
+        $cookies = [];
+        foreach ($response->cookies() as $cookie) {
+            $cookies[$cookie->name] = $cookie->value;
+        }
+
+        return $cookies;
     }
 
     public function test_only_a_local_path_is_returned_to(): void

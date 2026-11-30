@@ -300,6 +300,8 @@ variables, because a partial that could is a partial whose contract is
 
 ## Filters and functions a module offers
 
+The Icons module provides `icon()` for rendering SVG in Twig or PHP. See the [SVG icons guide](../guides/icons.md) for the catalog, options, and module registration.
+
 Besides `local`, a template can call whatever a module declares in its
 `module.php`:
 

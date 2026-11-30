@@ -24,6 +24,8 @@ final class Account
         public readonly Identity $identity,
         public readonly ?string $passwordHash = null,
         public readonly bool $active = true,
+        /** Change this marker to revoke previous browser sessions and two-factor challenges. */
+        public readonly ?string $sessionRevision = null,
     ) {}
 
     /**

@@ -136,6 +136,17 @@ final class WorkerTest extends TestCase
         self::assertSame(0, $this->queue->pending());
     }
 
+    public function test_a_crashed_attempt_counts_toward_the_limit(): void
+    {
+        $this->queue->push(new RecordingJob('already attempted'));
+        self::assertNotNull($this->store->reserve('default', 0));
+
+        self::assertSame(JobOutcome::Failed, $this->worker->runOnce($this->options(tries: 1)));
+        self::assertSame([], RecordingJob::$ran);
+        self::assertCount(1, $this->store->failed());
+        self::assertSame(1, $this->store->failed()[0]->attempts);
+    }
+
     public function test_an_empty_queue_is_idle(): void
     {
         self::assertSame(JobOutcome::Idle, $this->worker->runOnce($this->options()));

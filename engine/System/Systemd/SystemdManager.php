@@ -103,7 +103,22 @@ final class SystemdManager
         $this->services->reloadUnitFiles();
 
         if ($enable !== []) {
-            $this->services->enableUnits($units, $enable);
+            $timer = $units->schedulerTimer();
+            $timerWasEnabled = $scheduler && \in_array($timer, $this->enabled($units), true);
+
+            try {
+                $this->services->enableUnits($units, $enable);
+            } catch (\Throwable $failure) {
+                if ($scheduler && !$timerWasEnabled && \in_array($timer, $this->enabled($units), true)) {
+                    try {
+                        $this->services->disableUnits($units, [$timer]);
+                    } catch (\Throwable $cleanupFailure) {
+                        throw SystemdException::timerCleanupFailed($timer, $cleanupFailure);
+                    }
+                }
+
+                throw $failure;
+            }
         }
 
         $this->audit?->record('system.systemd.installed', AuditOutcome::Succeeded, $units->prefix(), [

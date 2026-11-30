@@ -10,7 +10,7 @@
         "ext-mbstring": "*",
         "ext-pdo": "*",
         "psr/container": "^2.0",
-        "twig/twig": "^3.8",
+        "twig/twig": "^3.31.1",
         "filp/whoops": "^2.15",
         "maxmind-db/reader": "^1.12"
     },
@@ -19,8 +19,12 @@
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^11.5"
     },
+    "conflict": {
+        "symfony/filesystem": ">=5.4.0,<5.4.56|>=6.0.0,<6.4.50|>=7.0.0,<7.4.23|>=8.0.0,<8.1.11"
+    },
     "suggest": {
-        "ext-sodium": "Security\\Encrypter. Bundled with PHP; only needed if it was switched off."
+        "ext-sodium": "Security\\Encrypter. Bundled with PHP; only needed if it was switched off.",
+        "predis/predis": "Required when rate-limit counters or scheduler locks use Redis."
     },
     "autoload": {
         "psr-4": {

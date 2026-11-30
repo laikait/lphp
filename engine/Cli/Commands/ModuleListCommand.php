@@ -68,7 +68,7 @@ final class ModuleListCommand
 
         if ($disabled !== []) {
             $output->line();
-            $output->line('Disabled (installed, switched off in modules.disabled): ' . \implode(', ', $disabled));
+            $output->line('Disabled (installed but inactive): ' . \implode(', ', $disabled));
         }
 
         return 0;

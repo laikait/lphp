@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Engine\Scheduler\Locks;
 
-use App\Engine\Scheduler\ScheduleLock;
+use App\Engine\Scheduler\OwnedScheduleLock;
 
 /**
  * A lock that lives for one process.
@@ -20,9 +20,9 @@ use App\Engine\Scheduler\ScheduleLock;
  * the implementation to read first and the conformance suite is what keeps the
  * other one honest against it.
  */
-final class MemoryLock implements ScheduleLock
+final class MemoryLock implements OwnedScheduleLock
 {
-    /** @var array<string, int> key => unix time it expires */
+    /** @var array<string, array{expiresAt: int, owner: ?string}> */
     private array $locks = [];
 
     public function describe(): string
@@ -30,20 +30,20 @@ final class MemoryLock implements ScheduleLock
         return 'memory (this process only)';
     }
 
-    public function acquire(string $key, int $seconds): bool
+    public function acquire(string $key, int $seconds, ?string $owner = null): bool
     {
-        if (($this->locks[$key] ?? 0) > \time()) {
+        if ($this->heldUntil($key) !== null) {
             return false;
         }
 
-        $this->locks[$key] = \time() + \max(1, $seconds);
+        $this->locks[$key] = ['expiresAt' => \time() + \max(1, $seconds), 'owner' => $owner];
 
         return true;
     }
 
-    public function release(string $key): bool
+    public function release(string $key, ?string $owner = null): bool
     {
-        if (!isset($this->locks[$key])) {
+        if (!isset($this->locks[$key]) || ($owner !== null && $this->locks[$key]['owner'] !== $owner)) {
             return false;
         }
 
@@ -54,7 +54,7 @@ final class MemoryLock implements ScheduleLock
 
     public function heldUntil(string $key): ?int
     {
-        $expires = $this->locks[$key] ?? null;
+        $expires = $this->locks[$key]['expiresAt'] ?? null;
 
         return $expires !== null && $expires > \time() ? $expires : null;
     }
@@ -63,8 +63,8 @@ final class MemoryLock implements ScheduleLock
     {
         $keys = [];
 
-        foreach ($this->locks as $key => $expires) {
-            if ($expires > \time()) {
+        foreach ($this->locks as $key => $record) {
+            if ($record['expiresAt'] > \time()) {
                 $keys[] = $key;
             }
         }

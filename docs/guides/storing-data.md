@@ -363,6 +363,9 @@ To really mean "every row", write `whereNotNull('id')`. See
 
 ## Transactions
 
+See [audit history and optimistic locking](reliable-writes.md#audit-history-and-optimistic-locking)
+for recording edits and rejecting saves based on a stale version.
+
 A **transaction** makes several changes happen together, or not at all. Open it
 in the code that knows which changes belong together, not inside each repository
 method:

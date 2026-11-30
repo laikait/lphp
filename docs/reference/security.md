@@ -190,6 +190,9 @@ invalidates every signed CSRF token, as above.
 
 ## Receiving webhooks
 
+Use the [webhook inbox](../guides/reliable-writes.md#webhook-inbox) to commit a
+delivery receipt and its background job together.
+
 ```php
 // config/security.php
 return ['webhooks' => [
@@ -293,9 +296,11 @@ pedantry:
   two requests arriving together both read 5, both write 6, and the limit is off
   by exactly as much as the traffic it exists to stop.
 
-The file store holds a `flock()` across the read and the write, which is the one
-place in this framework that needed a lock rather than a single atomic system
-call.
+The default file store holds a `flock()` across the read and write. Set
+`security.counters` to `database` for a shared SQL counter table or `redis`
+for a shared Redis counter. Both increment atomically and keep the original
+window expiry. For SQL tables and Redis credentials see
+[Shared rate limits and scheduler locks](../operations/shared-coordination.md).
 
 **Memory counters are no limit at all** — a web request is a process that ends —
 and `security:check` calls that configuration a failure rather than a warning.
@@ -397,9 +402,9 @@ what is dangerous depends on where a value ends up. Before a handler runs:
   other `Host` header is refused with 400. It is empty by default, which
   `security:check` warns about.
 
-Absolute links (password reset, email verification, OAuth callbacks) are built
-from `APP_URL`, never from the `Host` header, so a forged `Host` cannot put the
-attacker's domain into a link the application emails.
+Absolute links for password resets, email verification, and OAuth callbacks
+use the configured public address. This keeps their destination independent
+of the client-supplied `Host` header. [Public URL settings](configuration.md#public-application-url)
 
 ## Headers
 

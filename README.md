@@ -8,9 +8,9 @@ Your application is built from **modules**. A module is one folder under
 tables and background jobs. Delete the folder and all of it is gone, because
 nothing outside the folder refers to it.
 
-> **Status: 3.2.0.** Everything in the specification is built except the demo
-> application (Phase 29), which is postponed. Every public API is **Stable**: see
-> [API stability](docs/contributing/releases.md),
+> See the [changelog](CHANGELOG.md) for release history and
+> [API stability](docs/contributing/releases.md) for public contracts.
+> The demo application (Phase 29) is postponed. See
 > [What is not built](docs/what-is-not-built.md) and
 > [Implementation status](docs/contributing/development.md#implementation-status).
 
@@ -49,7 +49,9 @@ composer check       # coding standard + static analysis + tests
 
 | Folder | What is in it |
 |---|---|
-| `modules/Shared/` | The one module that ships. It owns the home page, `/`. |
+| `modules/Shared/` | The home page and other shared application routes. |
+| `modules/Icons/` | The optional [Icons module](modules/Icons/README.md), with SVG artwork and template helpers. |
+| `modules/Accounts/`, `modules/Workspaces/`, `modules/Transfers/` | [Opt-in starters](docs/guides/starter-modules.md) for accounts, workspace isolation, and CSV transfers. |
 | `modules/<Name>/` | Not there yet. Each module you write is a folder here, named whatever you like — `modules/Billing/`, `modules/Stripe/` — with a `module.php`. |
 | `templates/` | The site's pages: a layout, the home page and the error pages, as Twig files. |
 | `lang/` | Translations: `en.php`, `bn.php` and `countries.php`. See [Localization](docs/reference/localization.md). |
@@ -86,7 +88,8 @@ templates or tests — see [Updating the framework](docs/operations/updating.md)
 | You want to | Read |
 |---|---|
 | learn the framework | [Getting started](docs/getting-started.md): build a small module, step by step, in about half an hour |
-| build something | the [guides](docs/README.md#guides): pages and forms, JSON APIs, storing data, background work, users and permissions, extending modules, testing |
+| build something | the [guides](docs/README.md#guides) for pages, APIs, data, background jobs and module development |
+| make writes and imports retry safely | [Reliable writes and webhooks](docs/guides/reliable-writes.md) and [CSV imports](docs/guides/csv-imports.md) |
 | look up how one part works | the [reference](docs/README.md#reference), one page per part |
 | put it on a server | [Running in production](docs/operations/running.md), [Deployment and security](docs/operations/deployment.md), [Troubleshooting](docs/troubleshooting.md) |
 | change the framework itself | [Contributing](docs/contributing/README.md) |

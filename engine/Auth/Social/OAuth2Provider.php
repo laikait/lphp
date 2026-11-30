@@ -81,7 +81,7 @@ abstract class OAuth2Provider implements Provider
      */
     protected function exchange(string $code, string $redirectUri, string $verifier): array
     {
-        $response = $this->send(fn(): ClientResponse => $this->http->asForm()->accept('application/json')->post($this->tokenEndpoint(), [
+        $response = $this->send(fn(): ClientResponse => $this->http->withoutRedirects()->asForm()->accept('application/json')->post($this->tokenEndpoint(), [
             'grant_type' => 'authorization_code',
             'code' => $code,
             'redirect_uri' => $redirectUri,

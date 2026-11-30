@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Engine\Update;
 
+use App\Engine\Support\FileMutex;
+
 /**
  * Plans, applies and rolls back a framework update in an application's directory.
  *
@@ -126,13 +128,27 @@ final class Updater
      */
     public function apply(UpdatePlan $plan, Release $release, bool $force = false, ?\DateTimeImmutable $now = null): string
     {
-        // Loaded now, from the engine/ that is about to be replaced, rather
-        // than half-way through by the autoloader from the new one.
-        \class_exists(UpdateException::class);
-        \class_exists(ComposerMerge::class);
-
         if ($plan->hasConflicts() && !$force) {
             throw UpdateException::unwritable(\array_key_first($plan->conflicts) . ' (a conflict; pass --force)');
+        }
+
+        foreach ($release->manifest->files as $path => $entry) {
+            $file = $release->path($path);
+
+            if (!\is_file($file) || @\hash_file('sha256', $file) !== $entry['sha256']) {
+                throw UpdateException::invalidReleaseFile($path);
+            }
+        }
+
+        return $this->locked(fn(): string => $this->applyPlan($plan, $release, $now));
+    }
+
+    private function applyPlan(UpdatePlan $plan, Release $release, ?\DateTimeImmutable $now): string
+    {
+        $installed = $this->installed();
+
+        if ($installed !== null && $installed->version !== $plan->from) {
+            throw UpdateException::versionMismatch($plan->from, $installed->version);
         }
 
         $write = [...$plan->update, ...$plan->add];
@@ -145,7 +161,11 @@ final class Updater
         $dist = \array_map(static fn(string $path): string => $path . '.dist', $plan->seedChanged);
         $created = [...\array_filter($write, fn(string $p): bool => !\is_file($this->path($p))), ...$plan->seedAdd];
         $replaced = \array_values(\array_filter($write, fn(string $p): bool => \is_file($this->path($p))));
-        $replaced[] = Manifest::FILE;
+        if ($installed === null) {
+            $created[] = Manifest::FILE;
+        } else {
+            $replaced[] = Manifest::FILE;
+        }
 
         foreach ($dist as $file) {
             \is_file($this->path($file)) ? $replaced[] = $file : $created[] = $file;
@@ -155,7 +175,7 @@ final class Updater
             $replaced[] = 'composer.json';
         }
 
-        $stamp = ($now ?? new \DateTimeImmutable())->format('Ymd-His');
+        $stamp = ($now ?? new \DateTimeImmutable())->format('Ymd-His-u') . '-' . \bin2hex(\random_bytes(4));
         $backup = self::BACKUPS . '/' . self::BACKUP_PREFIX . $plan->from . '-to-' . $plan->to . '-' . $stamp;
         $record = [
             'from' => $plan->from,
@@ -170,25 +190,42 @@ final class Updater
             $this->copy($this->path($path), $this->path($backup . '/files/' . $path));
         }
 
+        $this->writeRecovery($backup);
+
+        // Load classes and encode the final files before replacing engine code.
+        $composer = $plan->composer === null ? null : ComposerMerge::encode($plan->composer);
+        $manifest = $release->manifest->toJson();
         $this->put($this->path($backup . '/' . self::BACKUP_FILE), \json_encode($record, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_THROW_ON_ERROR) . "\n");
 
-        foreach ([...$write, ...$plan->seedAdd] as $path) {
-            $this->copy($release->path($path), $this->path($path));
-        }
+        try {
+            foreach ([...$write, ...$plan->seedAdd] as $path) {
+                $this->copy($release->path($path), $this->path($path));
+            }
 
-        foreach ($plan->seedChanged as $path) {
-            $this->copy($release->path($path), $this->path($path . '.dist'));
-        }
+            foreach ($plan->seedChanged as $path) {
+                $this->copy($release->path($path), $this->path($path . '.dist'));
+            }
 
-        foreach ($remove as $path) {
-            $this->remove($path);
-        }
+            foreach ($remove as $path) {
+                $this->remove($path);
+            }
 
-        if ($plan->composer !== null) {
-            $this->put($this->path('composer.json'), ComposerMerge::encode($plan->composer));
-        }
+            if ($composer !== null) {
+                $this->put($this->path('composer.json'), $composer);
+            }
 
-        $this->put($this->path(Manifest::FILE), $release->manifest->toJson());
+            $this->put($this->path(Manifest::FILE), $manifest);
+        } catch (\Throwable $failure) {
+            try {
+                $this->restore($backup, $record);
+            } catch (\Throwable $restoreFailure) {
+                throw UpdateException::recoveryRequired($backup, $restoreFailure);
+            }
+
+            $message = $failure instanceof UpdateException ? ' ' . $failure->getMessage() : '';
+
+            throw new UpdateException('The update failed and its changes were rolled back.' . $message, 0, $failure);
+        }
 
         return $backup;
     }
@@ -200,9 +237,20 @@ final class Updater
      *
      * @throws UpdateException when there is none
      */
-    public function rollback(): array
+    public function rollback(?string $expectedBackup = null): array
+    {
+        return $this->locked(fn(): array => $this->rollbackLatest($expectedBackup));
+    }
+
+    /** @return array{from: string, to: string, backup: string} */
+    private function rollbackLatest(?string $expectedBackup): array
     {
         $backup = $this->latestBackup() ?? throw UpdateException::noBackup();
+
+        if ($expectedBackup !== null && $backup !== $expectedBackup) {
+            throw UpdateException::notLatestBackup($expectedBackup);
+        }
+
         $json = (string) \file_get_contents($this->path($backup . '/' . self::BACKUP_FILE));
 
         try {
@@ -213,24 +261,11 @@ final class Updater
         }
 
         $list = static fn(mixed $paths): array => \is_array($paths) ? \array_values(\array_filter($paths, \is_string(...))) : [];
-        $created = $list($record['created'] ?? null);
-        $restore = [...$list($record['replaced'] ?? null), ...$list($record['deleted'] ?? null)];
-
-        foreach ([...$created, ...$restore] as $path) {
-            Manifest::assertSafe($path);
-        }
-
-        foreach ($created as $path) {
-            $this->remove($path);
-        }
-
-        foreach ($restore as $path) {
-            $this->copy($this->path($backup . '/files/' . $path), $this->path($path));
-        }
-
-        if (!@\rename($this->path($backup), $this->path($backup . self::ROLLED_BACK))) {
-            throw UpdateException::unwritable($backup);
-        }
+        $this->restore($backup, [
+            'created' => $list($record['created'] ?? null),
+            'replaced' => $list($record['replaced'] ?? null),
+            'deleted' => $list($record['deleted'] ?? null),
+        ]);
 
         return [
             'from' => \is_string($record['to'] ?? null) ? $record['to'] : '?',
@@ -239,14 +274,88 @@ final class Updater
         ];
     }
 
+    /** @param array{created: list<string>, replaced: list<string>, deleted: list<string>} $record */
+    private function restore(string $backup, array $record): void
+    {
+        $restore = [...$record['replaced'], ...$record['deleted']];
+
+        foreach ([...$record['created'], ...$restore] as $path) {
+            Manifest::assertSafe($path);
+        }
+
+        foreach ($restore as $path) {
+            if (!\is_file($this->path($backup . '/files/' . $path))) {
+                throw UpdateException::unwritable($backup . '/files/' . $path);
+            }
+        }
+
+        foreach ($record['created'] as $path) {
+            $this->remove($path);
+        }
+
+        foreach ($restore as $path) {
+            $this->copy($this->path($backup . '/files/' . $path), $this->path($path));
+        }
+
+        $this->put($this->path($backup . '/' . self::ROLLED_BACK), "rolled back\n");
+    }
+
+    /** @template T
+     * @param \Closure(): T $operation
+     * @return T
+     */
+    private function locked(\Closure $operation): mixed
+    {
+        $directory = $this->path(self::BACKUPS);
+
+        if (!\is_dir($directory) && !@\mkdir($directory, 0o755, true) && !\is_dir($directory)) {
+            throw UpdateException::unwritable($directory);
+        }
+
+        return FileMutex::run($directory . '/.mutex', $operation);
+    }
+
+    private function writeRecovery(string $backup): void
+    {
+        $directory = $this->path($backup);
+
+        foreach (['Update/Updater.php', 'Update/Manifest.php', 'Update/UpdateException.php', 'Error/FrameworkException.php', 'Support/FileMutex.php'] as $source) {
+            $this->copy(\dirname(__DIR__) . '/' . $source, $directory . '/recovery/' . \basename($source));
+        }
+
+        $this->put($directory . '/rollback.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            foreach (['FrameworkException', 'FileMutex', 'UpdateException', 'Manifest', 'Updater'] as $class) {
+                require __DIR__ . '/recovery/' . $class . '.php';
+            }
+
+            try {
+                $updater = new \App\Engine\Update\Updater(dirname(__DIR__, 3));
+                $result = $updater->rollback('system/Backups/' . basename(__DIR__));
+                fwrite(STDOUT, 'Restored framework ' . $result['to'] . PHP_EOL);
+            } catch (\App\Engine\Error\FrameworkException $error) {
+                fwrite(STDERR, $error->getMessage() . PHP_EOL);
+                exit(1);
+            }
+            PHP . "\n");
+    }
+
     /** The newest backup not yet rolled back, relative to the application. */
     public function latestBackup(): ?string
     {
         $found = [];
 
         foreach (\glob($this->path(self::BACKUPS . '/' . self::BACKUP_PREFIX . '*'), \GLOB_ONLYDIR) ?: [] as $directory) {
-            if (!\str_ends_with($directory, self::ROLLED_BACK) && \is_file($directory . '/' . self::BACKUP_FILE)) {
-                $found[(string) \filemtime($directory . '/' . self::BACKUP_FILE) . \basename($directory)] = \basename($directory);
+            if (!\str_ends_with($directory, self::ROLLED_BACK)
+                && !\is_file($directory . '/' . self::ROLLED_BACK)
+                && \is_file($directory . '/' . self::BACKUP_FILE)) {
+                $name = \basename($directory);
+                \preg_match('/-\d{8}-\d{6}-(\d{6})-[0-9a-f]{8}$/D', $name, $timestamp);
+                $order = \sprintf('%012d-%s-%s', \filemtime($directory . '/' . self::BACKUP_FILE), $timestamp[1] ?? '000000', $name);
+                $found[$order] = $name;
             }
         }
 
@@ -324,7 +433,11 @@ final class Updater
             throw UpdateException::unwritable($directory);
         }
 
-        if (@\file_put_contents($path, $contents) === false) {
+        $temporary = $path . '.lphp-update';
+
+        if (@\file_put_contents($temporary, $contents) !== \strlen($contents) || !@\rename($temporary, $path)) {
+            @\unlink($temporary);
+
             throw UpdateException::unwritable($path);
         }
     }

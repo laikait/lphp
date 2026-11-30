@@ -164,7 +164,7 @@ machine is not a file on the other.
 | Setting | Change | Otherwise |
 |---|---|---|
 | `session.store` | `file` → `database` | a visitor sent to the other machine is logged out |
-| `security.counters` | `file`; no shared store exists yet | a limit of 60 becomes 60 per machine |
+| `security.counters` | `file` → `database` or `redis` | a limit of 60 becomes 60 per machine |
 | `cache.store` | `file` → `database` | each machine caches, and clears, on its own |
 
 **Sticky sessions do not fix the first one.** They just send each visitor back to
@@ -178,9 +178,10 @@ Two console switches are per machine too, because each writes a file under
 Run them on every web server, or set the API docs in `config/openapi.php`
 instead, which every machine reads.
 
-The scheduler is the opposite case. Its lock is a file on one machine, so
-**`schedule:run` must run on exactly one host**. On three hosts, every scheduled
-task runs three times.
+With the file scheduler backend, run `schedule:run` on a single designated
+host. To run it on several hosts, configure them to share the same SQL or
+Redis backend. The shared backend coordinates overlap leases and scheduled
+minute claims. [Shared store configuration](shared-coordination.md)
 
 The full list, including the queue and the log, is in
 [More than one host](running.md#more-than-one-host).

@@ -145,7 +145,8 @@ final class SystemdUnitsTest extends TestCase
     {
         [, $service] = SystemdUnits::forApplication('/srv/shop', 'shop', 'www-data')->files();
 
-        self::assertStringContainsString('ExecStart=' . \PHP_BINARY . ' ', $service->contents);
+        $explicit = SystemdUnits::forApplication('/srv/shop', 'shop', 'www-data', php: \PHP_BINARY);
+        self::assertSame($explicit->files()[1]->contents, $service->contents);
     }
 
     public function test_an_explicit_user_is_kept_for_a_deployment(): void

@@ -85,7 +85,9 @@ capability? **No closure runs.** `invoice.*` covers `invoice.void` and
 deliberately does **not** cover `invoices.void` — matching a prefix without the
 dot is how a new capability quietly falls inside somebody's old role.
 
-An identity carries its roles, not its capabilities:
+An identity carries its role names. The Accounts provider can also load
+explicit grants for its database-managed roles. Both kinds of grants go
+through the same capability checks. [Database-managed account roles](../guides/starter-modules.md#database-managed-account-roles)
 
 ```php
 $auth->check();                                   // is anybody logged in?
@@ -178,17 +180,19 @@ Three things happen on a successful `attempt()`:
    the victim's browser before the login holds one that stopped meaning
    anything the moment it succeeded.
 2. **The CSRF token rotates with it.**
-3. **The session stores the user's id — never the `Identity` itself.**
+3. **The session stores the user's ID and optional account revision.**
 
 `logout()` invalidates the whole session rather than forgetting one key: the id
 changes and the data goes with it, so a basket, a half-finished form or the
 previous user's filters do not survive for whoever sits down at that machine
 next.
 
-Storing only an id means roles are re-read on every request. Revoking a role
-takes effect on the next click rather than the next login, and suspending an
-account ends its session immediately. The cost is one `byId()` lookup per
-authenticated request, which is the method worth making fast.
+The authenticator reloads the account and its roles on every request. A
+suspended account loses access on its next request. Providers can set
+`Account::sessionRevision` to an opaque value that changes after a password
+reset or an administrative revocation. Browser sessions, pending two-factor
+challenges, and password reset links issued under an earlier revision then
+expire. The Accounts starter supplies this revision.
 
 The session key holding that id is **reserved**: keys beginning with `_` cannot
 be written through `Session::set()`. Otherwise any code that puts a user-supplied
@@ -276,9 +280,12 @@ $this->verification->send($account);
 $identity = $this->verification->verify($token);   // null: invalid or expired
 ```
 
-The framework ships no pages for these, as it ships no login page. It mails the
-link, checks the token and changes the account; the routes and the forms are
-yours. The link points at the route named in `auth.passwords.route`
+The optional Accounts starter supplies confirmation and password reset forms.
+[Accounts setup and routes](../guides/starter-modules.md#accounts)
+
+When you build your own account module, define the routes and forms.
+The engine mails the link, checks the token, and changes the account.
+The link points at the route named in `auth.passwords.route`
 (`password.reset`) or `auth.verification.route` (`email.verify`), with
 `?token=…`.
 
@@ -288,10 +295,9 @@ yours. The link points at the route named in `auth.passwords.route`
 on the class bound as `UserProvider`. Without them, each service refuses with an
 error naming the interface.
 
-**Links are built from `APP_URL`, never from the request.** The `Host` header
-is whatever the client sent. A reset requested with `Host: evil.example` would
-otherwise mail the victim a link to the attacker, token included. Without
-`APP_URL` nothing is sent.
+Password reset and verification links use the configured public application
+URL. This keeps the destination independent of the client-supplied `Host`
+header. [Public URL settings](configuration.md#public-application-url)
 
 **Nobody learns which addresses are registered.** `request()` gives the same
 answer for every address. It returns false only when a rate limit is hit: 3 a
@@ -360,6 +366,11 @@ whose clock is a little out.
   encrypted, for example as an `#[Encrypted]` model property, because whoever
   reads it can make codes.
 
+A provider can also implement `AtomicRecoveryCodes`. The engine verifies the
+presented code and passes the matching stored hash to the provider. Atomically
+removing that hash lets concurrent requests consume different codes without
+restoring a code another request already consumed.
+
 `AuthManager::verify()` is `attempt()` without the login, for any other second
 step. The authenticator app shows the name from `auth.two_factor.issuer`.
 
@@ -386,10 +397,12 @@ return [
 <a href="/auth/google?return=/account">Sign in with Google</a>
 ```
 
-The Shared module declares `GET /auth/{provider}` and the callback,
-`GET|POST /auth/{provider}/callback` (named `social.callback`). Register that
-callback with each provider as `APP_URL` + `/auth/<name>/callback`. A provider
-that is not configured is a 404, so a fresh install answers nothing there.
+The Accounts module supplies `GET /auth/{provider}` (`social.redirect`) and
+the `GET` and `POST` callbacks at `/auth/{provider}/callback`
+(`social.callback` and `social.callback.post`). Enable Accounts and run
+`php laika migrate`. Append `/auth/<name>/callback` to the configured public
+application URL and register it with each provider. Requests for an unconfigured
+provider return 404.
 
 **`oidc` is any OpenID Connect issuer**: Okta, Auth0, Keycloak, GitLab, your own.
 `google`, `microsoft` and `apple` are the same driver with the issuer filled
@@ -429,6 +442,11 @@ engine decides in this order:
    password login refuses it until one is set;
 4. otherwise nobody: 403.
 
+The Accounts provider also requires that it has verified the email locally
+before linking an existing account. Social registration creates members only
+and requires an email verified by the provider. Accounts stores a unique
+identity derived from the provider name and its case-sensitive subject.
+
 The `social.account` filter receives that answer (an `Account`, or `false`)
 and the `SocialUser`, and has the last word: for example, a company domain only,
 or always ask before linking.
@@ -436,13 +454,15 @@ or always ask before linking.
 **Two-factor still applies.** The provider is a first factor, the way a password
 is: an account with two-factor turned on is left waiting for its code, exactly
 as after `TwoFactor::attempt()`. The shipped callback redirects it to the route
-named by `auth.two_factor.route` (`two_factor.challenge`), your code form, which
-finishes with `TwoFactor::challenge()`; without that route the sign-in is
-refused with 403. Otherwise turning two-factor on would protect nothing against
-anybody who can sign in to the provider, or open an account there under the
-same verified email.
+named by `auth.two_factor.route` (`two_factor.challenge`). Accounts supplies
+that form at `/accounts/challenge` and submits it to the existing challenge
+endpoint with a CSRF token. Once the code is accepted, the browser goes to
+the local page requested when sign-in started. If a custom challenge route
+is configured, it must finish with `TwoFactor::challenge()`. A missing
+challenge route causes a 403.
 
-**In your own handler**, the pieces are `SocialLogin::redirect()`,
+Applications that supply their own user provider can register OAuth routes
+in their own module. In your handler, use `SocialLogin::redirect()`,
 `callback()` (returns a `SocialUser`), `attempt()` (a `TwoFactorResult`, as for
 a password) or `login()` (an `Identity`, or null, including for an account that
 needs its code), `account()` to decide yourself, `returnTo()` and
@@ -458,12 +478,12 @@ goes through `TwoFactor::start($account)` for the same reason. A provider of you
 | The boot fails naming a capability | A route requires a capability nobody declared — usually a typo | Declare it with `$module->access()`, or fix the name |
 | A user has the role but is still refused | An `authorization.decision` filter refused for that record | The filter is in the module that owns the data |
 | Tokens work locally, 401 in production | Apache is dropping `Authorization` | Keep the shipped `.htaccess`, or set `CGIPassAuth On` |
-| "An absolute link needs APP_URL" | Reset and verification links are never built from the `Host` header | Set `APP_URL` |
+| "An absolute link needs the application's public address" | The public URL is missing | Set `APP_URL`, `app.url`, or `app.url_database` |
 | "needs the UserProvider to implement PasswordResettable" | The provider cannot store a new hash | Implement the interface on your provider |
 | 400 "This sign-in link is stale" | The flow cookie is missing: over ten minutes, another browser, or a cookie blocked | Start again; over HTTP in development the cookie is `Lax`, so Apple's POST will not carry it |
 | 403 after a social sign-in | No account is linked and the email is not verified, or `register` is off | Link the account, or turn on `auth.social.register` |
 | 500 "The id_token was refused" | Wrong `client_id`, a clock more than a minute out, or a misconfigured issuer | The message names the claim |
-| `redirect_uri_mismatch` from the provider | The callback registered with the provider is not `APP_URL` + `/auth/<name>/callback` | Register exactly that |
+| `redirect_uri_mismatch` from the provider | The registered callback differs from the generated one | Register the public URL followed by `/auth/<name>/callback` |
 | A reset link says it is not good | It was used, it is over an hour old, or the password changed since | Ask for another |
 | Everyone is refused after adding a role | `invoice.*` does not cover `invoices.void` | Check the capability names with `php laika auth:access` |
 

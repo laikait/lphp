@@ -44,6 +44,9 @@ final class ModuleDefinition
     /** The directory whose presence registers a module's translations. */
     public const LANG = 'lang';
 
+    /** A module with this marker requires its config namespace's enabled flag. */
+    public const OPT_IN = 'module.opt-in';
+
     public function __construct(
         public readonly string $id,
         public readonly ModuleKind $kind,
@@ -53,6 +56,7 @@ final class ModuleDefinition
         public readonly bool $hasAssets = false,
         public readonly bool $hasTemplates = false,
         public readonly bool $hasLang = false,
+        public readonly bool $optIn = false,
     ) {}
 
     /**
@@ -65,6 +69,7 @@ final class ModuleDefinition
         bool $hasAssets = false,
         bool $hasTemplates = false,
         bool $hasLang = false,
+        bool $optIn = false,
     ): self {
         $path = Path::normalize($path);
 
@@ -77,6 +82,7 @@ final class ModuleDefinition
             hasAssets: $hasAssets,
             hasTemplates: $hasTemplates,
             hasLang: $hasLang,
+            optIn: $optIn,
         );
     }
 
@@ -91,7 +97,7 @@ final class ModuleDefinition
         return \sprintf('%d:%s', $this->kind->rank(), $this->directory);
     }
 
-    /** @return array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool} */
+    /** @return array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true} */
     public function toArray(): array
     {
         return [
@@ -103,10 +109,10 @@ final class ModuleDefinition
             'assets' => $this->hasAssets,
             'templates' => $this->hasTemplates,
             'lang' => $this->hasLang,
-        ];
+        ] + ($this->optIn ? ['optIn' => true] : []);
     }
 
-    /** @param array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool} $data */
+    /** @param array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true} $data */
     public static function fromArray(array $data): self
     {
         return new self(
@@ -118,6 +124,7 @@ final class ModuleDefinition
             hasAssets: $data['assets'],
             hasTemplates: $data['templates'],
             hasLang: $data['lang'],
+            optIn: $data['optIn'] ?? false,
         );
     }
 
@@ -144,6 +151,7 @@ final class ModuleDefinition
         return ModuleKind::tryFrom($data['kind']) !== null
             && \is_bool($data['assets'] ?? null)
             && \is_bool($data['templates'] ?? null)
-            && \is_bool($data['lang'] ?? null);
+            && \is_bool($data['lang'] ?? null)
+            && (!\array_key_exists('optIn', $data) || $data['optIn'] === true);
     }
 }

@@ -197,9 +197,10 @@ final class S3DiskTest extends TestCase
 
         self::$state = \sys_get_temp_dir() . '/lphp-fake-s3-' . \bin2hex(\random_bytes(6));
         $router = \dirname(__DIR__, 2) . '/Fixtures/Storage/s3-router.php';
+        $null = \PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
         $process = \proc_open(
             [\PHP_BINARY, '-S', $address, $router],
-            [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+            [1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']],
             $pipes,
             null,
             [...\getenv(), 'LPHP_FAKE_S3_STATE' => self::$state],

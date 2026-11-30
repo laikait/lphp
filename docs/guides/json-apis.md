@@ -13,6 +13,8 @@ in JSON:
 There is no separate API framework. An API endpoint is a handler that returns
 JSON, on the same router as your pages. What follows are conventions that keep
 an API predictable. The reasons behind them are in [REST](../reference/rest.md).
+For write endpoints that clients may retry, see
+[API idempotency](reliable-writes.md#api-idempotency).
 
 The examples come from the showcase plugin, `tests/Fixtures/Showcase/Plugins/Example/`,
 which the test suite runs, and from a `Desk` module with a `messages` inbox (see

@@ -85,6 +85,7 @@ namespace beats a shorter one.
 | `App\Engine\Auth\*` | Internal | |
 | `App\Engine\Auth\AccessCollector` | Stable | |
 | `App\Engine\Auth\Account` | Stable | |
+| `App\Engine\Auth\AtomicRecoveryCodes` | Stable | optional atomic consumption of a stored recovery hash |
 | `App\Engine\Auth\AuthException` | Stable | |
 | `App\Engine\Auth\AuthManager` | Stable | |
 | `App\Engine\Auth\Authenticators\TokenAuthenticator` | Stable | `fingerprint()`, which a `TokenProvider` looks tokens up by |
@@ -97,6 +98,8 @@ namespace beats a shorter one.
 | `App\Engine\Auth\PasswordReset` | Stable | |
 | `App\Engine\Auth\PasswordResettable` | Stable | |
 | `App\Engine\Auth\Social\*` | Stable | `Provider` and `SocialAccounts` are the extension points |
+| `App\Engine\Auth\TenantContext` | Stable | scoped execution for a verified workspace |
+| `App\Engine\Auth\TenantScope` | Stable | explicit ownership predicates and resource identifiers |
 | `App\Engine\Auth\TokenProvider` | Stable | |
 | `App\Engine\Auth\Totp` | Stable | RFC 6238; checked against its test vectors |
 | `App\Engine\Auth\TwoFactor` | Stable | |
@@ -107,6 +110,7 @@ namespace beats a shorter one.
 | `App\Engine\Bootstrap\Bootstrap` | Stable | `create()`, `settings()` and `defaults()`, for embedding and tests |
 | `App\Engine\Cache\*` | Stable | |
 | `App\Engine\Cache\CacheTableMigration` | Internal | run by `migrate` while `cache.store` is `database` |
+| `App\Engine\Cache\RedisConnection` | Internal | shared Redis connection for coordination |
 | `App\Engine\Cache\Stores\*` | Internal | selected by name: `CACHE_STORE=array\|file\|database\|null` |
 | `App\Engine\Cli\*` | Internal | |
 | `App\Engine\Cli\Command` | Stable | what `CommandCollector::add()` returns |
@@ -195,6 +199,9 @@ namespace beats a shorter one.
 | `App\Engine\OpenApi\OpenApiRoutes` | Internal | |
 | `App\Engine\OpenApi\OpenApiState` | Internal | written by `openapi:docs` and `openapi:auth`; the file's layout is theirs |
 | `App\Engine\OpenApi\SchemaConverter` | Internal | the mapping is documented; the class is not |
+| `App\Engine\Outbox\*` | Internal | |
+| `App\Engine\Outbox\Outbox` | Stable | record jobs in a business transaction and relay committed jobs |
+| `App\Engine\Outbox\OutboxException` | Stable | |
 | `App\Engine\Queue\*` | Internal | |
 | `App\Engine\Queue\Job` | Stable | |
 | `App\Engine\Queue\Queue` | Stable | |
@@ -209,6 +216,7 @@ namespace beats a shorter one.
 | `App\Engine\Scheduler\Schedule` | Stable | what `ScheduleCollector` returns |
 | `App\Engine\Scheduler\ScheduleCollector` | Stable | |
 | `App\Engine\Scheduler\ScheduleLock` | Stable | a conformance suite defines it |
+| `App\Engine\Scheduler\OwnedScheduleLock` | Stable | optional ownership checks for locks with an expiry |
 | `App\Engine\Scheduler\ScheduleOutcome` | Stable | |
 | `App\Engine\Scheduler\ScheduleResult` | Stable | what `schedule.finished` passes |
 | `App\Engine\Scheduler\SchedulerException` | Stable | |
@@ -224,7 +232,7 @@ namespace beats a shorter one.
 | `App\Engine\Security\Signer` | Stable | `hmac()` is for a protocol's own key (S3, webhooks); `sign()` for this application's |
 | `App\Engine\Security\UploadPolicy` | Stable | |
 | `App\Engine\Security\Webhook` | Stable | |
-| `App\Engine\Security\Webhooks` | Stable | `receive()`, `release()`; the formats are configuration |
+| `App\Engine\Security\Webhooks` | Stable | `receive()`, `verify()`, `release()`; the formats are configuration |
 | `App\Engine\Session\*` | Stable | |
 | `App\Engine\Session\SessionId` | Internal | |
 | `App\Engine\Session\SessionManager` | Internal | |
@@ -245,3 +253,8 @@ namespace beats a shorter one.
 | `App\Engine\Template\TemplateSource` | Internal | |
 | `App\Engine\Template\TwigTemplateEngine` | Internal | registered by `Bootstrap` |
 | `App\Engine\Update\*` | Internal | driven only through `framework:update`, `framework:rollback` and `framework:manifest` |
+| `App\Engine\Workflow\*` | Stable | transactional services and the CSV handler contract |
+| `App\Engine\Workflow\UniqueClaim` | Stable | inserts a uniquely constrained row and returns false on a duplicate |
+| `App\Engine\Workflow\CoordinationMigration` | Internal | creates selected SQL coordination tables |
+| `App\Engine\Workflow\WorkflowMigration` | Internal | |
+| `App\Engine\Workflow\RunCsvImport` | Internal | persisted queue job |

@@ -179,7 +179,7 @@ final class LocalizationSliceTest extends TestCase
         self::assertInstanceOf(ChainCountryResolver::class, $resolver);
         self::assertInstanceOf(HeaderCountryResolver::class, $resolver->resolvers()[0]);
         self::assertInstanceOf(MaxMindCountryResolver::class, $resolver->resolvers()[1]);
-        self::assertSame($this->basePath('tests/Fixtures/MaxMind/GeoLite2-Country-Test.mmdb'), $resolver->resolvers()[1]->database());
+        self::assertSame(\str_replace('\\', '/', $this->basePath('tests/Fixtures/MaxMind/GeoLite2-Country-Test.mmdb')), $resolver->resolvers()[1]->database());
     }
 
     public function test_country_detection_is_off_by_default(): void

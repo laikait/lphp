@@ -39,7 +39,7 @@ final class StorageSliceTest extends TestCase
 
     protected function tearDown(): void
     {
-        \exec('rm -rf ' . \escapeshellarg($this->root));
+        self::removeTemporaryDirectory($this->root);
     }
 
     private function storage(): Storage

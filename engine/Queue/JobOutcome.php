@@ -7,7 +7,7 @@ namespace App\Engine\Queue;
 /**
  * What happened to one attempt.
  *
- * Four cases, and every one of them is a thing a person watching a worker wants
+ * Each case is a thing a person watching a worker wants
  * counted separately. "Processed" alone hides the difference between a queue
  * that is working and one that is retrying the same job forever.
  */
@@ -25,8 +25,11 @@ enum JobOutcome: string
     /** It threw for the last time, and is in the failed list. */
     case Failed = 'failed';
 
+    /** The worker could no longer change the reserved job. */
+    case LostReservation = 'lost_reservation';
+
     public function isFailure(): bool
     {
-        return $this === self::Failed || $this === self::Released;
+        return $this === self::Failed || $this === self::Released || $this === self::LostReservation;
     }
 }

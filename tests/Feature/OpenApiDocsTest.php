@@ -9,6 +9,7 @@ use App\Engine\Http\Request;
 use App\Engine\Http\Response;
 use App\Engine\OpenApi\OpenApiDocs;
 use App\Engine\OpenApi\OpenApiException;
+use App\Engine\Routing\Router;
 use App\Engine\Security\Signer;
 use App\Tests\Support\TestCase;
 
@@ -141,9 +142,16 @@ final class OpenApiDocsTest extends TestCase
     public function test_the_files_are_served_with_their_types_and_cached_by_version(): void
     {
         $app = $this->app();
+        $router = $app->container()->get(Router::class);
 
-        foreach (['swagger-ui.css' => 'text/css', 'swagger-ui-bundle.js' => 'text/javascript', 'docs.js' => 'text/javascript'] as $file => $type) {
-            $response = $this->get($app, '/docs/' . $file);
+        foreach ([
+            'openapi.docs.css' => ['swagger-ui.css', 'text/css'],
+            'openapi.docs.bundle' => ['swagger-ui-bundle.js', 'text/javascript'],
+            'openapi.docs.script' => ['docs.js', 'text/javascript'],
+        ] as $name => [$file, $type]) {
+            $path = $router->url($name);
+            self::assertSame('/docs/' . $file, $path);
+            $response = $this->get($app, $path);
 
             self::assertSame(200, $response->status(), $file);
             self::assertStringStartsWith($type, (string) $response->header('Content-Type'), $file);

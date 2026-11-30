@@ -10,8 +10,10 @@ use App\Engine\System\Command\CommandExecutor;
 use App\Tests\Fixtures\Modules\Backup\Drivers\PostgresDriver;
 use App\Tests\Fixtures\Modules\Backup\Dsn;
 use App\Tests\Support\TestCase;
+use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
 
 /** Same technique as MySqlDriverTest: a fake pg_dump/psql on a test-only PATH. */
+#[RequiresOperatingSystemFamily('Linux')]
 final class PostgresDriverTest extends TestCase
 {
     private string $directory;

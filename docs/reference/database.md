@@ -350,6 +350,12 @@ $db->table('sessions')->where('expires_at', '<', $now)->delete();
 $db->table('stock')->upsert($rows, uniqueBy: ['sku'], update: ['quantity']);
 ```
 
+Use `App\Engine\Workflow\UniqueClaim::insert($db, $table, $row)` when a
+unique constraint represents a claim. It returns `true` on insert and
+`false` if the unique key already exists. Other database errors propagate.
+Inside a transaction, the insert uses a savepoint so a duplicate leaves the
+surrounding transaction usable.
+
 - **`insert($row, 'id')` returns the key the database generated**, when you name
   the key column. On PostgreSQL that comes from `RETURNING` and on SQL Server
   from `OUTPUT INSERTED`, in the same statement; on MySQL and SQLite from the

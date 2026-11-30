@@ -91,9 +91,10 @@ final class Scheduler
     public function run(?\DateTimeImmutable $at = null): array
     {
         $results = [];
+        $at ??= $this->now();
 
         foreach ($this->due($at) as $schedule) {
-            $results[] = $this->runOne($schedule);
+            $results[] = $this->runOne($schedule, $at);
         }
 
         return $results;
@@ -106,7 +107,21 @@ final class Scheduler
      * deciding it should run now; it is not a decision that it may run beside a
      * copy of itself, and those two things are separate on purpose.
      */
-    public function runOne(Schedule $schedule): ScheduleResult
+    public function runOne(Schedule $schedule, ?\DateTimeImmutable $occurrence = null): ScheduleResult
+    {
+        $started = \microtime(true);
+
+        try {
+            $result = $this->runLocked($schedule, $occurrence, $started);
+        } catch (\Throwable $e) {
+            $this->hooks->do('schedule.failed', $e, $schedule);
+            $result = new ScheduleResult($schedule, ScheduleOutcome::Failed, $e->getMessage(), '', \microtime(true) - $started, $e);
+        }
+
+        return $this->announce($result);
+    }
+
+    private function runLocked(Schedule $schedule, ?\DateTimeImmutable $occurrence, float $started): ScheduleResult
     {
         $condition = $schedule->condition();
 
@@ -115,55 +130,56 @@ final class Scheduler
         // missing answer as "yes, run the billing" is the wrong way to be
         // lenient.
         if ($condition !== null && $this->container->call($condition) !== true) {
-            return $this->announce(new ScheduleResult(
+            return new ScheduleResult(
                 $schedule,
                 ScheduleOutcome::Skipped,
                 'A condition on this schedule did not return true.',
-            ));
+            );
         }
 
         $locking = $schedule->guardsAgainstOverlap($this->lockSeconds);
+        $owner = null;
 
-        if ($locking && !$this->lock->acquire($schedule->id(), $schedule->locksFor($this->lockSeconds))) {
-            return $this->announce(new ScheduleResult(
-                $schedule,
-                ScheduleOutcome::Skipped,
-                $this->stillRunning($schedule),
-            ));
+        if ($locking) {
+            $seconds = $schedule->locksFor($this->lockSeconds);
+            $acquired = $this->lock instanceof OwnedScheduleLock
+                ? $this->lock->acquire($schedule->id(), $seconds, $owner = \bin2hex(\random_bytes(16)))
+                : $this->lock->acquire($schedule->id(), $seconds);
+
+            if (!$acquired) {
+                return new ScheduleResult(
+                    $schedule,
+                    ScheduleOutcome::Skipped,
+                    $this->stillRunning($schedule),
+                );
+            }
         }
 
-        $this->hooks->do('schedule.started', $schedule);
-
-        $started = \microtime(true);
-
         try {
+            if ($occurrence !== null && $this->lock instanceof SharedScheduleLock
+                && !$this->lock->claimOccurrence($schedule->id(), \intdiv($occurrence->getTimestamp(), 60))) {
+                return new ScheduleResult($schedule, ScheduleOutcome::Skipped, 'Another runner already claimed this scheduled minute.');
+            }
+            $this->hooks->do('schedule.started', $schedule);
             [$outcome, $message, $output] = $this->execute($schedule);
 
-            $result = new ScheduleResult(
+            return new ScheduleResult(
                 $schedule,
                 $outcome,
                 $message,
                 $output,
                 \microtime(true) - $started,
             );
-        } catch (\Throwable $e) {
-            $result = new ScheduleResult(
-                $schedule,
-                ScheduleOutcome::Failed,
-                $e->getMessage(),
-                '',
-                \microtime(true) - $started,
-                $e,
-            );
-
-            $this->hooks->do('schedule.failed', $e, $schedule);
         } finally {
             if ($locking) {
-                $this->lock->release($schedule->id());
+                if ($this->lock instanceof OwnedScheduleLock) {
+                    $this->lock->release($schedule->id(), $owner);
+                } else {
+                    $this->lock->release($schedule->id());
+                }
             }
         }
 
-        return $this->announce($result);
     }
 
     /**

@@ -93,6 +93,17 @@ final class Webhooks
      */
     public function receive(string $source, Request $request): Webhook
     {
+        return $this->check($source, $request, remember: true);
+    }
+
+    /** Verify the signature for a caller that records deduplication transactionally. */
+    public function verify(string $source, Request $request): Webhook
+    {
+        return $this->check($source, $request, remember: false);
+    }
+
+    private function check(string $source, Request $request, bool $remember): Webhook
+    {
         $settings = $this->sources[$source] ?? null;
 
         if (!\is_array($settings)) {
@@ -106,7 +117,7 @@ final class Webhooks
             throw SecurityException::webhookWithoutSecret($source);
         }
 
-        if ($this->requireSharedCache && !$this->remembersAcrossRequests()) {
+        if ($remember && $this->requireSharedCache && !$this->remembersAcrossRequests()) {
             throw SecurityException::webhookWithoutReplayProtection($source);
         }
 
@@ -123,7 +134,7 @@ final class Webhooks
         };
 
         $payload = \json_decode($body, true);
-        $remember = \is_int($settings['remember'] ?? null) ? $settings['remember'] : self::REMEMBER;
+        $retention = \is_int($settings['remember'] ?? null) ? $settings['remember'] : self::REMEMBER;
 
         return new Webhook(
             $source,
@@ -131,7 +142,9 @@ final class Webhooks
             $type,
             \is_array($payload) ? $payload : [],
             $body,
-            $id !== null && !$this->firstTime($source, $id, $remember),
+            $remember && $id !== null && !$this->firstTime($source, $id, $retention),
+            // With a body-only signature, an unsigned delivery header alone cannot prevent replay.
+            \in_array($format, ['stripe', 'standard'], true) ? $id : \hash('sha256', $body),
         );
     }
 

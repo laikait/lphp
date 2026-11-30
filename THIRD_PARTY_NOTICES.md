@@ -28,7 +28,16 @@ The bundle contains its own dependencies. Their licenses and copyright notices a
 time of writing they are MIT (React, safe-buffer and others), BSD-3-Clause (ieee754)
 and DOMPurify, which is offered under Apache-2.0 or MPL-2.0.
 
+## SVG icon catalogs
+
+| Artwork | Version | License and attribution |
+|---|---|---|
+| Tabler Icons | 3.53.0 | MIT. See [copyright and license](modules/Icons/catalog/TABLER-LICENSE.txt). |
+| Flag Icons | 7.6.0 | MIT. See [copyright and license](modules/Icons/catalog/FLAGS-LICENSE.txt). |
+| Simple Icons | Optional Icons module dependency | See the package’s `LICENSE.md`, `DISCLAIMER.md`, and per-logo metadata in `data/simple-icons.json`. Individual logos may have additional terms. |
+
+The bundled Tabler and flag SVGs are serialized into catalog data. Their license texts live beside the data in `modules/Icons/catalog/`.
+
 ## If you redistribute the framework
 
-Keep `LICENSE`, this file and everything in `engine/OpenApi/ui/` together. Removing
-`openapi.docs` support and that folder removes the Apache-2.0 material with it.
+Keep `LICENSE`, this file, everything in `engine/OpenApi/ui/`, and the catalog licenses together.

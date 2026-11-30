@@ -185,7 +185,7 @@ final class AuthManager
             return null;
         }
 
-        $this->login($account->identity);
+        $this->loginAccount($account);
 
         return $account->identity;
     }
@@ -316,6 +316,19 @@ final class AuthManager
      */
     public function login(Identity $identity): void
     {
+        $revision = $this->sessions === null ? null : $this->provider->byId($identity->id)?->sessionRevision;
+
+        $this->establishLogin($identity, $revision);
+    }
+
+    /** Establish a login using the same account revision that passed verification. */
+    public function loginAccount(Account $account): void
+    {
+        $this->establishLogin($account->identity, $account->sessionRevision);
+    }
+
+    private function establishLogin(Identity $identity, ?string $revision): void
+    {
         $this->identity = $identity;
         $this->identifiedBySession = false;
 
@@ -324,7 +337,7 @@ final class AuthManager
             // Not followable: an id planted before the login must not lead to
             // the session the login created, even for the grace window.
             $session->regenerate(followable: false);
-            SessionAuthenticator::remember($session, $identity);
+            SessionAuthenticator::remember($session, $identity, $revision);
         }
 
         $this->hooks?->do('auth.login', $identity);

@@ -63,6 +63,10 @@ $this->queue->push(new RecalculateBilling(), queue: 'billing');
 Email is the commonest thing to send later, and needs no job class of your own:
 `$mailer->queue($message)` queues it. See [Mail](../reference/mail.md#sending-later).
 
+If the job must be recorded together with a database change, use the
+[transactional outbox](../reference/queue.md#transactional-outbox).
+For spreadsheet uploads, see [background CSV imports](csv-imports.md).
+
 ## Step 3: choose where jobs wait, and start a worker
 
 The setting `QUEUE_STORE` decides where queued jobs wait. Your `push()` code stays

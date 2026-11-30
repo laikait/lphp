@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Queue;
 
 use App\Engine\Database\Connection;
 use App\Engine\Queue\QueuedJob;
+use App\Engine\Queue\QueueReservationMigration;
 use App\Engine\Queue\QueueStore;
 use App\Engine\Queue\QueueTableMigration;
 use App\Engine\Queue\Stores\DatabaseStore;
@@ -114,6 +115,7 @@ final class StoreConformanceTest extends TestCase
                 }
 
                 $migration->up($tables);
+                (new QueueReservationMigration(self::TABLE))->up($tables);
 
                 return new DatabaseStore(static fn(): Connection => $connection, self::TABLE);
             }];
@@ -132,6 +134,25 @@ final class StoreConformanceTest extends TestCase
             availableAt: $availableAt === 0 ? \time() : $availableAt,
             createdAt: \time(),
         );
+    }
+
+    /** @param \Closure(): QueueStore $make */
+    #[DataProvider('stores')]
+    public function test_a_stale_worker_cannot_change_a_newer_reservation(\Closure $make): void
+    {
+        $store = $make();
+        $store->push($this->job('stale'));
+        $stale = $store->reserve('default', 0);
+        $current = $store->reserve('default', 60);
+
+        self::assertNotNull($stale);
+        self::assertNotNull($current);
+        self::assertFalse($store->acknowledge($stale));
+        self::assertFalse($store->release($stale->releasedAfter(0)));
+        self::assertFalse($store->fail($stale->failedWith(new \RuntimeException('stale'))));
+        self::assertSame([], $store->failed());
+        self::assertTrue($store->acknowledge($current));
+        self::assertSame(0, $store->size('default'));
     }
 
     // ---- the basics ---------------------------------------------------------

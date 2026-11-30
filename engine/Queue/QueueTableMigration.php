@@ -23,7 +23,10 @@ final class QueueTableMigration implements Reversible
     /** Its name, after the session and cache tables'. */
     public const NAME = '2026_09_19_000002_create_jobs';
 
-    public function __construct(private readonly string $table = DatabaseStore::DEFAULT_TABLE) {}
+    public function __construct(
+        private readonly string $table = DatabaseStore::DEFAULT_TABLE,
+        private readonly bool $forOutbox = false,
+    ) {}
 
     public function up(Tables $tables): void
     {
@@ -31,7 +34,7 @@ final class QueueTableMigration implements Reversible
             return;
         }
 
-        $tables->create($this->table, static function (Table $table): void {
+        $tables->create($this->table, function (Table $table): void {
             $table->string('id', 64)->primary();
             $table->string('queue', 100);
             $table->string('class', 255);
@@ -43,7 +46,12 @@ final class QueueTableMigration implements Reversible
             $table->bigInteger('failed_at')->nullable()->index();
             $table->text('error')->nullable();
             $table->string('correlation_id', 64)->nullable();
-            $table->index('queue', 'available_at');
+            if ($this->forOutbox) {
+                $table->string('reservation', 32)->nullable();
+                $table->index('available_at', 'id');
+            } else {
+                $table->index('queue', 'available_at');
+            }
         });
     }
 

@@ -70,7 +70,7 @@ final class ScheduleRunCommand
         $failed = 0;
 
         foreach ($due as $schedule) {
-            $result = $this->scheduler->runOne($schedule);
+            $result = $this->scheduler->runOne($schedule, $now);
             $this->report($output, $result);
 
             if ($result->failed()) {
@@ -130,7 +130,7 @@ final class ScheduleRunCommand
             return 0;
         }
 
-        $result = $this->scheduler->runOne($schedule);
+        $result = $this->scheduler->runOne($schedule, $force ? null : $now);
         $this->report($output, $result);
 
         return $result->failed() ? 1 : 0;

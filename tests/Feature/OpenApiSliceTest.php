@@ -18,6 +18,7 @@ use App\Engine\OpenApi\OpenApiException;
 use App\Engine\OpenApi\OpenApiGenerator;
 use App\Engine\Routing\RouteCollector;
 use App\Engine\Routing\Router;
+use App\Engine\Routing\RoutingException;
 use App\Engine\Security\Signer;
 use App\Tests\Support\TestCase;
 
@@ -165,15 +166,12 @@ final class OpenApiSliceTest extends TestCase
         self::assertStringContainsString('ok    The API description at /openapi.json requires a login.', $guarded);
     }
 
-    /** ['can' => false] enforces nothing, so it must not pass for a login. */
-    public function test_security_check_judges_the_rule_the_guard_enforces(): void
+    public function test_invalid_openapi_access_metadata_stops_boot(): void
     {
-        $app = $this->app(['app' => ['env' => 'production'], 'openapi' => ['route' => '/openapi.json', 'meta' => ['can' => false]]]);
+        $this->expectException(RoutingException::class);
+        $this->expectExceptionMessage('metadata "can"');
 
-        self::assertSame(200, $app->handle(Request::create('GET', '/openapi.json'))->status());
-
-        [, , $errors] = $this->console($app, 'security:check');
-        self::assertStringContainsString('FAIL  openapi.route serves the API description at /openapi.json to anyone', $errors);
+        $this->app(['app' => ['env' => 'production'], 'openapi' => ['route' => '/openapi.json', 'meta' => ['can' => false]]]);
     }
 
     /** @return array{int, string, string} */

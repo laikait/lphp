@@ -33,6 +33,8 @@ final class SessionAuthenticator implements Authenticator
     /** Reserved, so application code cannot write it. See Session. */
     public const KEY = '_auth.id';
 
+    private const REVISION = '_auth.revision';
+
     public function __construct(
         private readonly SessionManager $sessions,
         private readonly UserProvider $provider,
@@ -49,7 +51,8 @@ final class SessionAuthenticator implements Authenticator
             return null;
         }
 
-        $id = $this->sessions->session()->reserved(self::KEY);
+        $session = $this->sessions->session();
+        $id = $session->reserved(self::KEY);
 
         if (!\is_string($id) || $id === '') {
             return null;
@@ -60,7 +63,7 @@ final class SessionAuthenticator implements Authenticator
         // A session naming an account that no longer exists, or one that has
         // been suspended, is not an error and not a refusal: it is a request
         // with nobody behind it. The guard decides what that costs.
-        if ($account === null || !$account->active) {
+        if ($account === null || !$account->active || $account->sessionRevision !== $session->reserved(self::REVISION)) {
             return null;
         }
 
@@ -68,13 +71,15 @@ final class SessionAuthenticator implements Authenticator
     }
 
     /** Called by AuthManager when somebody logs in. */
-    public static function remember(Session $session, Identity $identity): void
+    public static function remember(Session $session, Identity $identity, ?string $revision = null): void
     {
         $session->setReserved(self::KEY, $identity->id);
+        $session->setReserved(self::REVISION, $revision);
     }
 
     public static function forget(Session $session): void
     {
         $session->forgetReserved(self::KEY);
+        $session->forgetReserved(self::REVISION);
     }
 }

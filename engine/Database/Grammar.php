@@ -571,6 +571,12 @@ class Grammar
             Operator::IsNotNull => ['sql' => $column . ' IS NOT NULL', 'bindings' => []],
             Operator::In, Operator::NotIn => $this->compileIn($column, $criterion),
             Operator::Like => ['sql' => $column . ' LIKE ?', 'bindings' => [$criterion->value]],
+            Operator::Eq => $criterion->value === null
+                ? ['sql' => $column . ' IS NULL', 'bindings' => []]
+                : ['sql' => $column . ' = ?', 'bindings' => [$criterion->value]],
+            Operator::NotEq => $criterion->value === null
+                ? ['sql' => $column . ' IS NOT NULL', 'bindings' => []]
+                : ['sql' => '(' . $column . ' <> ? OR ' . $column . ' IS NULL)', 'bindings' => [$criterion->value]],
             default => [
                 'sql' => $column . ' ' . $criterion->operator->value . ' ?',
                 'bindings' => [$criterion->value],
@@ -627,13 +633,23 @@ class Grammar
         /** @var list<mixed> $values */
         $values = \is_array($criterion->value) ? \array_values($criterion->value) : [];
 
-        // The data layer refuses an empty list before it reaches here, because
-        // "IN ()" is a syntax error on some drivers and silently matches
-        // nothing on others.
-        $placeholders = \implode(', ', \array_fill(0, \max(1, \count($values)), '?'));
-        $keyword = $criterion->operator === Operator::In ? 'IN' : 'NOT IN';
+        $includesNull = \in_array(null, $values, true);
+        $values = \array_values(\array_filter($values, static fn(mixed $value): bool => $value !== null));
+        $negated = $criterion->operator === Operator::NotIn;
 
-        return ['sql' => $column . ' ' . $keyword . ' (' . $placeholders . ')', 'bindings' => $values];
+        if ($values === []) {
+            return ['sql' => $column . ($negated ? ' IS NOT NULL' : ' IS NULL'), 'bindings' => []];
+        }
+
+        $placeholders = \implode(', ', \array_fill(0, \count($values), '?'));
+        $comparison = $column . ($negated ? ' NOT IN (' : ' IN (') . $placeholders . ')';
+        $sql = match (true) {
+            $negated && $includesNull => '(' . $comparison . ' AND ' . $column . ' IS NOT NULL)',
+            $negated || $includesNull => '(' . $comparison . ' OR ' . $column . ' IS NULL)',
+            default => $comparison,
+        };
+
+        return ['sql' => $sql, 'bindings' => $values];
     }
 
     /** @param list<Order> $orders */

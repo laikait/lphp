@@ -1,0 +1,14 @@
+{
+    "name": "laikait/lphp-icons",
+    "description": "Optional brand SVGs for the LPHP Icons module.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2",
+        "ext-dom": "*",
+        "simple-icons/simple-icons": "~16.39.0"
+    },
+    "config": {
+        "vendor-dir": "../../vendor/lphp-icons"
+    }
+}

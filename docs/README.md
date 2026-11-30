@@ -3,8 +3,8 @@
 Start with the section that matches what you are doing. If a word is new to you,
 look it up in the [glossary](#glossary) at the bottom of this page.
 
-Everything here describes version 2.1.2. What is public, and how stable it is,
-is listed in [`STABILITY.md`](../STABILITY.md).
+These guides describe this checkout. The [changelog](../CHANGELOG.md) lists
+release changes, and [STABILITY.md](../STABILITY.md) lists public contracts.
 
 ## New to the framework
 
@@ -16,29 +16,15 @@ is listed in [`STABILITY.md`](../STABILITY.md).
 
 ## Guides
 
-Each guide walks through one task in your own application.
-
-- **[Pages and forms](guides/pages-and-forms.md)**: templates, layouts,
-  stylesheets, forms with validation, file uploads, and changing pages you did
-  not write.
-- **[JSON APIs](guides/json-apis.md)**: API routes, versions, validating input,
-  errors, pagination.
-- **[Storing data](guides/storing-data.md)**: connecting to a database, creating
-  tables, reading and saving records, transactions.
-- **[Background work](guides/background-work.md)**: jobs that run later, queue
-  workers, retries, tasks on a schedule.
-- **[Users and permissions](guides/users-and-permissions.md)**: your own user
-  accounts, logging in, protecting pages, roles, API tokens.
-- **[Extending other modules](guides/extending-other-modules.md)**: changing what
-  another module does with hooks and filters, and depending on another module.
-- **[Navigation menus](guides/navigation.md)**: a Nav module for header,
-  footer, admin sidebar and user-panel menus, told apart by location and
-  gated by capability.
-- **[Database backups](guides/backups.md)**: a Backup module for MySQL,
-  PostgreSQL, SQLite and SQL Server, `backup:make`/`backup:restore`, and what
-  each driver actually needs.
-- **[Testing](guides/testing.md)**: testing pages, forms, databases, jobs and
-  commands.
+| When you want to | Start here |
+|---|---|
+| Build pages and administer access | [Pages and forms](guides/pages-and-forms.md) · [Navigation menus](guides/navigation.md) · [Users and permissions](guides/users-and-permissions.md) |
+| Add interface icons, logos, and flags | [SVG icons](guides/icons.md) |
+| Add accounts, workspace isolation, CSV transfers, or an inbox | [Starter modules](guides/starter-modules.md) |
+| Expose an API or accept webhooks | [JSON APIs](guides/json-apis.md) · [Reliable writes and webhooks](guides/reliable-writes.md) |
+| Store data and protect changes | [Storing data](guides/storing-data.md) · [Audit history and optimistic locking](guides/reliable-writes.md#audit-history-and-optimistic-locking) · [Database backups](guides/backups.md) |
+| Run jobs and import files | [Background work](guides/background-work.md) · [Transactional outbox](reference/queue.md#transactional-outbox) · [CSV imports](guides/csv-imports.md) |
+| Extend modules and verify behavior | [Extending other modules](guides/extending-other-modules.md) · [Testing](guides/testing.md) |
 
 ## Reference
 
@@ -53,6 +39,8 @@ a guide links to it, or when you need the details.
 | Data | [Models](reference/models.md) · [Schemas](reference/schemas.md) · [Repositories and queries](reference/data.md) · [The database](reference/database.md) · [Storage](reference/storage.md) |
 | Runtime | [Configuration](reference/configuration.md) · [Default settings](reference/defaults.md) · [Cache](reference/cache.md) · [Feature flags](reference/features.md) · [Logging](reference/logging.md) · [CLI](reference/console.md) |
 | Background | [Queue and worker](reference/queue.md) · [Scheduler](reference/scheduler.md) · [Mail](reference/mail.md) |
+| Shared runtime state | [Shared rate limits and scheduler locks](operations/shared-coordination.md) |
+| Reliable writes | [API idempotency](guides/reliable-writes.md#api-idempotency) · [Webhook inbox](guides/reliable-writes.md#webhook-inbox) · [Audit history and optimistic locking](guides/reliable-writes.md#audit-history-and-optimistic-locking) · [Outbox operations](reference/queue.md#inspect-and-retry-outbox-jobs) |
 | Security | [Security](reference/security.md) · [Sessions](reference/sessions.md) · [Authentication and authorization](reference/auth.md) · [IP addresses](reference/network.md) |
 | Operations | [Performance](reference/performance.md) · [Observability](reference/observability.md) · [System operations](reference/system.md) · [MCP](reference/mcp.md) |
 
@@ -108,4 +96,6 @@ in full.
 | **Configuration** | Settings: the framework's defaults, then a module's defaults, then your files in `config/`, with environment variables where a file reads them. See [Configuration](reference/configuration.md). |
 | **`.env`** | An optional file of environment variables for your own machine, such as a database password. It is never committed to git. See [Configuration](reference/configuration.md). |
 | **Job, queue, worker** | A job is work to do later, such as sending an email. It waits in a queue until a worker process runs it. See [Queue and worker](reference/queue.md). |
+| **Transactional outbox** | Pending work stored in the same transaction as the change that needs it. See [Transactional outbox](reference/queue.md#transactional-outbox). |
+| **Idempotency key** | A caller-supplied value that lets an API replay a write's result on retry. See [API idempotency](guides/reliable-writes.md#api-idempotency). |
 | **Debug mode** | `APP_DEBUG=true`: errors show full details. Only for your own machine, never for a live site. |

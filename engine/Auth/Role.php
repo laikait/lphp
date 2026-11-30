@@ -21,7 +21,7 @@ namespace App\Engine\Auth;
 final class Role
 {
     /** The same shape as a capability: lowercase, dotted or dashed, no wildcard. */
-    public const PATTERN = '/^[a-z][a-z0-9]*([._-][a-z0-9]+)*$/';
+    public const PATTERN = Capability::PATTERN;
 
     /**
      * @param list<string> $capabilities

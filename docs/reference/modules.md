@@ -137,6 +137,7 @@ return static function (ModuleContext $module): void {
 | `templates(…)` | filters and functions every template can call ([Templates](templates.md#filters-and-functions-a-module-offers)) |
 | `hook()` · `filter()` | listeners on extension points |
 | `requires()` · `optionally()` | other modules this one needs |
+| `configSchema()` | settings rules for [`config:validate`](configuration.md#validate-module-configuration) |
 | `onBoot(…)` | code to run once everything has registered |
 
 **Everything above is recorded, not executed.** When the closure returns,
@@ -187,7 +188,7 @@ them.
 | Refusal | Means |
 |---|---|
 | **missing** | required and not installed — with a "did you mean" when it is plausibly a typo |
-| **disabled** | installed, but listed in `modules.disabled`. A different fix from "missing", so a different message |
+| **disabled** | Installed but inactive. Enable the required module before its dependent. |
 | **version conflict** | installed, and its `version()` does not fit the constraint |
 | **circular** | no order exists; the circle is printed: `A -> B -> A` |
 
@@ -275,7 +276,7 @@ known to the registry so "disabled" and "missing" can be told apart, and
   Shared          shared  Shared           0.1.0    ...  -
   ExampleGateway  module  Example Gateway  0.1.0    ...  Example? ^0.1 (absent)
 
-Disabled (installed, switched off in modules.disabled): Example
+Disabled (installed but inactive): Example
 ```
 
 Anything that *requires* it refuses to boot; anything that uses it *optionally*
@@ -284,6 +285,35 @@ carries on without it.
 Two refusals of its own: an id that is not installed, because a typo would leave
 the module running while the configuration says it is off; and `Shared`, because
 every other module may rely on it without declaring so.
+
+A module can include a `module.opt-in` marker beside `module.php`. Discovery
+records the marker and the module stays inactive until its config namespace
+sets `enabled` to `true`. For example, `config/Accounts.php` enables Accounts.
+Without a local override, an entry in `modules.disabled` takes precedence.
+Clear the discovery cache after adding or removing a marker.
+
+### Switch installed modules from the CLI
+
+```bash
+php laika module:enable Accounts
+php laika module:enable Workspaces
+php laika module:list
+php laika module:disable Workspaces
+```
+
+Use the module ID shown by `module:list`. The commands store local overrides
+in `system/Runtime/module-activation.json`, and the next boot reads them even
+with configuration and discovery caches active. These overrides take
+precedence over an opt-in module's `enabled` flag and `modules.disabled`.
+Keep deployment settings in PHP files if you need to manage module activation
+without local overrides. Set `modules.runtime` to `false` to use only those
+declarative settings.
+
+The commands check module dependencies before saving a change. Enable
+required modules first, and disable dependents first. `Shared` stays active.
+On multiple hosts, apply the same switches to each installation and restart
+long-running workers so they load the new state. Run `php laika migrate`
+separately after enabling a module that needs tables.
 
 **Nothing about resolution is cached.** Switching a module off never needs the
 cache cleared. The discovery cache holds only what discovery found — ids and

@@ -4,9 +4,16 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Scheduler;
 
+use App\Engine\Cache\RedisConnection;
+use App\Engine\Database\Connection;
+use App\Engine\Database\ConnectionConfig;
+use App\Engine\Scheduler\Locks\DatabaseLock;
 use App\Engine\Scheduler\Locks\FileLock;
 use App\Engine\Scheduler\Locks\MemoryLock;
+use App\Engine\Scheduler\Locks\RedisLock;
+use App\Engine\Scheduler\OwnedScheduleLock;
 use App\Engine\Scheduler\ScheduleLock;
+use App\Engine\Workflow\CoordinationMigration;
 use App\Tests\Support\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -31,14 +38,17 @@ final class LockConformanceTest extends TestCase
     /** @var list<string> */
     private static array $directories = [];
 
+    protected function setUp(): void
+    {
+        if ($this->dataName() === 'redis' && !\getenv('LPHP_TEST_REDIS_URL')) {
+            self::markTestSkipped('Set LPHP_TEST_REDIS_URL to run Redis conformance tests.');
+        }
+    }
+
     public static function tearDownAfterClass(): void
     {
         foreach (self::$directories as $directory) {
-            foreach (\glob($directory . \DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
-                @\unlink($file);
-            }
-
-            @\rmdir($directory);
+            self::removeTemporaryDirectory($directory);
         }
 
         self::$directories = [];
@@ -48,6 +58,15 @@ final class LockConformanceTest extends TestCase
     public static function locks(): array
     {
         return [
+            'database' => [static function (): ScheduleLock {
+                $db = new Connection(ConnectionConfig::of('schedule', 'sqlite::memory:'));
+                (new CoordinationMigration(true))->up($db->tables());
+
+                return new DatabaseLock(static fn(): Connection => $db);
+            }],
+            'redis' => [static fn(): ScheduleLock => new RedisLock(
+                new RedisConnection(\getenv('LPHP_TEST_REDIS_URL') ?: 'redis://127.0.0.1:6379', 'lphp-contract-' . \bin2hex(\random_bytes(12))),
+            )],
             'memory' => [static fn(): ScheduleLock => new MemoryLock()],
             'file' => [static function (): ScheduleLock {
                 $directory = \sys_get_temp_dir() . '/schedule-lock-' . \bin2hex(\random_bytes(6));
@@ -130,13 +149,17 @@ final class LockConformanceTest extends TestCase
     {
         $lock = $make();
 
-        self::assertTrue($lock->acquire('invoice:send-reminders', 1));
-        self::assertFalse($lock->acquire('invoice:send-reminders', 1), 'it is held while it is fresh');
+        self::assertInstanceOf(OwnedScheduleLock::class, $lock);
+        self::assertTrue($lock->acquire('invoice:send-reminders', 2, 'first'));
+        self::assertFalse($lock->acquire('invoice:send-reminders', 60, 'second'), 'it is held while it is fresh');
 
         \sleep(2);
 
         self::assertNull($lock->heldUntil('invoice:send-reminders'), 'an expired lock is not held');
-        self::assertTrue($lock->acquire('invoice:send-reminders', 60), 'and can be taken over');
+        self::assertTrue($lock->acquire('invoice:send-reminders', 60, 'second'), 'and can be taken over');
+        self::assertFalse($lock->release('invoice:send-reminders', 'first'));
+        self::assertFalse($lock->acquire('invoice:send-reminders', 60, 'third'));
+        self::assertTrue($lock->release('invoice:send-reminders', 'second'));
     }
 
     /** @param \Closure(): ScheduleLock $make */

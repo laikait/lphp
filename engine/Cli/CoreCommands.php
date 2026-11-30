@@ -13,6 +13,8 @@ use App\Engine\Cli\Commands\CacheRebuildCommand;
 use App\Engine\Cli\Commands\CacheWarmCommand;
 use App\Engine\Cli\Commands\ConfigCacheCommand;
 use App\Engine\Cli\Commands\ConfigListCommand;
+use App\Engine\Cli\Commands\ConfigValidateCommand;
+use App\Engine\Cli\Commands\CounterPruneCommand;
 use App\Engine\Cli\Commands\DbSeedCommand;
 use App\Engine\Cli\Commands\DownCommand;
 use App\Engine\Cli\Commands\FrameworkManifestCommand;
@@ -27,10 +29,13 @@ use App\Engine\Cli\Commands\MigrateRollbackCommand;
 use App\Engine\Cli\Commands\MigrateStatusCommand;
 use App\Engine\Cli\Commands\ModuleListCommand;
 use App\Engine\Cli\Commands\ModuleMakeCommand;
+use App\Engine\Cli\Commands\ModuleToggleCommand;
 use App\Engine\Cli\Commands\NginxMakeCommand;
 use App\Engine\Cli\Commands\OpenApiAuthCommand;
 use App\Engine\Cli\Commands\OpenApiDocsCommand;
 use App\Engine\Cli\Commands\OpenApiExportCommand;
+use App\Engine\Cli\Commands\OutboxOperationsCommand;
+use App\Engine\Cli\Commands\OutboxRelayCommand;
 use App\Engine\Cli\Commands\QueueFailedCommand;
 use App\Engine\Cli\Commands\QueueStatusCommand;
 use App\Engine\Cli\Commands\QueueWorkCommand;
@@ -101,6 +106,18 @@ final class CoreCommands
             ->describe('List discovered modules, in the order they load.')
             ->note('The order is load order, which is what decides whose hook runs first at equal priority.');
 
+        $commands->add('module:enable', ModuleToggleCommand::class)
+            ->withoutModules()
+            ->describe('Activate an installed module on this installation.')
+            ->argument('name', 'The module ID, such as Accounts.')
+            ->note('Checks dependencies before applying the change. Run migrate separately if the module needs database tables.');
+
+        $commands->add('module:disable', ModuleToggleCommand::class)
+            ->withoutModules()
+            ->describe('Deactivate an installed module on this installation.')
+            ->argument('name', 'The module ID, such as Workspaces.')
+            ->note('Refuses to deactivate Shared or a required dependency of an enabled module.');
+
         $commands->add('module:make', ModuleMakeCommand::class)
             ->describe('Create modules/<name>/module.php, the one file a module needs.')
             ->argument('name', 'Billing, or Plugins/Billing to put it in a group folder. The module id is the last part.')
@@ -157,10 +174,28 @@ final class CoreCommands
             ->flag('sources', 'Also report which files, .env and cache were involved.', shortcut: 's')
             ->note('A few key names print as [hidden]. There is deliberately no flag to reveal them.');
 
+        $commands->add('config:validate', ConfigValidateCommand::class)
+            ->withoutModules()
+            ->describe('Validate resolved configuration for enabled modules.');
+
         $commands->add('config:cache', ConfigCacheCommand::class)
             ->describe('Compile config/ and the defaults into one cached file.')
             ->flag('clear', 'Delete the cached file instead of building it.')
             ->note('The cache ignores itself when an environment variable it read has changed.');
+
+        $commands->add('outbox:relay', OutboxRelayCommand::class)
+            ->describe('Transfer committed outbox jobs to the queue.')
+            ->option('connection', 'Database connection holding the outbox.')
+            ->option('limit', 'Maximum jobs to transfer in this run.', default: '100');
+
+        $commands->add('outbox:status', [OutboxOperationsCommand::class, 'status'])
+            ->describe('Show pending outbox jobs and recent handoff errors.')
+            ->option('connection', 'Database connection holding the outbox.');
+
+        $commands->add('outbox:retry', [OutboxOperationsCommand::class, 'retry'])
+            ->describe('Immediately retry one deferred outbox job.')
+            ->argument('id', 'ID of the deferred outbox job.')
+            ->option('connection', 'Database connection holding the outbox.');
 
         $commands->add('queue:work', QueueWorkCommand::class)
             ->describe('Run queued jobs until told to stop.')
@@ -290,6 +325,9 @@ final class CoreCommands
             ->describe('Audit what this deployment actually has switched on.')
             ->flag('verbose', 'Also show the checks that passed.', shortcut: 'v')
             ->note('Exits 1 on a problem, so it can be a deployment step rather than a thing to remember.');
+
+        $commands->add('security:counters-prune', CounterPruneCommand::class)
+            ->describe('Delete expired rows from the configured SQL rate-limit counter store.');
 
         $commands->add('security:key', SecurityKeyCommand::class)
             ->describe('Print a new APP_KEY.')

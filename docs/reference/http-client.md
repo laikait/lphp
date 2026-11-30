@@ -55,8 +55,10 @@ path, never the query string, where tokens go.
 
 Followed by the client, up to five. A 301, 302 or 303 turns the request into a
 GET without a body, as browsers do; 307 and 308 keep the method and body.
-**`Authorization` and `Cookie` are dropped when a redirect leaves the host**, so a
-token for an API never reaches the CDN it redirects downloads to.
+Cross-origin redirects forward only `Accept`, `Accept-Encoding`,
+`Accept-Language`, `Range`, and `User-Agent`. If the redirect would retain a
+request body, the client refuses it. Use `withoutRedirects()` to refuse every
+redirect. The engine uses it for OAuth token exchange.
 
 ## Retries
 

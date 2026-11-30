@@ -10,6 +10,7 @@ use App\Engine\Core\Application;
 use App\Engine\System\Cron\CronManager;
 use App\Engine\System\Cron\ScheduleRunJob;
 use App\Engine\System\SystemConfig;
+use App\Engine\System\Systemd\SystemdException;
 use App\Engine\System\Systemd\SystemdManager;
 use App\Engine\System\Systemd\SystemdUnits;
 
@@ -41,8 +42,10 @@ final class SystemSystemdInstallCommand
     ): int {
         $units = SystemdUnits::forDeployment($this->application->basePath(), $this->system->cronOwner, $user, $group, $php);
         $cron = $this->cronManager();
+        $queues = SystemSystemdGenerateCommand::queues($queue);
+        $previousJob = $noScheduler ? null : $cron?->job(ScheduleRunJob::ID);
 
-        if (!$noScheduler && $cron?->job(ScheduleRunJob::ID) !== null) {
+        if ($cron !== null && $previousJob !== null) {
             if (!$replaceCron) {
                 $output->error('The schedule:run cron line is installed, so every task would run twice.');
                 $output->line('Pass --replace-cron to remove it and use the timer, or --no-scheduler to install the workers only.');
@@ -54,7 +57,21 @@ final class SystemSystemdInstallCommand
             $output->line('Removed the schedule:run cron line.');
         }
 
-        $result = $this->systemd->install($units, SystemSystemdGenerateCommand::queues($queue), !$noScheduler);
+        try {
+            $result = $this->systemd->install($units, $queues, !$noScheduler);
+        } catch (\Throwable $failure) {
+            if ($cron !== null && $previousJob !== null) {
+                try {
+                    $cron->install($previousJob);
+                } catch (\Throwable $restoreFailure) {
+                    throw SystemdException::cronRestoreFailed($failure, $restoreFailure);
+                }
+
+                $output->line('Restored the schedule:run cron line.');
+            }
+
+            throw $failure;
+        }
 
         foreach ($result['written'] as $name) {
             $output->line('Wrote ' . $this->systemd->directory() . '/' . $name);

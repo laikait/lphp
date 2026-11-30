@@ -25,6 +25,7 @@ final class MigrationFile
         public readonly string $name,
         public readonly string $path,
         private readonly ?Migration $supplied = null,
+        public readonly ?string $connection = null,
     ) {}
 
     /**
@@ -32,9 +33,9 @@ final class MigrationFile
      * builds rather than a file -- it takes settings a file could not see, such
      * as the table's configured name.
      */
-    public static function supplied(string $module, string $name, Migration $migration): self
+    public static function supplied(string $module, string $name, Migration $migration, ?string $connection = null): self
     {
-        return new self($module, $name, '', $migration);
+        return new self($module, $name, '', $migration, $connection);
     }
 
     /** "Billing:2026_09_19_120000_create_invoices": unique across the application. */

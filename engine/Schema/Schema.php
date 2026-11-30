@@ -126,9 +126,9 @@ final class Schema
      *
      * @param array<string, mixed> $data
      */
-    public function validate(array $data): ValidationResult
+    public function validate(array $data, bool $strict = false): ValidationResult
     {
-        return $this->shape($data)['result'];
+        return $this->shape($data, $strict)['result'];
     }
 
     /**
@@ -193,7 +193,7 @@ final class Schema
      *
      * @return array{value: array<string, mixed>, result: ValidationResult}
      */
-    public function shape(array $data): array
+    public function shape(array $data, bool $strict = false): array
     {
         $values = [];
         $errors = [];
@@ -218,7 +218,7 @@ final class Schema
 
             /** @var mixed $value */
             $value = $data[$name];
-            $applied = $field->apply($value, $name);
+            $applied = $field->apply($value, $name, $strict);
 
             $values[$name] = $applied['value'];
             $errors = [...$errors, ...$applied['errors']];

@@ -6,6 +6,7 @@ namespace App\Engine\Core;
 
 use App\Engine\Asset\AssetServer;
 use App\Engine\Auth\AccessRegistry;
+use App\Engine\Cli\CommandRegistry;
 use App\Engine\Cli\ConsoleKernel;
 use App\Engine\Config\Config;
 use App\Engine\Container\Container;
@@ -34,7 +35,7 @@ use App\Engine\Template\ThemeRegistry;
  */
 final class Application
 {
-    public const VERSION = '3.2.2';
+    public const VERSION = '3.2.3';
 
     private bool $booted = false;
 
@@ -174,7 +175,10 @@ final class Application
         // Booting inside the trace, so that module timing belongs to the
         // command that paid for it.
         $status = $tracer->within($tracer->begin(TraceKind::Console), function (): int {
-            $this->boot();
+            $name = $this->context->command();
+            if ($name === null || $this->container->get(CommandRegistry::class)->get($name)?->requiresModules() !== false) {
+                $this->boot();
+            }
 
             return $this->container->get(ConsoleKernel::class)->handle($this->context);
         });

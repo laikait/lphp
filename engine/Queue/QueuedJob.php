@@ -51,6 +51,7 @@ final class QueuedJob
          * its own.
          */
         public readonly ?string $correlationId = null,
+        public readonly ?string $reservation = null,
     ) {}
 
     /**
@@ -91,27 +92,35 @@ final class QueuedJob
         return $this->reservedUntil !== null && $this->reservedUntil > ($now ?? \time());
     }
 
+    public function holdsReservation(self $job): bool
+    {
+        return $this->reservation !== null && $this->reservation === $job->reservation && $this->isReserved();
+    }
+
     /** Taken on by a worker: one more attempt, and reserved for as long as it is allowed to run. */
     public function reservedFor(int $seconds, ?int $now = null): self
     {
         return $this->with(
             attempts: $this->attempts + 1,
             reservedUntil: ($now ?? \time()) + $seconds,
+            reservation: \bin2hex(\random_bytes(16)),
         );
     }
 
     /** Put back, to be tried again after a delay. */
-    public function releasedAfter(int $delay, ?int $now = null): self
+    public function releasedAfter(int $delay, ?int $now = null, ?string $error = null): self
     {
         return $this->with(
             availableAt: ($now ?? \time()) + \max(0, $delay),
             reservedUntil: null,
+            error: $error,
         );
     }
 
-    public function failedWith(\Throwable $e): self
+    public function failedWith(\Throwable $e, bool $attemptStarted = true): self
     {
         return $this->with(
+            attempts: $attemptStarted ? $this->attempts : \max(0, $this->attempts - 1),
             reservedUntil: null,
             error: \sprintf('%s: %s', $e::class, $e->getMessage()),
         );
@@ -131,6 +140,7 @@ final class QueuedJob
             'createdAt' => $this->createdAt,
             'error' => $this->error,
             'correlationId' => $this->correlationId,
+            'reservation' => $this->reservation,
         ];
     }
 
@@ -163,6 +173,7 @@ final class QueuedJob
             createdAt: self::integer($data['createdAt'] ?? 0) ?? 0,
             error: isset($data['error']) && \is_string($data['error']) ? $data['error'] : null,
             correlationId: isset($data['correlationId']) && \is_string($data['correlationId']) ? $data['correlationId'] : null,
+            reservation: \is_string($data['reservation'] ?? null) ? $data['reservation'] : null,
         );
     }
 
@@ -176,6 +187,7 @@ final class QueuedJob
         ?int $availableAt = null,
         ?int $reservedUntil = null,
         ?string $error = null,
+        ?string $reservation = null,
     ): self {
         return new self(
             id: $this->id,
@@ -190,6 +202,7 @@ final class QueuedJob
             createdAt: $this->createdAt,
             error: $error ?? $this->error,
             correlationId: $this->correlationId,
+            reservation: $reservation ?? $this->reservation,
         );
     }
 }
