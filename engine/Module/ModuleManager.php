@@ -644,18 +644,13 @@ final class ModuleManager
     }
 
     /**
-     * Register every module that has a lang/ directory.
-     *
-     * The same bargain again: the directory is the declaration, and the name
-     * is the module's id, so 'Billing.invoice_created' is found in
-     * modules/Billing/lang/ exactly as '@Billing/invoice' is found in its
-     * Templates/. A module that is removed or disabled is not here, and its
-     * keys stop resolving without anything else being edited.
+     * Database translations use the IDs of enabled modules as namespaces.
+     * In file mode, a module declares translations with a lang/ directory.
      */
     private function publishTranslations(): void
     {
         foreach ($this->registry->definitions() as $definition) {
-            if ($definition->hasLang) {
+            if ($definition->hasLang || $this->translations->database() !== null) {
                 $this->translations->add($definition->id, $definition->file(ModuleDefinition::LANG));
             }
         }

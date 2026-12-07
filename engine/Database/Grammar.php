@@ -1049,6 +1049,10 @@ class Grammar
             $lines[] = $this->columnDefinition($column, $literal);
         }
 
+        if ($table->primaryKey() !== []) {
+            $lines[] = 'PRIMARY KEY (' . $this->columnList($table->primaryKey()) . ')';
+        }
+
         foreach ($table->foreignKeys() as $key) {
             $lines[] = $this->foreignKeyClause($table, $key);
         }

@@ -63,39 +63,55 @@ final class TranslationLoader
                 throw LocalizationException::invalidFile($file, \sprintf('has the non-string key %s', \var_export($key, true)));
             }
 
-            if (\is_array($message)) {
-                self::checkPlural($file, $key, $message);
-
-                continue;
-            }
-
-            if (!\is_string($message)) {
-                throw LocalizationException::invalidFile($file, \sprintf('maps "%s" to %s instead of a string', $key, \get_debug_type($message)));
-            }
+            self::validate($message, $key, $file);
         }
 
         /** @var array<string, string|array<string, string>> $messages */
         return $messages;
     }
 
+    /** @return string|array<string, string> */
+    public static function validate(mixed $message, string $key, string $source, bool $database = false): string|array
+    {
+        if (\is_array($message)) {
+            self::checkPlural($source, $key, $message, $database);
+
+            /** @var array<string, string> $message */
+            return $message;
+        }
+
+        if (!\is_string($message)) {
+            throw self::invalid($source, \sprintf('maps "%s" to %s instead of a string', $key, \get_debug_type($message)), $database);
+        }
+
+        return $message;
+    }
+
     /** @param array<array-key, mixed> $forms */
-    private static function checkPlural(string $file, string $key, array $forms): void
+    private static function checkPlural(string $source, string $key, array $forms, bool $database): void
     {
         if (!isset($forms['other']) || !\is_string($forms['other'])) {
-            throw LocalizationException::invalidFile($file, \sprintf('gives "%s" plural forms without "other", which every language needs', $key));
+            throw self::invalid($source, \sprintf('gives "%s" plural forms without "other", which every language needs', $key), $database);
         }
 
         foreach ($forms as $form => $text) {
             $known = \in_array($form, self::PLURAL_CATEGORIES, true) || (\is_string($form) && \preg_match('/^=\d+$/D', $form) === 1);
 
             if (!$known || !\is_string($text)) {
-                throw LocalizationException::invalidFile($file, \sprintf(
+                throw self::invalid($source, \sprintf(
                     'gives "%s" the plural form "%s"; forms are %s, or "=N" for an exact count, each a string',
                     $key,
                     (string) $form,
                     \implode(', ', self::PLURAL_CATEGORIES),
-                ));
+                ), $database);
             }
         }
+    }
+
+    private static function invalid(string $source, string $reason, bool $database): LocalizationException
+    {
+        return $database
+            ? new LocalizationException(\sprintf('Translation group %s %s.', $source, $reason))
+            : LocalizationException::invalidFile($source, $reason);
     }
 }

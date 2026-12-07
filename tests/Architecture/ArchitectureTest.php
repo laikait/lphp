@@ -1571,6 +1571,7 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/FrameworkRollbackCommand.php',
             'engine/Cli/Commands/FrameworkUpdateCommand.php',
             'engine/Cli/Commands/HelpCommand.php',
+            'engine/Cli/Commands/LocalizationImportCommand.php',
             'engine/Cli/Commands/LogStatusCommand.php',
             'engine/Cli/Commands/McpListCommand.php',
             'engine/Cli/Commands/McpStdioCommand.php',
@@ -1791,6 +1792,7 @@ final class ArchitectureTest extends TestCase
             'migrate:rollback',
             // Run seeders a module wrote by hand; there is no make:seeder.
             'db:seed',
+            'localization:import',
         ];
 
         $registry = new \App\Engine\Cli\CommandRegistry();

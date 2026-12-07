@@ -2,9 +2,26 @@
 
 <!-- Twig below: GitHub Pages must not run it as Liquid. {% raw %} -->
 
-Translations are PHP files. The application has its own in `lang/`, and every
-module can ship its own in its `lang/` directory. Templates translate with the
-`local` filter, and PHP code uses the `Localization` service.
+LPHP reads translations from the database by default. Run the migration and
+seed the shipped English and Bengali messages before serving translated pages.
+
+```sh
+php laika migrate
+php laika localization:import
+```
+
+When upgrading an application with translation files, use
+`php laika localization:import --legacy` after migrating and while the old
+`lang/` directories are still available. It imports application and installed
+module messages, including scopes and plurals. Existing customized database
+messages take precedence. Move a custom country map to `localization.countries`
+in `config/localization.php`, verify translated pages, then remove the old
+translation files. `LOCALIZATION_STORE=files` still selects the file backend
+for deployments preparing the cutover.
+
+The migration and importer use the default database connection. For a named
+connection, set `LOCALIZATION_CONNECTION` and pass the same name to
+`php laika migrate --connection=<name>`.
 
 ## Translate in a template
 
@@ -14,20 +31,8 @@ module can ship its own in its `lang/` directory. Templates translate with the
 {{ 'Billing.invoice_created'|local }}
 ```
 
-With `lang/en.php`:
-
-```php
-<?php
-
-declare(strict_types=1);
-
-return [
-    'updated' => 'Updated',
-    'user_update_success' => ':user updated successfully',
-];
-```
-
-the second line prints `Some User updated successfully`.
+With the shipped English messages, the second line prints
+`Some User updated successfully`.
 
 The result is text, and Twig escapes it like every other value: a parameter
 holding `<script>` prints as `&lt;script&gt;`, and so does HTML written into
@@ -62,56 +67,54 @@ final class InvoiceMailer
 | `get($key, $parameters = [])` | the translation, or `$key` itself when there is none |
 | `has($key)` | whether a translation exists (in the active locale or a fallback) |
 | `locale()` | the active locale, decided on first use |
-| `setLocale('bn')` | use `bn` from now on; throws `LocalizationException` if `lang/bn.php` is missing |
-| `setLocale('admin/bn')` | use `bn`, reading `lang/admin/bn.php` first, then `lang/admin/en.php`, then the files of `lang/` itself |
-| `directory()` | the sub-directory chosen that way (`admin`), or `null` |
-| `available()` | every locale in `lang/` |
+| `setLocale('bn')` | use `bn` from now on |
+| `setLocale('admin/bn')` | use `bn`, checking the `admin` scope before unscoped messages |
+| `directory()` | the scope chosen that way (`admin`), or `null` |
+| `available()` | enabled locales |
 
-`setLocale()` is for a command, a job, an email in the recipient's language or
-a test. It does not write a cookie.
+`setLocale()` is for a command, job, email, or test. It throws
+`LocalizationException` for an unavailable locale or scope. Only code can
+select a scope, and `locale()` still returns the locale alone.
 
-A sub-directory keeps one part of an application's strings together, such as an
-admin panel's in `lang/admin/`. `locale()` is still `bn`, so `<html lang>` and
-plural rules are unchanged. Only code can choose a directory -- a cookie, a
-header or the country map never can -- and it must be a plain name that exists
-under `lang/` (`admin`, `admin/reports`); anything else throws
-`LocalizationException`.
+## Database tables
 
-## Translation files
+`locales` defines the languages offered by the application. Store canonical
+codes such as `en`, `bn`, or `pt-BR` in `code`, the display label in
+`name`, and the availability flag in `is_enabled`.
 
-```
-lang/
-  en.php           the application's English, and the fallback for every language
-  bn.php
-  pt-BR.php
-  countries.php    country → language policy (see below)
-modules/Billing/lang/
-  en.php
-  bn.php
-```
+`translations` holds one message per locale, namespace, scope, group, and
+message key. Those five columns form the primary key and index for loading a
+group. Use an empty namespace for application translations and an empty scope
+for general messages.
 
-- A file returns an array of strings — or, for a message that depends on a
-  count, of [plural forms](#plurals). Anything else stops the request with a
-  `LocalizationException` naming the file.
-- **The files are the list of languages.** `lang/de.php` existing is what makes
-  `de` available; there is no list to keep in step with it.
-- A file is named by its canonical tag: `en`, `bn`, `pt-BR`, `es-419`,
-  `zh-Hant`. `pt_BR.php` or `EN.php` is not read.
-- Only the active language's files are loaded, once per request, command or
-  job. Edits show on the next request; there is nothing to clear.
+| PHP or Twig key | `namespace` | `group_name` | `message_key` |
+|---|---|---|---|
+| `updated` | `''` | `shared` | `updated` |
+| `Billing.invoice_created` | `Billing` | `shared` | `invoice_created` |
+| `Billing.invoices.created` | `Billing` | `invoices` | `invoices.created` |
+
+Store `message` as JSON text. Encode a plain message as a JSON string or
+store an object of plural forms. Set `is_customized` to true and supply a UTC
+`updated_at` when changing a message through your application so future
+imports preserve that edit.
+
+LPHP reads only the group in use, then checks the next locale in the fallback
+chain when a key is missing. It caches up to 16 groups in memory and clears
+them between requests and jobs. Changes appear on the next request or job.
 
 ## Plurals
 
 A message that depends on a number gives one form per plural category, and the
 `count` parameter picks one by the rules of the language:
 
-```php
-// lang/en.php
-'cart' => [
-    '=0'    => 'Your cart is empty',
-    'one'   => ':count item in your cart',
-    'other' => ':count items in your cart',
-],
+Store the following JSON object in the English `cart` message:
+
+```json
+{
+    "=0": "Your cart is empty",
+    "one": ":count item in your cart",
+    "other": ":count items in your cart"
+}
 ```
 
 ```twig
@@ -134,42 +137,23 @@ $localization->get('cart', ['count' => 3]);   // "3 items in your cart"
 
 ## Module translations
 
-A module that has a `lang/` directory has translations. Nothing in `module.php`
-declares them: the directory is the declaration, the same as `Templates/`.
-
-A module's keys are prefixed with the same name its templates have:
-
-| Module | Its key `invoice_created` is |
-|---|---|
-| `modules/Shared/lang/` | `shared.invoice_created` |
-| `modules/Billing/lang/` | `Billing.invoice_created` |
-| `modules/Stripe/lang/` | `Stripe.invoice_created` |
-
-Every other key is looked up in the application's `lang/`. A module cannot
-replace an application key, and two modules cannot collide, because no two
-modules have the same name. Remove or disable a module and its keys stop
-resolving; nothing else has to change.
+Use the module ID as its translation namespace, the same name you use for
+its templates. For example, prefix a billing key with `Billing.` and a shared
+module key with `Shared.`. Removing or disabling a module stops its
+translations from resolving while preserving its data.
 
 ## Which language is used
 
 The first of these that names an available language wins:
 
 1. **The `language` cookie.** The visitor chose.
-2. **The visitor's country**, through `lang/countries.php`.
+2. **The visitor's country**, through the configured country map.
 3. **The browser's `Accept-Language`**, in its order of preference.
-4. **`en`.** If there is no `lang/en.php`, the first language that exists.
+4. **`en`**, or the first enabled locale when English is unavailable.
 
-Each value is tried from most to least specific, so a cookie of `bn-BD` is
-satisfied by `lang/bn.php`. A value with no file, or one that is not a language
-tag at all (`../../config`), is skipped. Only the application's `lang/` decides
-what is available.
-
-The order is deliberate: a visitor in Bangladesh whose browser was installed in
-English sees Bengali when `countries.php` says `'BD' => 'bn'`, until they choose
-otherwise.
-
-A command or a job has no request, so it runs in `en` unless it calls
-`setLocale()`. A queue worker starts every job in `en` again.
+Each tag is tried from most to least specific. A cookie of `bn-BD` can be
+satisfied by `bn`. A command or job begins with the default locale and can
+choose a different one with `setLocale()`.
 
 ## Missing translations
 
@@ -232,23 +216,19 @@ same `http.trusted_proxies` list that decides whether `X-Forwarded-For` is
 believed. From anyone else it is ignored, so a client cannot pick its own
 country. `XX` and anything that is not a two-letter code count as unknown.
 
-Then map countries to languages in `lang/countries.php`:
+Set the country policy in `config/localization.php`:
 
 ```php
-<?php
-
-declare(strict_types=1);
-
 return [
-    'BD' => 'bn',
-    'US' => 'en',
-    'DE' => 'de',
+    'countries' => [
+        'BD' => 'bn',
+        'US' => 'en',
+        'DE' => 'de',
+    ],
 ];
 ```
 
-This is the application's policy for visitors from each country, not a claim
-that a country has one language, and a language named here is used only if its
-file exists.
+A locale named here must be enabled before it can be selected.
 
 ### A local MaxMind database
 
@@ -280,7 +260,7 @@ root. Keep the file outside `public/`, and refresh it with MaxMind's
   says which.
 
 **MaxMind tells you where an address is, not what its user reads.** The
-language still comes from `lang/countries.php`. A record's `names` field holds
+language comes from `localization.countries`. A record's `names` field holds
 the *country's name* in a few languages; it is not the visitor's language and
 is not used.
 
@@ -333,9 +313,9 @@ responses `Cache-Control: private`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| The key is printed instead of the text | No file in the chain has it, or the prefix is wrong | Check the key in `lang/en.php`; a module key starts with its folder name: `Billing.` |
+| The key is printed instead of the text | No translation in the fallback chain has the key, or the prefix is wrong | Check the message in `translations`. A module key starts with its module ID, such as `Billing.` |
 | `Unknown "local" filter` | A Twig engine built outside `Bootstrap` | Render through the application's `TemplateManager` |
-| The cookie is ignored | No `lang/<value>.php`, or the value is not a tag | Name the file exactly as the tag: `pt-BR.php` |
+| The cookie is ignored | The locale is unavailable, or the value is invalid | Check the canonical code and availability in `locales` |
 | The country is ignored | The request did not come from `http.trusted_proxies`, or no `country_header` | Configure both |
 | `the MaxMind reader is not installed` | The package was removed from `vendor/` (it is a regular dependency) | `composer install` |
 | Every visitor gets the same country from MaxMind | The app sees the proxy's address | Add the proxy to `http.trusted_proxies` |

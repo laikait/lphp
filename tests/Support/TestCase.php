@@ -124,6 +124,7 @@ abstract class TestCase extends PHPUnitTestCase
         // test that wants the switches says so.
         $config['openapi']['runtime'] ??= false;
         $config['modules']['runtime'] ??= false;
+        $config['localization']['store'] ??= 'files';
 
         // Rate-limit counts go to memory unless a test says otherwise.
         //
