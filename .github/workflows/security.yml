@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - beta
-      - main
   pull_request:
   # Advisories are published against code that has not changed, so a quiet
   # repository still needs checking.
