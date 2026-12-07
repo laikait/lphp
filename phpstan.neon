@@ -18,7 +18,7 @@ parameters:
     # later and only if it was pushed.
     phpVersion:
         min: 80200
-        max: 80600
+        max: 80500
 
     typeAliases:
         # Anything the container knows how to invoke: a closure, a function or
