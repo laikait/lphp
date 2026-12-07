@@ -159,8 +159,15 @@ final class PermissionManagerTest extends TestCase
     #[RequiresOperatingSystemFamily('Linux')]
     public function test_ownership_changes_as_root_or_fails_safely_without_it(): void
     {
-        if (!\function_exists('posix_geteuid') || \posix_getgrnam('nogroup') === false || \posix_getpwnam('nobody') === false) {
+        if (!\function_exists('posix_geteuid')) {
             self::markTestSkipped('needs posix and the nobody user and nogroup group');
+        }
+
+        $user = \posix_getpwnam('nobody');
+        $group = \posix_getgrnam('nogroup');
+
+        if ($user === false || $group === false) {
+            self::markTestSkipped('needs the nobody user and nogroup group');
         }
 
         $before = [\fileowner($this->file), \filegroup($this->file)];
@@ -182,8 +189,8 @@ final class PermissionManagerTest extends TestCase
         $this->permissions->chown($this->file, 'nobody');
         $this->permissions->chgrp($this->file, 'nogroup');
 
-        self::assertSame(\posix_getpwnam('nobody')['uid'], \fileowner($this->file));
-        self::assertSame(\posix_getgrnam('nogroup')['gid'], \filegroup($this->file));
+        self::assertSame($user['uid'], \fileowner($this->file));
+        self::assertSame($group['gid'], \filegroup($this->file));
     }
 
     #[RequiresOperatingSystemFamily('Linux')]

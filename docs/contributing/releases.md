@@ -44,7 +44,7 @@ changes version only when its own contract does.
 **A release, step by step:**
 
 1. `composer check` green locally, and CI green on both jobs: the gate on
-   8.2–8.5 and the 8.2 runtime job, which installs `--no-dev`, lints, boots and
+   8.2–8.6 and the 8.2 runtime job, which installs `--no-dev`, lints, boots and
    serves the default pages.
 2. The checks in [Deployment and security](../operations/deployment.md) through a
    real web server, not only the test suite — every security defect this project
