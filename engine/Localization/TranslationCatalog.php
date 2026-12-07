@@ -7,7 +7,7 @@ namespace App\Engine\Localization;
 use App\Engine\Support\Path;
 
 /**
- * Where translations live: the application's lang/ and every module's.
+ * Translation namespaces and available locales for the application and modules.
  *
  * The root directory has no namespace, so its keys are bare: 'updated'. A
  * module's directory is registered under the module's id -- 'Shared',
@@ -16,14 +16,12 @@ use App\Engine\Support\Path;
  * module ids are, and a module that is removed or disabled is never
  * registered, so its keys simply stop resolving.
  *
- * Which locales a directory has is whatever <locale>.php files are in it,
- * read once per directory the first time it is asked about. There is no list
- * of supported languages to keep in step with the files: the files are the
- * list.
+ * The database supplies enabled locales. File-backed applications discover
+ * their locales from the canonical <locale>.php names in each directory.
  */
 final class TranslationCatalog
 {
-    /** The namespace of the application's own lang/ directory. */
+    /** The namespace of application-wide translations. */
     public const ROOT = '';
 
     /** @var array<string, string> namespace => directory */
@@ -32,10 +30,23 @@ final class TranslationCatalog
     /** @var array<string, list<string>> "namespace|subdirectory" => locales, filled on first use */
     private array $locales = [];
 
-    public function __construct(?string $root = null)
+    public function __construct(?string $root = null, private readonly ?DatabaseTranslations $database = null)
     {
         if ($root !== null) {
             $this->directories[self::ROOT] = Path::normalize($root);
+        }
+    }
+
+    public function database(): ?DatabaseTranslations
+    {
+        return $this->database;
+    }
+
+    public function reset(): void
+    {
+        if ($this->database !== null) {
+            $this->locales = [];
+            $this->database->reset();
         }
     }
 
@@ -90,9 +101,13 @@ final class TranslationCatalog
             return $this->locales[$key];
         }
 
-        $directory = $this->path($namespace, $subdirectory);
+        if ($this->database !== null) {
+            return $this->locales[$key] = $this->has($namespace) && self::validScope($subdirectory)
+                ? $this->database->locales($namespace, $subdirectory)
+                : [];
+        }
 
-        return $this->locales[$key] = $this->scan($directory);
+        return $this->locales[$key] = $this->scan($this->path($namespace, $subdirectory));
     }
 
     public function hasLocale(string $locale, string $namespace = self::ROOT, string $subdirectory = ''): bool
@@ -103,7 +118,18 @@ final class TranslationCatalog
     /** Whether $subdirectory is a well-formed relative path to a directory inside $namespace's. */
     public function hasDirectory(string $subdirectory, string $namespace = self::ROOT): bool
     {
-        return $subdirectory !== '' && $this->path($namespace, $subdirectory) !== null;
+        if ($subdirectory === '') {
+            return false;
+        }
+
+        return $this->database === null
+            ? $this->path($namespace, $subdirectory) !== null
+            : $this->locales($namespace, $subdirectory) !== [];
+    }
+
+    public static function validScope(string $scope): bool
+    {
+        return $scope === '' || \preg_match('#^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$#D', $scope) === 1;
     }
 
     /**
@@ -115,6 +141,10 @@ final class TranslationCatalog
      */
     public function file(string $namespace, string $locale, string $subdirectory = ''): ?string
     {
+        if ($this->database !== null) {
+            return null;
+        }
+
         $directory = $this->path($namespace, $subdirectory);
 
         if ($directory === null || !$this->hasLocale($locale, $namespace, $subdirectory)) {
@@ -139,7 +169,7 @@ final class TranslationCatalog
 
         // Plain names joined by single slashes: no "..", no ".", no empty
         // segment, no backslash, no NUL, nothing a path could climb with.
-        if (\preg_match('#^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$#D', $subdirectory) !== 1) {
+        if (!self::validScope($subdirectory)) {
             return null;
         }
 

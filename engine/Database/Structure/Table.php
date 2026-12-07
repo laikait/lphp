@@ -50,6 +50,9 @@ final class Table
     private array $foreignKeys = [];
 
     /** @var list<string> */
+    private array $primaryKey = [];
+
+    /** @var list<string> */
     private array $droppedColumns = [];
 
     /** @var array<string, string> the old name => the new */
@@ -166,6 +169,21 @@ final class Table
     }
 
     // ---- indexes and keys ---------------------------------------------------
+
+    public function primary(string $first, string $second, string ...$more): void
+    {
+        if ($this->altering || $this->primaryKey !== []) {
+            throw DatabaseException::invalidStructure($this->subject(), 'declare one composite primary key when creating the table.');
+        }
+
+        $this->primaryKey = [$first, $second, ...\array_values($more)];
+    }
+
+    /** @return list<string> */
+    public function primaryKey(): array
+    {
+        return $this->primaryKey;
+    }
 
     /** An index over several columns together, in this order. One column is ->index() on the column. */
     public function index(string $column, string ...$more): void
@@ -321,8 +339,21 @@ final class Table
 
         $keys = \array_filter($this->columns, static fn(Column $column): bool => $column->type === ColumnType::Id || $column->isPrimary());
 
-        if (\count($keys) > 1) {
+        if (\count($keys) > 1 || ($keys !== [] && $this->primaryKey !== [])) {
             throw DatabaseException::invalidStructure($this->subject(), \sprintf('it has more than one key: %s.', \implode(', ', \array_keys($keys))));
+        }
+
+        if ($this->primaryKey !== \array_unique($this->primaryKey)) {
+            throw DatabaseException::invalidStructure($this->subject(), 'the primary key lists a column twice.');
+        }
+
+        foreach ($this->primaryKey as $name) {
+            $column = $this->existing($name, 'the primary key');
+            $column?->assertIndexable();
+
+            if ($column?->isNullable()) {
+                throw DatabaseException::invalidStructure($this->subject(), 'primary key columns cannot be NULL.');
+            }
         }
 
         foreach ($this->columns as $column) {

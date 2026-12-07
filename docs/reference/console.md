@@ -175,6 +175,7 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | `migrate:status` | Every migration, whether it ran, and in which batch. |
 | `migrate:rollback` | Undo the last batch of migrations, newest first. |
 | `db:seed` | Run every module's seeders, in module order, or one module's. |
+| `localization:import` | Seed the shipped locales and messages after migrating. Use `--legacy` to import existing translation files. |
 
 **Caches**
 

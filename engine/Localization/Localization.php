@@ -67,6 +67,7 @@ final class Localization
         $this->chain = null;
         $this->reported = [];
         $this->loader->flush();
+        $this->catalog->reset();
     }
 
     public function locale(): string
@@ -86,12 +87,11 @@ final class Localization
      * writes no cookie: remembering a visitor's choice is the handler's job,
      * with a `language` cookie on its response.
      *
-     * $locale may name a sub-directory of lang/: 'admin/bn' reads
-     * lang/admin/bn.php first, then lang/admin/en.php, then the files of lang/
-     * itself. locale() is still 'bn'. Only a caller can choose a directory --
-     * a cookie or a header never can.
+     * $locale may name a scope: 'admin/bn' reads the admin translations before
+     * the unscoped translations. locale() is still 'bn'. Only code can choose
+     * a scope.
      *
-     * @throws LocalizationException when there is no lang/ file for $locale
+     * @throws LocalizationException when the locale or scope is unavailable
      */
     public function setLocale(string $locale): void
     {
@@ -130,13 +130,13 @@ final class Localization
         $this->chain = null;
     }
 
-    /** The sub-directory of lang/ chosen with setLocale('<directory>/<locale>'), or null. */
+    /** The scope chosen with setLocale('<scope>/<locale>'), or null. */
     public function directory(): ?string
     {
         return $this->directory;
     }
 
-    /** @return list<string> the application's locales: one per lang/<locale>.php */
+    /** @return list<string> the application's available locales */
     public function available(): array
     {
         return $this->catalog->locales();
@@ -224,19 +224,21 @@ final class Localization
     private function lookup(string $key): ?array
     {
         [$namespace, $name] = $this->catalog->split($key);
+        $database = $this->catalog->database();
 
-        // The chosen sub-directory first, then lang/ itself.
+        // The chosen scope first, then unscoped translations.
         $directories = $this->directory === null ? [''] : [$this->directory, ''];
 
         foreach ($directories as $directory) {
             foreach ($this->chain() as $locale) {
-                $file = $this->catalog->file($namespace, $locale, $directory);
-
-                if ($file === null) {
-                    continue;
+                if ($database === null) {
+                    $file = $this->catalog->file($namespace, $locale, $directory);
+                    $message = $file === null ? null : ($this->loader->load($file)[$name] ?? null);
+                } else {
+                    $message = $this->catalog->hasLocale($locale)
+                        ? $database->message($namespace, $locale, $directory, $name)
+                        : null;
                 }
-
-                $message = $this->loader->load($file)[$name] ?? null;
 
                 if ($message !== null) {
                     return [$message, $locale];

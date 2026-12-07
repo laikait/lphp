@@ -19,8 +19,8 @@ use MaxMind\Db\Reader;
  * http.trusted_proxies. Behind a proxy that is not listed, every visitor
  * looks like the proxy.
  *
- * MaxMind knows where an address is, not what its user reads: which language
- * a country gets is still lang/countries.php.
+ * The locale resolver maps this country to a language using the application's
+ * country policy.
  *
  * Uses maxmind-db/reader, a regular dependency; still, nothing loads this
  * class unless localization.maxmind_database is set.

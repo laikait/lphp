@@ -73,12 +73,14 @@ use App\Engine\Http\Request;
 use App\Engine\Http\Response;
 use App\Engine\Localization\ChainCountryResolver;
 use App\Engine\Localization\CountryResolver;
+use App\Engine\Localization\DatabaseTranslations;
 use App\Engine\Localization\HeaderCountryResolver;
 use App\Engine\Localization\LocaleResolver;
 use App\Engine\Localization\Localization;
 use App\Engine\Localization\MaxMindCountryResolver;
 use App\Engine\Localization\NullCountryResolver;
 use App\Engine\Localization\TranslationCatalog;
+use App\Engine\Localization\TranslationTableMigration;
 use App\Engine\Logging\Context;
 use App\Engine\Logging\ErrorLog;
 use App\Engine\Logging\Level;
@@ -569,9 +571,13 @@ final class Bootstrap
         $mcp = new McpRegistry();
         $container->instance(McpRegistry::class, $mcp);
 
-        // Translations: the application's lang/ now, each module's lang/ as the
-        // manager registers it. See Localization for how a locale is chosen.
-        $translations = new TranslationCatalog(Path::join($basePath, 'lang'));
+        $translationStore = match ($settings->string('localization.store', 'database')) {
+            'database' => new DatabaseTranslations(static fn(): Connection => $container->get(ConnectionManager::class)
+                ->connection($settings->string('localization.connection') ?: null)),
+            'files' => null,
+            default => throw ConfigurationException::unusableValue('localization.store', '"database" or "files"'),
+        };
+        $translations = new TranslationCatalog(Path::join($basePath, 'lang'), $translationStore);
         $container->instance(TranslationCatalog::class, $translations);
 
         $container->instance(ModuleActivation::class, $moduleActivation = new ModuleActivation($basePath));
@@ -1415,6 +1421,15 @@ final class Bootstrap
         $table = static fn(string $key, string $default): string => $settings->string($key, $default) ?? $default;
         $migrations = [];
 
+        if ($settings->string('localization.store', 'database') === 'database') {
+            $migrations[] = MigrationFile::supplied(
+                Migrator::FRAMEWORK,
+                TranslationTableMigration::NAME,
+                new TranslationTableMigration(),
+                $settings->string('localization.connection') ?: $defaultConnection,
+            );
+        }
+
         if ($settings->string('security.counters', 'file') === 'database') {
             $migrations[] = MigrationFile::supplied(
                 Migrator::FRAMEWORK,
@@ -1952,7 +1967,8 @@ final class Bootstrap
                 new LocaleResolver(
                     $catalog,
                     $container->get(CountryResolver::class),
-                    Path::join($basePath, 'lang', 'countries.php'),
+                    $catalog->database() === null ? Path::join($basePath, 'lang', 'countries.php') : null,
+                    $catalog->database() === null ? null : $settings->array('localization.countries'),
                 ),
                 request: $served->request,
                 log: (bool) $settings->get('app.debug', false) ? $container->get(Logger::class) : null,
@@ -2595,6 +2611,9 @@ final class Bootstrap
                 'trust_incoming_ids' => false,
             ],
             'localization' => [
+                'store' => Env::string('LOCALIZATION_STORE', 'database'),
+                'connection' => Env::string('LOCALIZATION_CONNECTION'),
+                'countries' => ['BD' => 'bn', 'US' => 'en', 'GB' => 'en'],
                 // The header a trusted CDN or proxy puts the visitor's country
                 // in, e.g. CF-IPCountry. Read only from http.trusted_proxies;
                 // null means no country detection.

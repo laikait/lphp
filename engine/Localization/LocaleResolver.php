@@ -13,14 +13,13 @@ use App\Engine\Http\Request;
  *
  *  1. the `language` cookie -- the visitor chose, and a choice outranks a guess;
  *  2. the visitor's country, through the application's country map
- *     (lang/countries.php) -- where the application has a policy for a country,
+ *     -- where the application has a policy for a country,
  *     it outranks a browser that was installed in English;
  *  3. Accept-Language, in the browser's order of preference;
  *  4. en.
  *
- * Every candidate is checked against the application's own lang/ files, and
- * each is tried from most to least specific: a cookie of en-US is satisfied by
- * lang/en.php. A candidate that is not available is skipped, never trusted.
+ * Every candidate is checked against the application's available locales,
+ * from most to least specific. A cookie of en-US can be satisfied by en.
  *
  * This decides a locale and loads no translation.
  */
@@ -33,11 +32,17 @@ final class LocaleResolver
     /** @var array<string, string>|null country => locale, read on first use */
     private ?array $countryMap = null;
 
+    /** @param array<array-key, mixed>|null $countriesToLocales */
     public function __construct(
         private readonly TranslationCatalog $catalog,
         private readonly CountryResolver $countries = new NullCountryResolver(),
         private readonly ?string $countryMapFile = null,
-    ) {}
+        ?array $countriesToLocales = null,
+    ) {
+        if ($countriesToLocales !== null) {
+            $this->countryMap = self::validateCountryMap($countriesToLocales, 'localization.countries');
+        }
+    }
 
     /** The locale for $request, or the fallback when there is no request (a command, a job). */
     public function resolve(?Request $request): string
@@ -58,7 +63,7 @@ final class LocaleResolver
     /**
      * The available locale that best satisfies $tag, or null.
      *
-     * pt-BR is satisfied by pt-BR.php, then pt.php.
+     * pt-BR is satisfied by pt-BR, then pt.
      */
     public function match(string $tag): ?string
     {
@@ -120,6 +125,15 @@ final class LocaleResolver
             throw LocalizationException::invalidCountryMap($this->countryMapFile, \sprintf('returns %s instead of an array', \get_debug_type($map)));
         }
 
+        return $this->countryMap = self::validateCountryMap($map, $this->countryMapFile);
+    }
+
+    /**
+     * @param array<array-key, mixed> $map
+     * @return array<string, string>
+     */
+    private static function validateCountryMap(array $map, string $source): array
+    {
         $countries = [];
 
         foreach ($map as $country => $locale) {
@@ -127,7 +141,7 @@ final class LocaleResolver
 
             if ($code === null || !\is_string($locale)) {
                 throw LocalizationException::invalidCountryMap(
-                    $this->countryMapFile,
+                    $source,
                     \sprintf('maps %s to %s; keys are two-letter country codes and values are locales', \var_export($country, true), \get_debug_type($locale)),
                 );
             }
@@ -135,6 +149,6 @@ final class LocaleResolver
             $countries[$code] = $locale;
         }
 
-        return $this->countryMap = $countries;
+        return $countries;
     }
 }

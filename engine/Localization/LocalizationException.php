@@ -40,7 +40,7 @@ final class LocalizationException extends FrameworkException
     public static function unavailable(string $locale, array $available): self
     {
         return new self(\sprintf(
-            'The locale "%s" is not available. Available: %s. A locale is available when lang/<locale>.php exists.',
+            'The locale "%s" is not available. Available: %s.',
             $locale,
             $available === [] ? '(none)' : \implode(', ', $available),
         ));

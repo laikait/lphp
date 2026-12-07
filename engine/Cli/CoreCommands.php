@@ -21,6 +21,7 @@ use App\Engine\Cli\Commands\FrameworkManifestCommand;
 use App\Engine\Cli\Commands\FrameworkRollbackCommand;
 use App\Engine\Cli\Commands\FrameworkUpdateCommand;
 use App\Engine\Cli\Commands\HelpCommand;
+use App\Engine\Cli\Commands\LocalizationImportCommand;
 use App\Engine\Cli\Commands\LogStatusCommand;
 use App\Engine\Cli\Commands\McpListCommand;
 use App\Engine\Cli\Commands\McpStdioCommand;
@@ -373,6 +374,10 @@ final class CoreCommands
             ->option('module', 'Only this module\'s seeders, by id: Billing.')
             ->flag('force', 'Seed in production.')
             ->note('Nothing records that a seeder ran; each runs every time, so each looks before it inserts.');
+
+        $commands->add('localization:import', LocalizationImportCommand::class)
+            ->describe('Seed English and Bengali translations after migrating the database.')
+            ->flag('legacy', 'Import translations from the application and installed modules\' lang/ directories first.');
 
         $commands->add('cache:clear', CacheClearCommand::class)
             ->describe('Delete the configuration, module, template and application caches.')

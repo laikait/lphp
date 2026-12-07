@@ -6,23 +6,27 @@ namespace App\Tests\Feature;
 
 use App\Engine\Core\Application;
 use App\Engine\Core\HttpKernel;
+use App\Engine\Database\ConnectionManager;
 use App\Engine\Hook\HookEngine;
 use App\Engine\Http\Cookie;
 use App\Engine\Http\Request;
 use App\Engine\Http\Response;
 use App\Engine\Localization\ChainCountryResolver;
 use App\Engine\Localization\CountryResolver;
+use App\Engine\Localization\DatabaseTranslations;
 use App\Engine\Localization\HeaderCountryResolver;
 use App\Engine\Localization\Localization;
+use App\Engine\Localization\LocalizationException;
 use App\Engine\Localization\MaxMindCountryResolver;
 use App\Engine\Localization\NullCountryResolver;
 use App\Engine\Localization\TranslationCatalog;
+use App\Engine\Localization\TranslationImporter;
 use App\Engine\Template\TemplateManager;
 use App\Tests\Support\TestCase;
 
 /**
- * Localization through the real application: the shipped lang/, a module with
- * its own lang/, real Twig and PHP templates, real requests.
+ * Database localization through the real application, with imported module
+ * messages and real Twig and PHP templates.
  */
 final class LocalizationSliceTest extends TestCase
 {
@@ -32,8 +36,15 @@ final class LocalizationSliceTest extends TestCase
     private function booted(array $config = []): Application
     {
         $config['modules']['paths'] ??= ['modules/Shared', self::PLUGINS];
+        $config['localization']['store'] = 'database';
+        $config['database']['connections']['default'] = ['dsn' => 'sqlite::memory:'];
 
-        return $this->shippedApplication($config)->boot();
+        $app = $this->shippedApplication($config)->boot();
+        $this->migrate($app);
+        $db = $app->container()->get(ConnectionManager::class)->connection();
+        (new TranslationImporter($db))->import(['Billing' => $this->basePath(self::PLUGINS . '/Billing/lang')]);
+
+        return $app;
     }
 
     /** @param array<string, mixed> $options */
@@ -47,20 +58,20 @@ final class LocalizationSliceTest extends TestCase
 
     // ---- registration -----------------------------------------------------
 
-    public function test_a_module_with_a_lang_directory_is_registered_by_having_it(): void
+    public function test_a_modules_database_translations_are_available(): void
     {
         $catalog = $this->booted()->container()->get(TranslationCatalog::class);
 
-        self::assertSame(['Billing'], $catalog->namespaces());
+        self::assertContains('Billing', $catalog->namespaces());
         self::assertSame(['bn', 'en'], $catalog->locales('Billing'));
-        self::assertSame(['bn', 'en'], $catalog->locales(), 'the shipped lang/');
+        self::assertSame(['bn', 'en'], $catalog->locales());
     }
 
     public function test_a_disabled_module_takes_its_translations_with_it(): void
     {
         $application = $this->booted(['modules' => ['disabled' => ['Billing']]]);
 
-        self::assertSame([], $application->container()->get(TranslationCatalog::class)->namespaces());
+        self::assertNotContains('Billing', $application->container()->get(TranslationCatalog::class)->namespaces());
         self::assertSame(
             'Billing.invoice_created',
             $application->container()->get(Localization::class)->get('Billing.invoice_created'),
@@ -160,8 +171,8 @@ final class LocalizationSliceTest extends TestCase
 
         self::assertInstanceOf(MaxMindCountryResolver::class, $application->container()->get(CountryResolver::class));
 
-        // 81.2.69.160 is GB in MaxMind's test data, and lang/countries.php
-        // maps GB to en -- which outranks a browser asking for Bengali.
+        // 81.2.69.160 is GB in MaxMind's test data. The default country
+        // policy maps GB to en, which outranks a browser asking for Bengali.
         $fromGb = ['headers' => ['Accept-Language' => 'bn'], 'server' => ['REMOTE_ADDR' => '81.2.69.160']];
         $unknown = ['headers' => ['Accept-Language' => 'bn'], 'server' => ['REMOTE_ADDR' => '127.0.0.1']];
 
@@ -215,6 +226,59 @@ final class LocalizationSliceTest extends TestCase
 
     // ---- caching ----------------------------------------------------------
 
+    public function test_only_requested_groups_and_fallbacks_are_queried_until_reset(): void
+    {
+        $app = $this->booted();
+        $db = $app->container()->get(ConnectionManager::class)->connection();
+        $db->table(DatabaseTranslations::MESSAGES)->insert([
+            'locale_code' => 'bn',
+            'namespace' => 'Billing',
+            'scope' => '',
+            'group_name' => 'invoices',
+            'message_key' => 'invoices.count',
+            'message' => '{"one":":count invoice","other":":count invoices"}',
+            'updated_at' => '2026-12-08 00:00:00',
+        ]);
+        $queries = [];
+        $db->observe(static function (string $sql) use (&$queries): void {
+            if (\str_contains($sql, 'FROM "translations"')) {
+                $queries[] = $sql;
+            }
+        });
+        $localization = $app->container()->get(Localization::class);
+        $localization->setLocale('bn');
+
+        self::assertSame('2 invoices', $localization->get('Billing.invoices.count', ['count' => 2]));
+        self::assertSame('3 invoices', $localization->get('Billing.invoices.count', ['count' => 3]));
+        self::assertCount(1, $queries);
+        self::assertSame('ইনভয়েস তৈরি হয়েছে', $localization->get('Billing.invoice_created'));
+        self::assertCount(2, $queries);
+        self::assertSame('Billing.invoices.missing', $localization->get('Billing.invoices.missing'));
+        self::assertCount(3, $queries, 'a missing key loaded the English group');
+        self::assertSame('Billing.invoices.missing', $localization->get('Billing.invoices.missing'));
+        self::assertCount(3, $queries, 'an empty fallback group is cached');
+
+        $localization->reset();
+        $localization->setLocale('bn');
+        self::assertSame('4 invoices', $localization->get('Billing.invoices.count', ['count' => 4]));
+        self::assertCount(4, $queries);
+    }
+
+    public function test_import_keeps_custom_database_messages_on_a_repeated_seed(): void
+    {
+        $app = $this->booted();
+        $db = $app->container()->get(ConnectionManager::class)->connection();
+        $db->table(DatabaseTranslations::MESSAGES)
+            ->where('locale_code', 'en')
+            ->where('namespace', '')
+            ->where('message_key', 'updated')
+            ->update(['message' => '"Saved"', 'is_customized' => true]);
+
+        (new TranslationImporter($db))->import();
+
+        self::assertSame('Saved', $app->container()->get(Localization::class)->get('updated'));
+    }
+
     public function test_a_localized_response_varies_on_what_chose_its_language(): void
     {
         self::assertSame('Cookie, Accept-Language', $this->get('/invoice')->header('Vary'));
@@ -241,6 +305,25 @@ final class LocalizationSliceTest extends TestCase
         $localization->setLocale('bn');
 
         self::assertSame('আপডেট করা হয়েছে', $localization->get('updated'));
+    }
+
+    public function test_import_preserves_scopes_and_respects_disabled_locales(): void
+    {
+        $app = $this->booted();
+        $db = $app->container()->get(ConnectionManager::class)->connection();
+        (new TranslationImporter($db))->import(['' => $this->basePath(self::PLUGINS . '/Billing/lang')]);
+
+        $localization = $app->container()->get(Localization::class);
+        $localization->setLocale('admin/bn');
+
+        self::assertSame('প্রশাসক ইনভয়েস তৈরি করেছেন', $localization->get('Billing.invoice_created'));
+        self::assertSame('আপডেট করা হয়েছে', $localization->get('updated'));
+
+        $db->table(DatabaseTranslations::LOCALES)->where('code', 'bn')->update(['is_enabled' => false]);
+        $localization->reset();
+
+        $this->expectException(LocalizationException::class);
+        $localization->setLocale('admin/bn');
     }
 
     public function test_each_job_starts_in_english(): void
