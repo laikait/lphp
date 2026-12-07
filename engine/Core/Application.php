@@ -35,7 +35,7 @@ use App\Engine\Template\ThemeRegistry;
  */
 final class Application
 {
-    public const VERSION = '3.2.4';
+    public const VERSION = '3.2.6';
 
     private bool $booted = false;
 
