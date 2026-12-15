@@ -1,0 +1,360 @@
+.laika-grid { display:grid; grid-template-columns:repeat(var(--laika-columns,1),minmax(0,1fr)); gap:1rem; margin-bottom:1rem; }
+.laika-field { grid-column:span var(--laika-span,1); min-width:0; }
+.laika-label,.laika-tools label { display:block; }
+.laika-tools,.laika-tools form,.laika-actions,.laika-pages { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; }
+.laika-tools form { align-items:end; }
+.laika-pages,.laika-tools { margin-block:1rem; }
+.laika-pages span { margin-inline-end:auto; }
+.laika-scroll { overflow-x:auto; }
+.laika-table { width:100%; border-collapse:collapse; }
+.laika-table caption { text-align:start; font-size:1.2em; font-weight:600; margin-bottom:.75rem; }
+.laika-actions form { margin:0; }
+.laika-form svg,.laika-datatable svg { vertical-align:middle; }
+.laika-native { --laika-accent:#1559a4; --laika-border:#c1ccdb; }
+.laika-native .laika-input,.laika-native .laika-select { box-sizing:border-box; display:block; margin-top:.35rem; padding:.55rem .7rem; width:100%; border:1px solid var(--laika-border); border-radius:.4rem; font:inherit; }
+/* Align single-select chevrons with the date and time buttons. */
+@media (forced-colors: none) {
+    .laika-native select.laika-select:not([multiple]) {
+        appearance:none;
+        padding-inline-end:2.75rem;
+        background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23627483' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+        background-repeat:no-repeat;
+        background-size:19px 19px;
+        background-position:right .78rem center;
+    }
+    .laika-native select.laika-select:not([multiple]):dir(rtl) { background-position:left .78rem center }
+}
+.laika-native fieldset { margin:0; padding:0; border:none; }
+.laika-native fieldset label { display:inline-block; margin-inline-end:1rem; }
+.laika-native [aria-invalid=true] { outline:1px solid #b42318; }
+.laika-native .laika-error { display:block; margin-top:.3rem; color:#b42318; }
+.laika-native .laika-check { accent-color:var(--laika-accent); margin-inline-end:.4rem; }
+.laika-native .laika-button { font:inherit; font-weight:600; padding:.55rem 1rem; border:0; border-radius:.4rem; color:white; background:var(--laika-accent); cursor:pointer; }
+.laika-native .laika-button:disabled { opacity:.5; cursor:default; }
+.laika-native .laika-table :is(td,th) { text-align:start; padding:.75rem; border-bottom:1px solid var(--laika-border); }
+.laika-native .laika-table th { background:#eff4fa; color:#172e4b; }
+.laika-native .laika-table th a { color:inherit; }
+.laika-native .laika-link { color:var(--laika-accent); }
+.laika-native .laika-badge { display:inline-block; font-size:.9em; background:#e3f4ef; color:#105643; border-radius:1rem; padding:.2em .65em; }
+.laika-native .laika-pages strong { background:var(--laika-accent); color:white; border-radius:.35rem; padding:.2em .5em; }
+.laika-native[aria-busy=true] { opacity:.7; }
+@media (min-width: 42rem) {
+    .laika-grid-2 { --laika-columns:2; }
+    .laika-span-2 { --laika-span:2; }
+    .laika-grid-3 { --laika-columns:3; }
+    .laika-span-3 { --laika-span:3; }
+    .laika-grid-4 { --laika-columns:4; }
+    .laika-span-4 { --laika-span:4; }
+    .laika-grid-5 { --laika-columns:5; }
+    .laika-span-5 { --laika-span:5; }
+    .laika-grid-6 { --laika-columns:6; }
+    .laika-span-6 { --laika-span:6; }
+    .laika-grid-7 { --laika-columns:7; }
+    .laika-span-7 { --laika-span:7; }
+    .laika-grid-8 { --laika-columns:8; }
+    .laika-span-8 { --laika-span:8; }
+    .laika-grid-9 { --laika-columns:9; }
+    .laika-span-9 { --laika-span:9; }
+    .laika-grid-10 { --laika-columns:10; }
+    .laika-span-10 { --laika-span:10; }
+    .laika-grid-11 { --laika-columns:11; }
+    .laika-span-11 { --laika-span:11; }
+    .laika-grid-12 { --laika-columns:12; }
+    .laika-span-12 { --laika-span:12; }
+}
+.laika-form [hidden], .laika-datatable [hidden] { display:none!important; }
+.laika-form :is(legend,summary),.laika-datatable summary { font-weight:600; cursor:pointer; margin-block:.5rem; }
+.laika-form .laika-tabs { display:flex; gap:1.25rem; overflow-x:auto; border-bottom:1px solid var(--laika-border,#c5d0d7); margin-bottom:1rem }
+.laika-form .laika-tabs button { font:600 .94rem system-ui; padding:.6rem .15rem; background:none; border:0; border-bottom:3px solid transparent; border-radius:0; margin:0; color:inherit; cursor:pointer; white-space:nowrap }
+.laika-form .laika-tabs button[aria-selected=true] { color:var(--laika-accent,#126657); border-color:currentColor }
+.laika-form .laika-tabs button:focus-visible { outline-offset:-3px }
+.laika-form [role=switch] { appearance:none; width:2.3rem; height:1.3rem; border-radius:1rem; background:#788595; padding:.15rem; vertical-align:middle; }
+.laika-form [role=switch]::before { content:""; display:block; background:white; border-radius:50%; width:1rem; height:1rem; }
+.laika-form [role=switch]:checked { background:var(--laika-accent,#1559a4); }
+.laika-form [role=switch]:checked::before { margin-left:1rem; }
+/* Keep the browser's localized button text, filename and keyboard behavior. */
+.laika-form input.laika-input[type=file] {
+    box-sizing:border-box;
+    display:block;
+    width:100%;
+    min-width:0;
+    padding:.32rem;
+    border:1px solid var(--laika-border,#c5d0d7);
+    border-radius:.75rem;
+    font:400 .9rem/1.5 system-ui,sans-serif;
+    text-overflow:ellipsis;
+}
+.laika-form input.laika-input[type=file]::file-selector-button {
+    --upload-accent:var(--laika-accent,#1559a4);
+    margin:0;
+    margin-inline-end:.85rem;
+    padding:.68rem 1rem;
+    background:var(--upload-accent);
+    color:white;
+    border:0;
+    border-radius:.5rem;
+    box-shadow:inset 0 1px 0 #ffffff30,0 2px 4px #10253218;
+    font:600 .9rem/1.4 system-ui,sans-serif;
+    cursor:pointer;
+}
+@media (forced-colors:none) {
+    .laika-form input.laika-input[type=file]::file-selector-button {
+        background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4'/%3E%3C/svg%3E");
+        background-repeat:no-repeat;
+        background-position:left .85rem center;
+        padding-inline-start:2.55rem;
+    }
+    .laika-form input.laika-input[type=file]:dir(rtl)::file-selector-button { background-position:right .85rem center }
+}
+.laika-form input[type=file]:enabled:hover::file-selector-button { background-color:color-mix(in srgb,var(--upload-accent) 88%,black) }
+.laika-form input[type=file]:enabled:active::file-selector-button { box-shadow:inset 0 2px 4px #0003 }
+.laika-form input[type=file]:focus-visible { outline:2px solid var(--laika-accent,#1559a4); outline-offset:2px }
+.laika-form input[type=file]:disabled::file-selector-button { opacity:.55; cursor:not-allowed }
+.laika-field:has(input[type=file]) { container-type:inline-size }
+@container (max-width:19rem) {
+    .laika-form input.laika-input[type=file] { font-size:.8rem; padding:.25rem }
+    .laika-form input.laika-input[type=file]::file-selector-button {
+        font-size:.82rem;
+        padding:.75rem .65rem;
+        padding-inline-start:2.1rem;
+        margin-inline-end:.55rem;
+        background-size:17px;
+        background-position:left .62rem center;
+    }
+    .laika-form input.laika-input[type=file]:dir(rtl)::file-selector-button { background-position:right .62rem center }
+}
+.laika-drop { border:2px dashed var(--laika-border,#aaa); border-radius:.6rem; padding:1rem; }
+.laika-upload-preview img { max-width:8rem; max-height:7rem; margin:.4rem; }
+.laika-scroll[data-sticky] { max-height:65vh; overflow:auto; }
+.laika-scroll[data-sticky] thead { position:sticky; top:0; z-index:1; background:Canvas; }
+.laika-table tfoot { font-weight:600; }
+.laika-tools [data-choice] { display:flex; gap:.4rem; align-items:center; margin-block:.3rem; }
+.laika-tools [data-choice] label { flex:1; }
+@media print {
+    body:has(.laika-print) :is(*:not(:has(.laika-print),.laika-print,.laika-print *)),
+    .laika-print :is(.laika-tools,.laika-pages,.laika-actions,[data-inline],input,output) { display:none!important; }
+    .laika-print .laika-scroll { overflow:visible; max-height:none; }
+    .laika-print thead { position:static; }
+}
+
+/* Color fields use a compact swatch with the editable value as the form control. */
+.laika-color {
+    color-scheme:light dark;
+    --lc-line:light-dark(#c5d0d7,#54616d);
+    --lc-bg:light-dark(#fff,#20262e);
+    --lc-ink:light-dark(#203743,#e9f1fa);
+    --lc-checks:repeating-conic-gradient(#c2c9cf 0 25%,#fff 0 50%) 0 0/12px 12px;
+    display:block;
+    min-width:0;
+    margin-top:.35rem;
+    color:var(--lc-ink);
+    font:400 .94rem/1.4 system-ui,sans-serif;
+}
+.laika-color * { box-sizing:border-box }
+.laika-color .lc-row,.laika-color .lc-panel {
+    border:1px solid var(--lc-line);
+    border-radius:.55rem;
+    background:var(--lc-bg);
+}
+.laika-color .lc-row { display:flex; align-items:center; min-height:2.85rem; padding:0 .3rem }
+.laika-color .lc-row:focus-within { outline:2px solid var(--laika-accent,#157568); outline-offset:1px }
+.laika-color .lc-row input[data-color] {
+    min-width:0; width:100%; background:none; color:inherit; border:0; outline:none; margin:0;
+    padding:.5rem .35rem; font:400 .92rem/1.5 ui-monospace,monospace;
+}
+.laika-color .lc-row:has([aria-invalid=true]),.laika-color .lc-row:has(:user-invalid) { border-color:#cc4747 }
+.laika-color button:is(.lc-open,.lc-chevron,.lc-tile) {
+    display:grid; place-items:center; flex:none; padding:0; margin:0; border:0; background:none; color:inherit;
+    width:2.4rem; height:2.4rem; cursor:pointer;
+}
+.laika-color button.lc-chevron { font:500 1.25rem/1 system-ui; padding-bottom:.4rem; width:1.8rem }
+.laika-color .lc-row:has([aria-expanded=true]) .lc-chevron { transform:rotate(180deg) }
+.laika-color .lc-tile,.laika-color button.lc-tile { display:block; background:var(--lc-checks); border-radius:.38rem; width:1.75rem; height:1.75rem }
+.laika-color .lc-tile span { display:block; width:100%; height:100%; border-radius:inherit; background:var(--lc-preview); box-shadow:inset 0 0 0 1px #17212e30 }
+.laika-color .lc-panel { display:grid; gap:.8rem; margin:.5rem 0 0; padding:.9rem; box-shadow:0 5px 18px #14293610; min-width:0; grid-template-columns:minmax(0,1fr) }
+.laika-color .lc-plane {
+    height:9rem; position:relative; touch-action:none; cursor:crosshair; border-radius:.45rem;
+    background:linear-gradient(transparent,#000),linear-gradient(90deg,#fff,transparent),var(--lc-tone);
+}
+.laika-color .lc-plane span { position:absolute; transform:translate(-50%,-50%); width:1rem; height:1rem; border-radius:50%; border:2px solid white; box-shadow:0 0 0 1px #0008,0 1px 4px #0006 }
+.laika-color .lc-keyboard:not(:focus-within) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.laika-color .lc-keyboard label,.laika-color .lc-line { display:grid; grid-template-columns:4.5rem minmax(0,1fr) 2.7rem; align-items:center; gap:.4rem; font-size:.82rem; font-weight:500 }
+.laika-color .lc-line span { text-align:end; font-variant-numeric:tabular-nums }
+.laika-color input[type=range] { padding:0; width:100%; min-width:0; margin:0; cursor:pointer }
+.laika-color .lc-line input { appearance:none; height:.84rem; border-radius:1rem; border:0 }
+.laika-color .lc-hue { background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00) }
+.laika-color .lc-opacity { background:linear-gradient(to right,transparent,var(--lc-solid)),var(--lc-checks) }
+.laika-color .lc-line input::-webkit-slider-thumb { appearance:none; width:1rem; height:1rem; border:2px solid white; border-radius:50%; box-shadow:0 0 0 1px #0008,0 1px 3px #0004; background:var(--lc-solid) }
+.laika-color .lc-line input.lc-hue::-webkit-slider-thumb { background:var(--lc-tone) }
+.laika-color .lc-line input::-moz-range-thumb { width:.8rem; height:.8rem; border:2px solid white; box-shadow:0 0 0 1px #0008; background:var(--lc-solid) }
+.laika-color .lc-presets,.laika-color .lc-recent span,.laika-color .lc-tools { display:flex; gap:.4rem; flex-wrap:wrap }
+.laika-color .lc-presets:empty,.laika-color .lc-status:empty { display:none }
+.laika-color button.lc-tile { width:1.6rem; height:1.6rem }
+.laika-color .lc-tile:hover { outline:1px solid currentColor; outline-offset:2px }
+.laika-color .lc-tools { border-top:1px solid var(--lc-line); padding-top:.7rem }
+.laika-color .lc-tools button { border:1px solid var(--lc-line); background:var(--lc-bg); color:inherit; font:600 .79rem system-ui; padding:.37rem .48rem; margin:0; border-radius:.4rem; cursor:pointer }
+.laika-color .lc-tools button[data-act=done] { margin-left:auto; background:var(--laika-accent,#157568); border-color:transparent; color:white }
+.laika-color button:disabled { cursor:default; opacity:.65 }
+.laika-color .lc-recent,.laika-color .lc-status { font-size:.8rem }
+.laika-color .lc-recent span { margin-top:.35rem }
+.laika-color :focus-visible { outline:2px solid currentColor; outline-offset:2px }
+.laika-color .lc-panel { container-type:inline-size }
+@container (width < 320px) {
+    .laika-color .lc-tools { gap:.25rem }
+    .laika-color .lc-tools button { font-size:.76rem; padding:.46rem .32rem }
+    .laika-color .lc-presets { gap:.25rem; justify-content:space-between }
+    .laika-color .lc-presets button.lc-tile { width:calc((100% - 2.25rem)/10); height:auto; aspect-ratio:1 }
+    .laika-color .lc-presets:not(:has(:nth-child(10))) { justify-content:flex-start }
+}
+
+/* Date and time controls keep the native, named input for editing and submission. */
+.laika-temporal {
+    color-scheme:light dark;
+    --lt-bg:light-dark(#fff,#20262e);
+    --lt-text:light-dark(#203743,#ecf1f8);
+    --lt-muted:light-dark(#627483,#acb9c9);
+    --lt-line:light-dark(#c5d0d7,#54616d);
+    --lt-soft:light-dark(#f1f5f7,#303a47);
+    --lt-accent:var(--laika-accent,#126657);
+    display:block;
+    margin-top:.35rem;
+    min-width:0;
+    position:relative;
+    color:var(--lt-text);
+    font:400 .95rem/1.4 system-ui,sans-serif;
+    font-variant-numeric:tabular-nums;
+}
+.laika-temporal * { box-sizing:border-box }
+.laika-temporal .lt-row {
+    background:var(--lt-bg); border:1px solid var(--lt-line); border-radius:.55rem;
+    display:flex; align-items:center; min-height:2.85rem; padding-inline:.75rem .3rem;
+}
+.lt-row > svg { cursor:pointer; flex:none; color:var(--lt-accent) }
+.laika-temporal .lt-row input[data-temporal] {
+    flex:1; appearance:none; border:0; box-shadow:none; margin:0; min-width:0; padding:.55rem .5rem;
+    font:inherit; color:inherit; background:none; outline:none; cursor:text;
+}
+.lt-row input::-webkit-calendar-picker-indicator { display:none }
+.lt-row input::-webkit-date-and-time-value { text-align:start }
+.lt-row:focus-within,.lt-row:has([aria-expanded=true]) { outline:2px solid var(--lt-accent); outline-offset:1px }
+.lt-row:has([aria-invalid=true],:user-invalid) { outline:2px solid #be4434 }
+.lt-row:has(input:disabled,input[readonly]) { opacity:.7 }
+.laika-form .laika-temporal button {
+    display:grid; place-items:center; background:transparent; border:0; padding:0; margin:0;
+    font:inherit; color:inherit; cursor:pointer; border-radius:.45rem; min-height:2rem;
+}
+.laika-temporal button:hover { background:var(--lt-soft); filter:none }
+.laika-temporal button:disabled { opacity:.4; cursor:default }
+.laika-temporal .lt-row button { width:2.15rem; color:var(--lt-muted) }
+.lt-row button[aria-expanded=true] svg,.lt-clock span:not(.lt-period) button:first-child svg { transform:rotate(180deg) }
+.laika-temporal .lt-panel {
+    position:absolute; z-index:20; inset-inline-start:0; top:calc(100% + .5rem);
+    width:min(100%,23rem); max-height:calc(100dvh - 2rem); overflow:auto;
+    padding:.9rem; border-radius:.85rem; border:1px solid var(--lt-line);
+    background:var(--lt-bg); box-shadow:0 12px 34px #10253220,0 2px 6px #1025320a;
+    font-size:.9rem; scroll-margin-block:1rem;
+}
+.laika-temporal .lt-head { display:flex; align-items:center; gap:.3rem; justify-content:center; margin-bottom:.65rem }
+.lt-head button:first-child svg { transform:rotate(90deg) }
+.lt-head button:last-child svg { transform:rotate(-90deg) }
+.laika-temporal .lt-head button { width:2rem; flex:none }
+.lt-head select,.lt-clock select {
+    min-width:0; color:inherit; border:0; background:var(--lt-soft); font:inherit; font-weight:600;
+    border-radius:.45rem; height:2.1rem; padding:0 .45rem; cursor:pointer;
+}
+.lt-head select:first-of-type { flex:1 }
+.lt-head select:last-of-type { flex:none; width:5.1rem }
+.laika-temporal .lt-grid {
+    display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); justify-items:center;
+    row-gap:.16rem; text-align:center; font-size:.87rem;
+}
+.lt-grid > span { padding:.25rem 0; font-size:.75rem; font-weight:600; color:var(--lt-muted) }
+.laika-temporal .lt-grid button { width:100%; max-width:2.25rem; min-height:0; aspect-ratio:1; border-radius:50% }
+.laika-temporal .lt-adjacent { color:var(--lt-muted); opacity:.68 }
+.lt-grid button[aria-current=date] { box-shadow:inset 0 0 0 1px var(--lt-accent) }
+.laika-temporal .lt-clock { display:flex; align-items:center; justify-content:center; gap:.65rem; font-weight:600; font-size:1.35rem }
+.lt-grid + .lt-clock { border-top:1px solid var(--lt-line); margin-top:.7rem; padding-top:.45rem }
+.lt-clock > span { display:grid; gap:.2rem }
+.lt-clock select { appearance:none; text-align:center; height:2.9rem; width:3.7rem; font-variant-numeric:tabular-nums }
+.laika-temporal .lt-period { font-size:.83rem; margin-inline-start:.45rem; background:var(--lt-soft); padding:.2rem; border-radius:.6rem }
+.laika-temporal .lt-period button { width:3.1rem }
+.lt-footer { display:flex; gap:.25rem; border-top:1px solid var(--lt-line); padding-top:.65rem; margin-top:.7rem }
+.laika-temporal .lt-footer button { font-size:.85rem; font-weight:600; padding:.4rem .7rem }
+.lt-footer button:first-child { margin-inline-end:auto; color:var(--lt-muted) }
+.laika-temporal .lt-footer button:nth-child(2) { background:var(--lt-soft) }
+.laika-form .laika-temporal button:is([aria-pressed=true],.lt-done) { background:var(--lt-accent); color:white; text-decoration:none; font-weight:600 }
+.laika-temporal .lt-panel :focus-visible { outline:2px solid currentColor; outline-offset:1px }
+.laika-temporal .lt-panel [aria-pressed=true]:focus-visible { outline-color:var(--lt-text) }
+@media (max-width:42rem) {
+    .laika-temporal .lt-panel { position:relative; width:100%; top:auto; margin-top:.55rem; display:block; box-shadow:0 3px 10px #10253210 }
+}
+
+/* Searchable selects keep a focusable form control for native validation. */
+.laika-dropdown {
+    color-scheme:light dark;
+    --ls-bg:light-dark(#fff,#20262e);
+    --ls-ink:light-dark(#203743,#e9f1fa);
+    --ls-muted:light-dark(#627483,#b5c3d2);
+    --ls-border:light-dark(#c5d0d7,#54616d);
+    --ls-accent:var(--laika-accent,#126657);
+    --ls-highlight:color-mix(in srgb,var(--ls-accent) 12%,var(--ls-bg));
+    position:relative; margin-top:.35rem; min-width:0;
+    color:var(--ls-ink); font:400 .96rem/1.5 system-ui,sans-serif;
+}
+.laika-dropdown * { box-sizing:border-box }
+.laika-form .laika-dropdown > select.laika-select {
+    position:absolute; inset:0 auto auto 0; width:1px; height:1px; padding:0; margin:0;
+    clip-path:inset(50%); pointer-events:none; overflow:hidden; border:0;
+}
+.ls-control {
+    display:flex; align-items:center; gap:.35rem; cursor:pointer; min-height:2.85rem; padding:.32rem .78rem;
+    border:1px solid var(--ls-border); border-radius:.55rem; background:var(--ls-bg);
+}
+.laika-dropdown .ls-control button {
+    display:block; background:transparent; color:inherit; border:0; padding:0; margin:0;
+    font:inherit; cursor:pointer; text-align:start; min-width:0;
+}
+.ls-control > svg { color:var(--ls-muted); flex:none }
+.ls-control .ls-toggle { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-height:1.75rem }
+.laika-dropdown .ls-control .ls-placeholder { color:var(--ls-muted) }
+.laika-dropdown .ls-control .ls-clear { color:var(--ls-muted); font-size:1.35rem; line-height:1; padding:.2rem .3rem }
+.ls-control:focus-within,.ls-control:has([aria-expanded=true]) { outline:2px solid var(--ls-accent); outline-offset:1px }
+.ls-control:has([aria-expanded=true]) > svg { transform:rotate(180deg) }
+.ls-control:has([aria-invalid=true]) { border-color:#be4434 }
+.ls-tags { display:flex; min-width:0; flex-wrap:wrap; gap:.3rem }
+.ls-tags:empty { display:none }
+.laika-dropdown .ls-control .ls-tag {
+    padding:.16rem .55rem; background:var(--ls-highlight); color:var(--ls-ink);
+    border-radius:.38rem; font-size:.88rem; font-weight:500; overflow-wrap:anywhere;
+}
+.ls-tag:focus-visible,.ls-clear:focus-visible { outline:2px solid currentColor }
+.laika-dropdown .ls-panel {
+    position:absolute; inset-inline:0; top:calc(100% + .5rem); z-index:25; padding:.6rem;
+    background:var(--ls-bg); border:1px solid var(--ls-border); border-radius:.75rem;
+    box-shadow:0 12px 34px #10253220,0 2px 6px #1025320a; scroll-margin-block:1rem;
+}
+.laika-form .laika-dropdown .ls-panel input[type=search] {
+    width:100%; min-width:0; padding:.5rem .65rem; margin:0;
+    border:1px solid var(--ls-border); border-radius:.42rem; font:inherit;
+    color:inherit; background:var(--ls-bg); outline:none;
+}
+.laika-dropdown .ls-panel input[type=search]:focus { box-shadow:0 0 0 1px var(--ls-accent) }
+.ls-status:not(:empty) { color:var(--ls-muted); font-size:.88rem; padding:.8rem .45rem .25rem }
+.ls-options { max-height:min(16rem,42dvh); overflow:auto; overscroll-behavior:contain; margin-top:.45rem }
+.ls-options:empty { margin:0 }
+.ls-heading { color:var(--ls-muted); font-weight:650; font-size:.81rem; padding:.55rem .55rem .2rem }
+.ls-options [role=option] {
+    display:flex; gap:.5rem; justify-content:space-between; border-radius:.4rem; cursor:pointer;
+    padding:.44rem .65rem; overflow-wrap:anywhere;
+}
+.ls-options [role=group] [role=option] { padding-inline-start:1.1rem }
+.ls-options [aria-selected=true] { font-weight:600 }
+.ls-options [aria-selected=true]::after { content:'✓' }
+.ls-options .ls-active,.ls-options [role=option]:hover { background:var(--ls-highlight) }
+.ls-options [aria-disabled=true] { opacity:.55; cursor:default }
+.ls-options [aria-disabled=true]:hover { background:transparent }
+@media (max-width:42rem) {
+    .laika-dropdown .ls-panel { position:relative; top:auto; margin-top:.5rem; box-shadow:0 3px 10px #10253210 }
+    .ls-options [role=option] { min-height:2.75rem; align-items:center }
+    .laika-form .laika-dropdown .ls-panel input[type=search] { font-size:1rem }
+}

@@ -25,6 +25,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ title|default('App Framework') }}{% endblock %}</title>
+<link rel="stylesheet" href="{{ view.asset().core('css/laika-ui.css') }}">
 <link rel="stylesheet" href="{{ view.asset().core('css/app.css') }}">
 <link rel="stylesheet" href="{{ view.asset().template('css/theme.css') }}">
 </head>
@@ -33,5 +34,6 @@
 <main>{% block content %}{{ content|default('')|raw }}{% endblock %}</main>
 <footer class="site-footer">{% block footer %}Module-first, hook and filter driven.{% endblock %}</footer>
 <script type="module" src="{{ view.asset().core('js/app.js') }}"></script>
+<script type="module" src="{{ view.asset().core('js/laika-ui.js') }}"></script>
 </body>
 </html>

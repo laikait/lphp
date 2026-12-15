@@ -1,0 +1,30 @@
+{
+  "name": "laika-editor-build",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node document.test.mjs",
+    "test:browser": "node browser-test.mjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@tiptap/core": "3.35.2",
+    "@tiptap/extension-highlight": "3.35.2",
+    "@tiptap/extension-image": "3.35.2",
+    "@tiptap/extension-subscript": "3.35.2",
+    "@tiptap/extension-superscript": "3.35.2",
+    "@tiptap/extension-table": "3.35.2",
+    "@tiptap/extension-text-align": "3.35.2",
+    "@tiptap/extension-text-style": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
+    "dompurify": "^3.3.0",
+    "fflate": "0.8.4",
+    "lucide": "^0.577.0",
+    "papaparse": "5.7.2",
+    "turndown": "7.2.5"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.0"
+  }
+}

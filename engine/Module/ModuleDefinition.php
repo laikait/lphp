@@ -86,6 +86,12 @@ final class ModuleDefinition
         );
     }
 
+    public function isEngineFeature(): bool
+    {
+        return \in_array($this->id, ModuleDiscovery::CORE, true)
+            && \basename(\dirname($this->path)) === 'engine';
+    }
+
     public function file(string $relative = ''): string
     {
         return $relative === '' ? $this->path : Path::join($this->path, $relative);

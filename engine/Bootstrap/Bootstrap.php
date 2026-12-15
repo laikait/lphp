@@ -401,7 +401,8 @@ final class Bootstrap
         // when asked for -- see Profiler for why "off" means "not attached"
         // rather than "attached and checking a flag".
         $tracer = new Tracer($settings->bool('observability.trust_incoming_ids', false));
-        $profiler = new Profiler($settings->bool('observability.profile', false));
+        $toolbar = $settings->bool('app.debug') && $settings->bool('observability.toolbar');
+        $profiler = new Profiler($toolbar || $settings->bool('observability.profile', false));
         $report = new Report($tracer, $profiler, $logs, (bool) $settings->get('app.debug', false));
 
         $logs->enrich($tracer->logContext(...));
@@ -543,7 +544,7 @@ final class Bootstrap
             $container->get(ConnectionManager::class),
             $container->get(ModuleRegistry::class),
             $settings->string('database.migrations.table', 'migrations') ?? 'migrations',
-            framework: self::frameworkMigrations($settings, $container->get(ConnectionManager::class)->defaultName()),
+            framework: self::frameworkMigrations($settings, $container->get(ConnectionManager::class)),
         ));
         $container->singleton(SeedRunner::class, static fn(Container $container): SeedRunner => new SeedRunner(
             $container->get(ConnectionManager::class),
@@ -1036,6 +1037,11 @@ final class Bootstrap
             return $response;
         }, 90, 'engine');
 
+        if ($toolbar) {
+            $panel = new \App\Engine\Observability\Toolbar($profiler, $tracer, $modules->registry());
+            $filters->add('response.instance', $panel(...), 94, 'engine');
+        }
+
         // After the security headers, as the very last thing a response goes
         // through: X-Request-Id on every response, and -- when profiling -- the
         // record of what the request cost, measured as late as it can be while
@@ -1416,8 +1422,9 @@ final class Bootstrap
      *
      * @return list<MigrationFile>
      */
-    private static function frameworkMigrations(Config $settings, string $defaultConnection): array
+    private static function frameworkMigrations(Config $settings, ConnectionManager $connections): array
     {
+        $defaultConnection = $connections->isConfigured() ? $connections->defaultName() : null;
         $table = static fn(string $key, string $default): string => $settings->string($key, $default) ?? $default;
         $migrations = [];
 
@@ -1485,6 +1492,10 @@ final class Bootstrap
                 '2026_11_29_000000_create_outbox_jobs',
                 new QueueTableMigration(Outbox::TABLE, forOutbox: true),
             );
+        }
+
+        if ($settings->bool('settings.enabled')) {
+            $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, '2026_12_14_000001_create_settings', new \App\Engine\Settings\SettingsMigration(), $defaultConnection);
         }
 
         if ($settings->bool('workflows.enabled')) {

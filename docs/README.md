@@ -19,7 +19,9 @@ release changes, and [STABILITY.md](../STABILITY.md) lists public contracts.
 | When you want to | Start here |
 |---|---|
 | Build pages and administer access | [Pages and forms](guides/pages-and-forms.md) · [Navigation menus](guides/navigation.md) · [Users and permissions](guides/users-and-permissions.md) |
+| Build forms, sortable tables and downloads | [Forms and data tables](guides/forms-and-tables.md) |
 | Add interface icons, logos, and flags | [SVG icons](guides/icons.md) |
+| Manage feature activation and optional services | [Engine services](guides/engine-services.md) |
 | Add accounts, workspace isolation, CSV transfers, or an inbox | [Starter modules](guides/starter-modules.md) |
 | Expose an API or accept webhooks | [JSON APIs](guides/json-apis.md) · [Reliable writes and webhooks](guides/reliable-writes.md) |
 | Store data and protect changes | [Storing data](guides/storing-data.md) · [Audit history and optimistic locking](guides/reliable-writes.md#audit-history-and-optimistic-locking) · [Database backups](guides/backups.md) |

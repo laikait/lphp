@@ -73,11 +73,8 @@ use App\Engine\System\Cron\ScheduleRunJob;
  * Almost every one of them answers a question that is otherwise expensive to
  * answer -- what loaded, what routes exist, where templates are searched.
  * nginx:make writes web server configuration, which nothing in the framework
- * reads. module:make is the one generator, and it writes the one file a module
- * requires, exactly as modules.md documents it, plus the starter files --with asks for. A make:something command writes
- * a file whose shape the framework then quietly depends on, and scaffolding is
- * how a framework stops being a library you call and starts being a thing you
- * live inside; so there is no make:controller, and module:make adds no folder unless asked.
+ * reads. module:make writes a new module and the requested starter files.
+ * Individual make commands add files without rewriting module.php.
  */
 final class CoreCommands
 {
@@ -103,6 +100,53 @@ final class CoreCommands
             ->option('user', 'Act as this user, by login or id. Without one, the client is a guest.')
             ->note('stdout carries the protocol only. Point the MCP client at: php laika mcp:stdio --user=<login>');
 
+        $commands->add('engine:list', \App\Engine\Developer\EngineCommand::class)
+            ->withoutModules()
+            ->describe('List installed engine features.');
+
+        $commands->add('engine:status', \App\Engine\Developer\EngineCommand::class)
+            ->withoutModules()
+            ->describe('Show activation and migration files for an engine feature.')
+            ->argument('name', 'Feature or module ID.');
+
+        $commands->add('engine:check', \App\Engine\Developer\EngineCommand::class)
+            ->withoutModules()
+            ->describe('Check module configuration and database readiness.');
+
+        $commands->add('engine:enable', ModuleToggleCommand::class)
+            ->withoutModules()
+            ->describe('Enable an engine feature.')
+            ->argument('name', 'Feature or module ID.');
+
+        $commands->add('engine:disable', ModuleToggleCommand::class)
+            ->withoutModules()
+            ->describe('Disable an engine feature.')
+            ->argument('name', 'Feature or module ID.');
+
+        $commands->add('make:migration', \App\Engine\Developer\MakeCommand::class)
+            ->withoutModules()
+            ->describe('Generate a reversible migration in Shared or an application module.')
+            ->option('table', 'Required table name, for example --table=product.')
+            ->option('module', 'Application module ID, defaults to Shared.');
+
+        foreach ([
+            'make:http' => ['an HTTP handler', 'ShowProduct'],
+            'make:command' => ['a CLI command', 'SyncProducts'],
+            'make:contract' => ['a PHP contract', 'ProductStore'],
+            'make:model' => ['a model', 'Product'],
+            'make:template' => ['a PHP template', 'product-list'],
+            'make:seeder' => ['a database seeder', 'products'],
+            'make:asset' => ['a CSS stylesheet', 'products'],
+            'make:lang' => ['a translation file', 'en'],
+        ] as $name => [$part, $example]) {
+            $commands->add($name, \App\Engine\Developer\MakeCommand::class)
+                ->withoutModules()
+                ->describe("Create $part in an existing application module.")
+                ->argument('item', "Name, for example $example.", required: false)
+                ->option('name', "Alternative to a positional name, e.g. --name=$example.")
+                ->option('module', 'Application module ID, defaults to Shared.');
+        }
+
         $commands->add('module:list', ModuleListCommand::class)
             ->describe('List discovered modules, in the order they load.')
             ->note('The order is load order, which is what decides whose hook runs first at equal priority.');
@@ -122,8 +166,8 @@ final class CoreCommands
         $commands->add('module:make', ModuleMakeCommand::class)
             ->describe('Create modules/<name>/module.php, the one file a module needs.')
             ->argument('name', 'Billing, or Plugins/Billing to put it in a group folder. The module id is the last part.')
-            ->option('with', 'Also create: http, model, database, seeder, templates, assets, lang, or all (comma-separated).')
-            ->note('Writes module.php only and never overwrites. A grouped module loads once modules/<Group> is in modules.paths: it creates config/modules.php for that, or tells you what to add to an existing one.');
+            ->option('with', 'Also create: http, command, contract, model, database, seeder, templates, assets, lang, or all (comma-separated).')
+            ->note('Creates only requested files and never overwrites. A grouped module loads once modules/<Group> is in modules.paths: it creates config/modules.php for that, or tells you what to add to an existing one.');
 
         $commands->add('serve', ServeCommand::class)
             ->describe('Run the development server in the foreground, like composer serve.')

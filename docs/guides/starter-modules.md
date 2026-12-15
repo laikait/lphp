@@ -1,14 +1,14 @@
 # Accounts, Workspaces, Transfers, and Notifications
 
-These starters live under `modules/`. Each is opt-in, so a fresh
-installation works without their routes, tables, or services. Use the
-commands for the modules you want.
+Accounts, Workspaces, Transfers and Notifications ship in `engine/`.
+Workspaces supplies the workspace-specific CSV handlers. Each feature
+is opt-in. Enable only the ones your application uses.
 
 ```bash
-php laika module:enable Accounts
-php laika module:enable Workspaces
-php laika module:enable Transfers
-php laika module:enable Notifications
+php laika engine:enable Accounts
+php laika engine:enable Workspaces
+php laika engine:enable Transfers
+php laika engine:enable Notifications
 ```
 
 The commands save local activation settings. Use the matching PHP files
@@ -20,6 +20,20 @@ The starters use the default SQL connection. Configure `DB_DSN` or
 If the application uses a config or discovery cache, run `php laika cache:clear`
 after deployment and rebuild those caches as usual. Use `php laika module:list`
 and `php laika route:list` to confirm what is active.
+
+The three SQL engine features run their migrations on the default connection.
+Use `php laika migrate --pretend` to preview pending SQL, then `php laika migrate`
+and `php laika migrate:status` during deployment. A second run skips recorded
+migrations. Disabling a feature retains its data. Keep Transfers, the outbox
+and the inbox on this connection so export completion and notification delivery
+can commit together.
+
+To provide your own HTTP interface, set `'routes' => false` in the corresponding
+`config/Accounts.php`, `config/Notifications.php` or `config/Transfers.php`.
+The feature still registers its services, commands and migrations. The default
+is `true`. Supply the named routes you use for links, including `accounts.accept`
+for `accounts:bootstrap`. An export notification without a registered
+`transfers.download` route has no link.
 
 Every starter endpoint has a route name. Pass the name and any path
 parameters to `url()`, for example
@@ -170,7 +184,9 @@ affected account to sign in again. Code-defined role names such as
 return ['enabled' => true];
 ```
 
-Workspaces works with either Accounts or your application's `UserProvider`.
+Inject `App\Engine\Workspaces\Workspaces` to use the service. Set `'routes' => false`
+to use it without publishing its HTTP endpoints. Workspaces accepts either
+Accounts or your application's `UserProvider`.
 Invitations are bound to an identity's `email` attribute and require
 `email_verified` to be `true`. The workspace creator becomes its owner.
 Owners manage membership. Editors can read and write records and start
@@ -280,7 +296,7 @@ For application-specific types, define `imports` and `exports` maps in
 `config/Transfers.php`. Map each name to `['scope' => 'account', 'handler'
 => YourClass::class]` or use `'workspace'` for tenant data. Import handlers
 implement `App\Engine\Workflow\CsvImport`. Export handlers implement
-`App\Modules\Transfers\CsvExport` and yield a header followed by CSV rows.
+`App\Engine\Transfers\CsvExport` and yield a header followed by CSV rows.
 Use the supplied identity and tenant scope to authorize and filter records
 in those handlers. Account-scoped transfers require `transfers.use`.
 Assign the supplied `transfers.user` role through your provider or set
@@ -318,7 +334,7 @@ the requester in the same transaction that marks the export ready. The
 notification links to the authorized download endpoint. Each export has
 a stable notification key, so retrying the job keeps one inbox entry.
 
-Modules can inject `App\Modules\Notifications\Notifications` when they
+Modules can inject `App\Engine\Notifications\Notifications` when they
 declare a dependency on Notifications. To send a message, pass the
 recipient's identity ID, a plain-text title and message, and optionally a
 named local route. Use a stable, namespaced key when an operation can retry.
@@ -334,11 +350,10 @@ $inbox->send(
 );
 ```
 
-## Disable or remove a starter
+## Disable a feature
 
 Run `php laika module:disable Accounts` or substitute the relevant module ID.
-The next boot skips its routes and services. Shut down or drain queued work owned by the module before removing
-its directory. Clean up transfer files before removing Transfers and retain
+Drain queued work before disabling a feature. The next boot skips its routes and services. Clean up transfer files before removing Transfers and retain
 or archive application data as appropriate. Run any intended migration
 rollback while its module and migration files are still active. Refresh
 cached config and module discovery after removal.

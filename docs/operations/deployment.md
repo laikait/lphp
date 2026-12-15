@@ -13,8 +13,9 @@ stuck — is in [Running in production](running.md).
 
 ## The one rule: serve `public/` only
 
-`public/` holds three things: `index.php`, its `.htaccess`, and the
-application's own `assets/`. Everything else — `engine/`, `modules/`, `config/`,
+`public/` holds `index.php`, its `.htaccess`, the application's own `assets/`
+and optionally [public editor images](../guides/forms-and-tables.md#editor-image-library)
+in `uploads/images/`. Everything else — `engine/`, `modules/`, `config/`,
 `vendor/`, `.env`, `system/` — is one level **above** it.
 
 That is the whole protection. A file the web server cannot see cannot be
@@ -22,7 +23,7 @@ downloaded, so there is no list of folders to deny and nothing to forget to add
 to such a list. If `engine/` were reachable, anyone could read your source; if
 `.env` were, they could read your database password.
 
-Two tests keep it that way: an architecture test allows only those three entries
+An architecture test checks the allowed entries and image file types
 in `public/`, and `php laika security:check` fails if a second PHP file appears
 there.
 

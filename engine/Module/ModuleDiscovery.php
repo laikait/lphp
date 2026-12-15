@@ -27,6 +27,8 @@ use App\Engine\Support\Path;
  */
 final class ModuleDiscovery
 {
+    public const CORE = ['Accounts', 'Collaboration', 'Icons', 'Notifications', 'Transfers', 'Workspaces'];
+
     /**
      * @param list<string> $roots directories of modules, or a module directory itself; relative
      *                            to the base path or absolute
@@ -96,12 +98,23 @@ final class ModuleDiscovery
     public function scan(): array
     {
         $found = [];
-
+        $fallbacks = [];
         foreach ($this->roots() as $root) {
+            // The default module tree includes its engine features. Projects
+            // with a selective list can keep using modules/<id> as a root.
+            $directory = \basename($root);
             if (\is_file(Path::join($root, 'module.php'))) {
-                $found[] = $this->module($root, \basename($root));
+                $found[] = $this->module($root, $directory);
 
                 continue;
+            }
+
+            if ($directory === 'modules') {
+                foreach (self::CORE as $id) {
+                    $fallbacks[$id] ??= Path::join(\dirname($root), 'engine', $id);
+                }
+            } elseif (\basename(\dirname($root)) === 'modules' && \in_array($directory, self::CORE, true)) {
+                $fallbacks[$directory] = Path::join(\dirname($root, 2), 'engine', $directory);
             }
 
             foreach ($this->entries($root) as $entry) {
@@ -110,6 +123,17 @@ final class ModuleDiscovery
                 if (\is_dir($path) && \is_file(Path::join($path, 'module.php'))) {
                     $found[] = $this->module($path, $entry);
                 }
+            }
+        }
+
+        // A seeded application copy may contain local edits. Keep it active
+        // until the application explicitly retires it during the upgrade.
+        foreach ($found as $definition) {
+            unset($fallbacks[$definition->id]);
+        }
+        foreach ($fallbacks as $id => $path) {
+            if (\is_file(Path::join($path, 'module.php'))) {
+                $found[] = $this->module($path, $id);
             }
         }
 

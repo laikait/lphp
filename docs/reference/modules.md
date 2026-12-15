@@ -28,7 +28,13 @@ digits and underscores, because it is also the PHP namespace segment
 every other module and may depend on none of them. Put in it only what more
 than one module really needs.
 
-Modules outside `modules/` are added through `modules.paths`, a list of places
+The default `modules` path also discovers the opt-in Accounts, Collaboration, Icons,
+Notifications, Transfers and Workspaces features in `engine/`. Applications with a
+selective path list can include individual entries such as `engine/Icons`.
+A same-ID application copy takes precedence over automatic discovery.
+See [upgrading](../../UPGRADING.md#engine-features) before moving an existing app.
+
+Other modules outside `modules/` are added through `modules.paths`, a list of places
 to look. An entry is either a folder of modules or, if it has a `module.php` of
 its own, a single module:
 
@@ -53,6 +59,8 @@ it by hand. For a module called `Shop`:
 ```
 modules/Shop/
   module.php        the only required file
+  Commands/         CLI commands    App\Modules\Shop\Commands\…
+  Contracts/        interfaces      App\Modules\Shop\Contracts\…
   Http/             handlers        App\Modules\Shop\Http\…
   Model/            models          App\Modules\Shop\Model\…
   Data/             repositories    App\Modules\Shop\Data\…

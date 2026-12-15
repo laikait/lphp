@@ -16,7 +16,7 @@ nothing outside the folder refers to it.
 
 ## What you need
 
-- **PHP 8.2 or newer**, with the `intl`, `json`, `mbstring` and `pdo` extensions.
+- **PHP 8.2 or newer**, with the `dom`, `intl`, `json`, `mbstring` and `pdo` extensions.
   On XAMPP, `intl` is switched off: open `php\php.ini` and remove the `;` in front
   of `extension=intl`.
 - **Composer 2**, PHP's package manager.
@@ -50,12 +50,14 @@ composer check       # coding standard + static analysis + tests
 | Folder | What is in it |
 |---|---|
 | `modules/Shared/` | The home page and other shared application routes. |
-| `modules/Icons/` | The optional [Icons module](modules/Icons/README.md), with SVG artwork and template helpers. |
-| `modules/Accounts/`, `modules/Workspaces/`, `modules/Transfers/` | [Opt-in starters](docs/guides/starter-modules.md) for accounts, workspace isolation, and CSV transfers. |
+| `engine/Icons/` | The optional [Icons module](engine/Icons/README.md), with SVG artwork and template helpers. |
+| `engine/Accounts/`, `engine/Notifications/`, `engine/Transfers/` | [Opt-in SQL features](docs/guides/starter-modules.md) for accounts, inboxes, and CSV transfers. |
+| `engine/Collaboration/` | [Optional shared editor reviews](docs/guides/forms-and-tables.md#shared-editor-collaboration), including comments and revisions. |
+| `engine/Workspaces/` | Optional workspace membership and tenant-scoped records. |
 | `modules/<Name>/` | Not there yet. Each module you write is a folder here, named whatever you like — `modules/Billing/`, `modules/Stripe/` — with a `module.php`. |
 | `templates/` | The site's pages: a layout, the home page and the error pages, as Twig files. |
 | `config/` | Your settings, as PHP files. Empty until you need one. |
-| `engine/` | The framework itself. You do not edit it. |
+| `engine/` | The framework and [optional engine services](docs/guides/engine-services.md). You do not edit it. |
 | `public/` | The only folder the web server may serve: `index.php` and public assets. |
 | `system/` | Files the framework writes: logs, caches, sessions. |
 

@@ -75,6 +75,19 @@ namespace beats a shorter one.
 
 | Class or namespace | Level | Notes |
 |---|---|---|
+| `App\Engine\Accounts\*` | Experimental | Opt-in engine feature |
+| `App\Engine\Icons\*` | Experimental | Opt-in engine feature |
+| `App\Engine\Activity\*` | Experimental | Optional framework services |
+| `App\Engine\Developer\*` | Experimental | Optional framework services |
+| `App\Engine\Media\*` | Experimental | Optional framework services |
+| `App\Engine\Presentation\*` | Experimental | Optional framework services |
+| `App\Engine\Realtime\*` | Experimental | Optional framework services |
+| `App\Engine\Settings\*` | Experimental | Optional framework services |
+| `App\Engine\Tenancy\*` | Experimental | Optional framework services |
+| `App\Engine\Collaboration\*` | Experimental | Opt-in engine feature |
+| `App\Engine\Notifications\*` | Experimental | Opt-in engine feature |
+| `App\Engine\Transfers\*` | Experimental | Opt-in engine feature |
+| `App\Engine\Workspaces\*` | Experimental | Opt-in engine feature |
 | `App\Engine\Asset\*` | Internal | |
 | `App\Engine\Asset\AssetException` | Stable | |
 | `App\Engine\Asset\AssetKind` | Stable | |

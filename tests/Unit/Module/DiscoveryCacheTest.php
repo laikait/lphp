@@ -224,7 +224,7 @@ final class DiscoveryCacheTest extends TestCase
         $good = ModuleDefinition::create($this->root . '/modules/Shared', 'Shared')->toArray();
         $bad = [...$good, 'id' => 'Broken', 'assets' => 'yes'];
 
-        $this->writeCacheFile(\var_export(['roots' => $this->discovery()->roots(), 'modules' => [$good, $bad]], true));
+        $this->writeCacheFile(\var_export(['core' => ModuleDiscovery::CORE, 'roots' => $this->discovery()->roots(), 'modules' => [$good, $bad]], true));
 
         $registry = new ModuleRegistry();
 

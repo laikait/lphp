@@ -49,7 +49,7 @@ final class MigrationFile
      *
      * @return list<self>
      */
-    public static function in(ModuleDefinition $module): array
+    public static function in(ModuleDefinition $module, ?string $connection = null): array
     {
         $directory = $module->file(self::DIRECTORY);
 
@@ -69,7 +69,7 @@ final class MigrationFile
                 throw MigrationException::badName($module->id, \basename($path));
             }
 
-            $files[] = new self($module->id, $name, $path);
+            $files[] = new self($module->id, $name, $path, connection: $connection);
         }
 
         return $files;

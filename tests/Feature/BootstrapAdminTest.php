@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature;
 
+use App\Engine\Accounts\Accounts;
 use App\Engine\Bootstrap\Bootstrap;
 use App\Engine\Cli\Output;
 use App\Engine\Core\Application;
@@ -12,7 +13,6 @@ use App\Engine\Database\ConnectionManager;
 use App\Engine\Http\Request;
 use App\Engine\Security\Csrf;
 use App\Engine\Security\Signer;
-use App\Modules\Accounts\Accounts;
 use App\Tests\Support\TestCase;
 
 final class BootstrapAdminTest extends TestCase

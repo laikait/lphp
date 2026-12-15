@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature;
 
+use App\Engine\Accounts\AccountRoles;
+use App\Engine\Accounts\Accounts;
 use App\Engine\Auth\AccessRegistry;
 use App\Engine\Auth\Authorizer;
 use App\Engine\Auth\Capability;
@@ -25,6 +27,8 @@ use App\Engine\Http\Request;
 use App\Engine\Http\Response;
 use App\Engine\Http\StreamResponse;
 use App\Engine\Http\UploadedFile;
+use App\Engine\Migration\Migrator;
+use App\Engine\Notifications\Notifications;
 use App\Engine\Outbox\Outbox;
 use App\Engine\Queue\JobOutcome;
 use App\Engine\Queue\Worker;
@@ -32,10 +36,9 @@ use App\Engine\Queue\WorkerOptions;
 use App\Engine\Routing\Router;
 use App\Engine\Security\Csrf;
 use App\Engine\Storage\Storage;
-use App\Modules\Accounts\AccountRoles;
-use App\Modules\Accounts\Accounts;
-use App\Modules\Notifications\Notifications;
-use App\Modules\Transfers\Transfers;
+use App\Engine\Transfers\RunTransfer;
+use App\Engine\Transfers\Transfers;
+use App\Engine\Workflow\CsvImports;
 use App\Tests\Support\TestCase;
 
 final class StarterModulesTest extends TestCase
@@ -60,11 +63,58 @@ final class StarterModulesTest extends TestCase
             'storage' => ['disks' => ['transfer-test' => ['driver' => 'memory']]],
             'workflows' => ['enabled' => true],
             'Accounts' => ['enabled' => true],
+            'Collaboration' => ['enabled' => true],
             'Workspaces' => ['enabled' => true],
             'Transfers' => ['enabled' => true, 'disk' => 'transfer-test'],
             'Notifications' => ['enabled' => true, 'page_size' => 1],
         ])->boot();
         $this->migrate($this->app);
+    }
+
+    public function test_database_features_can_run_without_routes_and_keep_the_original_migration_ids(): void
+    {
+        $options = ['enabled' => true, 'routes' => false];
+        $app = $this->shippedApplication([
+            'Accounts' => $options,
+            'Notifications' => $options,
+            'Transfers' => $options,
+            'Workspaces' => $options,
+            'workflows' => ['enabled' => true],
+            'database' => ['default' => 'main', 'connections' => [
+                'main' => ['dsn' => 'sqlite::memory:'],
+                'reports' => ['dsn' => 'sqlite::memory:'],
+            ]],
+        ])->boot();
+        $container = $app->container();
+        $router = $container->get(Router::class);
+        foreach (['accounts.sign-in', 'social.callback', 'notifications.index', 'transfers.index', 'workspaces.index'] as $name) {
+            self::assertNull($router->route($name));
+        }
+        $migrator = $container->get(Migrator::class);
+        $migrator->migrate();
+        $ids = \array_column($migrator->status(), 'id');
+        foreach ([
+            'Accounts:2026_11_30_000100_create_accounts',
+            'Workspaces:2026_11_30_000200_create_workspaces',
+            'Notifications:2026_11_30_000600_create_notifications',
+            'Transfers:2026_11_30_000300_create_transfers',
+        ] as $id) {
+            self::assertContains($id, $ids);
+            self::assertNotContains($id, \array_column($migrator->status('reports'), 'id'));
+        }
+        self::assertSame($container->get(\App\Engine\Workspaces\Workspaces::class), $container->get('App\\Modules\\Workspaces\\Workspaces'));
+        $inbox = $container->get(Notifications::class);
+        self::assertSame($inbox, $container->get('App\\Modules\\Notifications\\Notifications'));
+        $id = $inbox->send('123', 'Title', 'Message');
+        self::assertSame(0, $migrator->migrate());
+        $db = $container->get(ConnectionManager::class)->connection();
+        self::assertTrue($db->table(Notifications::TABLE)->where('id', $id)->exists());
+    }
+
+    public function test_a_transfer_job_queued_before_the_move_retains_its_private_id(): void
+    {
+        $legacy = "O:33:\"App\\Modules\\Transfers\\RunTransfer\":1:{s:37:\"\0App\\Modules\\Transfers\\RunTransfer\0id\";s:3:\"abc\";}";
+        self::assertEquals(new RunTransfer('abc'), \unserialize($legacy));
     }
 
     public function test_shipped_module_routes_are_named_and_can_generate_urls(): void
@@ -103,6 +153,28 @@ final class StarterModulesTest extends TestCase
         ])->status());
         self::assertSame(200, $this->send('member', 'POST', '/accounts/me/sign-out')->status());
         self::assertSame(401, $this->send('member', 'GET', '/accounts/me')->status());
+    }
+
+    public function test_collaboration_routes_require_login_permission_and_csrf(): void
+    {
+        $path = '/editor/collaboration';
+        $read = $path . '?document=demo:forms:story';
+        self::assertSame(401, $this->send('guest', 'GET', $read)->status());
+        $this->createAccount('writer');
+        self::assertSame(403, $this->send('writer', 'GET', $read)->status());
+        $roles = $this->app->container()->get(AccountRoles::class);
+        $roles->save('writers', '{"collaboration":{"view":true,"save":true}}');
+        $roles->grant('writer@example.test', 'writers');
+        self::assertSame(200, $this->send('writer', 'POST', '/accounts/sign-in', [
+            'email' => 'writer@example.test', 'password' => self::PASSWORD,
+        ])->status());
+        self::assertSame(200, $this->send('writer', 'GET', $read)->status());
+        self::assertStringContainsString('demo:forms:story', $this->send('writer', 'GET', '/forms')->body());
+        $body = ['document' => 'demo:forms:story', 'version' => '0', 'action' => 'save', 'content' => '<p>Tea</p>'];
+        self::assertSame(403, $this->app->handle(Request::create('POST', $path, [
+            'cookies' => $this->cookies['writer'], 'body' => $body, 'headers' => ['Accept' => 'application/json'],
+        ]))->status());
+        self::assertSame(1, $this->data($this->send('writer', 'POST', $path, $body))['version']);
     }
 
     public function test_export_notifications_are_private_deduplicated_and_can_be_read(): void
@@ -435,6 +507,11 @@ final class StarterModulesTest extends TestCase
             );
             self::assertSame(202, $response->status(), $response->body());
             $id = $this->id($response);
+            $db = $this->app->container()->get(ConnectionManager::class)->connection();
+            $import = $db->table(Transfers::TABLE)->where('id', $id)->first();
+            self::assertNotNull($import);
+            $db->table(CsvImports::TABLE)->where('id', $import['import_id'])
+                ->update(['handler' => 'App\\Modules\\Transfers\\WorkspaceRecordsImport']);
             $this->processOne();
             $progress = $this->data($this->send('owner', 'GET', '/transfers/' . $id))['progress'];
             self::assertIsArray($progress);

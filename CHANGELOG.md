@@ -13,6 +13,113 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- [Live editing](docs/guides/forms-and-tables.md#optional-live-editing) adds
+  polling, presence, cursors, conflict comparison and optional revision retention.
+  Reviewers can choose individual blocks, resolve and reopen discussions.
+  Authors can see mention and reply notifications.
+- The HTML editor supports SEO form fields, four additional column formulas,
+  more Bengali labels, extensions, custom commands, blocks, shortcuts,
+  lifecycle events and theme selectors.
+- The image library adds thumbnails, replacement, bulk deletion, registered
+  usage counts, configurable upload limits and named storage disks.
+
+- HTML editors support [ordered toolbar groups and per-field interface labels](docs/guides/forms-and-tables.md#editor-commands-and-drafts)
+  with Bengali translations for common controls. Both existing presets remain available.
+- Collaboration tests exercise shared revisions, comments, replies and stale
+  review decisions on each configured database. New browser checks exercise
+  editor controls and large articles in Chrome and Firefox.
+- FormBuilder and DataTable accept [named routes](docs/guides/forms-and-tables.md#named-routes).
+  Form and row actions use the route's HTTP method. Row links and inline
+  edits bind path parameters from matching columns or explicit mappings.
+  Existing local paths remain supported.
+
+- The opt-in [Collaboration engine](docs/guides/forms-and-tables.md#shared-editor-collaboration)
+  adds inline comment threads, tracked proposals, review decisions and
+  server-side revisions with author attribution. Enable it and run its
+  migration only for applications that use shared editor reviews.
+
+- The rich text editor supports image zoom, before-and-after sliders,
+  watermarked copies, gallery reordering, WebP quality and bulk folder moves.
+  Tables gain reordering, cell borders, sticky headers, stacked layouts and
+  column calculations. Authors can number headings, insert notes and
+  references, use Markdown shortcuts and review accessibility, readability,
+  links and search snippets. See [writing and review](docs/guides/forms-and-tables.md#writing-and-review).
+
+- The HTML editor adds opt-in block dragging and actions, right-click menus,
+  a live heading outline and mobile, tablet and desktop preview widths.
+  The [form demo](docs/guides/forms-and-tables.md#editor-commands-and-drafts)
+  enables all four features.
+
+- The [full editor toolbar](docs/guides/forms-and-tables.md#editor-commands-and-drafts)
+  adds slash commands, selection formatting, typography, find and replace,
+  templates, layouts, click-to-load embeds and optional browser drafts.
+  Tables support resizing, styling, sorting and CSV. Image tools add resizing,
+  cropping, links, galleries, sliders and WebP optimization. The editor can
+  import DOCX content and export HTML, Markdown or a printable document.
+
+- The visual editor accepts custom font sizes from 8 to 120 px. A table
+  picker supports custom dimensions and an optional header row. The table
+  toolbar groups row, column and header actions and adds cell background colors.
+
+- The visual editor's **Indent** and **Outdent** buttons now work on paragraphs,
+  headings, multi-block selections and whole lists as well as nested list items.
+
+- The [editor image library](docs/guides/forms-and-tables.md#editor-image-library)
+  supports thumbnail search, multiple uploads, titles, alt text and captions.
+  Select an image to resize it proportionally, wrap text on either side,
+  edit, replace or remove it. Uploads are validated and saved with unique
+  names derived from the original filename in `public/uploads/images/`.
+  In the editor, **Remove image** removes the selected image from the article.
+  In the media library, it permanently deletes the file and metadata after confirmation.
+
+- FormBuilder now offers a [visual HTML editor](docs/guides/forms-and-tables.md#visual-rich-text-editor)
+  with formatting, tables, links, local images, source editing, preview and
+  server-side HTML filtering. Links support opening in a new tab and optional
+  `nofollow`, `noreferrer`, `sponsored` and `ugc` attributes.
+  Form tabs support arrow keys, Home and End.
+  Existing rich text fields keep their Markdown toolbar.
+
+- [Searchable FormBuilder dropdowns](docs/guides/forms-and-tables.md#search-inside-a-dropdown)
+  now open with a focused search box, keyboard navigation, removable tags
+  for multiple selection and visible loading, empty and error messages.
+
+- [Styled date and time pickers](docs/guides/forms-and-tables.md#date-and-time-pickers)
+  add keyboard calendar navigation, local 12-hour or 24-hour time controls
+  and Today, Now and Clear actions to existing FormBuilder fields. Configure
+  the year dropdown per field with `yearRange(backward: 5, forward: 10)`.
+
+- [FormBuilder color controls](docs/guides/forms-and-tables.md#color-controls)
+  support transparency, HEX, RGB and HSL values, custom palettes, recent
+  colors and keyboard controls. Try the calendar swatch at `/forms#schedule`.
+
+- [Grouped select options](docs/guides/forms-and-tables.md#grouped-select-options)
+  support native `optgroup` labels, disabled groups and choices, translation,
+  local search, dependent lists, remote lookups and multiple selection.
+
+- [Advanced forms and tables](docs/guides/forms-and-tables.md#advanced-forms)
+  add conditional and repeatable inputs, searchable and dependent choices,
+  multiple uploads, model prefilling, steps, tabs, editor integration and
+  browser validation. Tables add column controls, saved layouts, ranges,
+  related and computed values, aggregates, groups, row details, inline edits,
+  confirmation prompts, cross-page selection, refresh, printing and XLSX.
+
+- [Forms and data tables](docs/guides/forms-and-tables.md) now support fluent
+  controls, file validation, grid layouts, reusable PHP and Twig views, and
+  optional AJAX. Tables include sorting, search, filters, pagination, row and
+  bulk actions, and CSV and PDF downloads. The original `FormBuilder::render()`
+  and `DataTable::page()` entry points remain available.
+
+- [PDF reports](docs/guides/engine-services.md#pdf-reports) support Twig,
+  PHP and HTML, multi-column tables, repeating headers and footers, logos,
+  page numbering, paper settings, preview, download, storage and binary output.
+  Dompdf is included in production installs. See [PDF setup](UPGRADING.md#pdf-reports).
+
+- Added [experimental engine services](docs/guides/engine-services.md) for
+  feature management, `make:migration --table=product`, activity
+  history, settings, tenant resources, private media, notification channels,
+  SSE and WebSocket publishing, a debug toolbar, schema forms, paginated
+  data tables and PDF reports.
+
 - **Notifications inbox.** An opt-in JSON API lets applications deliver private
   in-app messages, show unread counts, and mark messages as read. It notifies
   the requester when a CSV export finishes. [Notifications](docs/guides/starter-modules.md#notifications)
@@ -40,7 +147,7 @@ public, is in [`STABILITY.md`](STABILITY.md).
   and exports. [Setup](docs/guides/starter-modules.md)
 
 - **SVG Icons module.** Render interface icons, brand logos, flags, and module
-  icons in PHP or Twig. Browse the full catalog at `/icons-demo`.
+  icons in PHP or Twig. Enable `Icons.demo` to browse `/icons-demo`.
   The factory supports semantic aliases, status badges, RTL mirroring, catalog
   brand colors, and same-page SVG sprites for repeated icons.
   See [SVG icons](docs/guides/icons.md).
@@ -69,12 +176,12 @@ public, is in [`STABILITY.md`](STABILITY.md).
   (`Plugins/Billing`: id `Billing`, loaded once `modules/Plugins` is in
   `modules.paths`: the command creates `config/modules.php` when there is none,
   and prints the line to add when there is one). It never overwrites,
-  and a folder differing only by case counts as taken. `--with=http,model,database,seeder,templates,assets,lang`
+  and a folder differing only by case counts as taken. `--with=http,command,contract,model,database,seeder,templates,assets,lang`
   (or `all`) also writes one starter file per part you name (with `http` and
   `database` together, the handler lists the rows of the module's table), and nothing for
-  parts you do not. It is the framework's single
-  generator: there is still no `make:controller` and the architecture test that
-  pins the command list now includes it.
+  parts you do not. [Standalone generators](docs/reference/console.md#add-files-to-an-existing-module)
+  add HTTP handlers, commands, contracts, models, templates, seeders, assets
+  and translations to an existing application module.
 - **OpenAPI descriptions.** Routes with `'openapi' => true` or an array of
   details (summary, tags, path/query/header parameters, a `Schema` body,
   responses) are described as an OpenAPI 3.1 document, with the schemas their
@@ -231,6 +338,14 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Changed
 
+- Form POST requests reserve `_method` for PUT, PATCH and DELETE routing.
+  See [form method overrides](UPGRADING.md#form-method-overrides).
+
+- Accounts, Icons, Notifications, Transfers and Workspaces now ship as opt-in engine
+  features. Existing SQL tables and migration IDs carry over. Applications
+  can disable built-in HTTP routes independently. Enable Icons explicitly
+  and set `Icons.demo` to publish the gallery. [Upgrade steps](UPGRADING.md#engine-features)
+
 - **Accounts owns the bundled OAuth routes.** It provides SQL account links,
   opt-in social registration, and a browser two-factor challenge. The
   provider callback URLs and route names are preserved. Installations using
@@ -245,6 +360,11 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Fixed
 
+- **The form demo now shows the image gallery on local Apache and PHP-FPM installations.**
+  The editor previously offered only a path field outside PHP’s built-in server.
+- **Startup continues when PCRE JIT cannot allocate memory.** PHP logs the
+  warning and runs the regular expression without JIT. Laika can then load
+  `.env` and apply `APP_DEBUG`.
 - **The development server showed a fatal error.** The `server` router started
   with a `#!/usr/bin/env php` line, which the built-in server prints as output,
   so `declare(strict_types=1)` was no longer the first statement. The line is

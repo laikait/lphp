@@ -12,6 +12,7 @@
         "psr/container": "^2.0",
         "twig/twig": "^3.31.1",
         "filp/whoops": "^2.15",
+        "dompdf/dompdf": "^3.1",
         "maxmind-db/reader": "^1.12"
     },
     "require-dev": {
@@ -23,6 +24,7 @@
         "symfony/filesystem": ">=5.4.0,<5.4.56|>=6.0.0,<6.4.50|>=7.0.0,<7.4.23|>=8.0.0,<8.1.11"
     },
     "suggest": {
+        "ext-gd": "Resize images and create thumbnails with MediaManager.",
         "ext-sodium": "Security\\Encrypter. Bundled with PHP; only needed if it was switched off.",
         "predis/predis": "Required when rate-limit counters or scheduler locks use Redis."
     },

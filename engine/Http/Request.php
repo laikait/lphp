@@ -230,6 +230,14 @@ final class Request
         bool $bodyTooLarge = false,
     ): self {
         $uri = \is_string($server['REQUEST_URI'] ?? null) ? $server['REQUEST_URI'] : '/';
+        // Only HTML form POST bodies can override the verb. Resolve before routing.
+        $override = $parsedBody['_method'] ?? null;
+        $contentType = \strtolower(\trim(\explode(';', $headers['content-type'] ?? '')[0]));
+        $formPost = $method === 'POST' && \in_array($contentType, ['multipart/form-data', 'application/x-www-form-urlencoded'], true);
+        if ($formPost && !$bodyTooLarge && \in_array($override, ['PUT', 'PATCH', 'DELETE'], true)) {
+            $method = $override;
+            unset($parsedBody['_method']);
+        }
         $resolvedBase = $basePath ?? self::deriveBasePath($server);
 
         return new self(

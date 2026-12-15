@@ -153,6 +153,20 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 |---|---|
 | `about` | Summarise this application: version, modules, routes, connections. |
 | `help` | List the available commands, or explain one of them. |
+| `engine:list` | List installed engine features, state and migration count. |
+| `engine:status <name>` | Inspect one engine feature. |
+| `engine:enable <name>` | Activate an engine feature after dependency checks. |
+| `engine:disable <name>` | Disable an engine feature and retain its tables. |
+| `engine:check` | Check configuration, dependencies and pending migrations. |
+| `make:http ShowProduct` | Create `Http/ShowProduct.php` with an invokable request handler. |
+| `make:command SyncProducts` | Create `Commands/SyncProducts.php` with an invokable CLI command. |
+| `make:contract ProductStore` | Create the interface `Contracts/ProductStore.php`. |
+| `make:model Product` | Create `Model/Product.php` with a nullable integer identity. |
+| `make:template product-list` | Create `Templates/product-list.php`. |
+| `make:asset products` | Create `assets/css/products.css`. |
+| `make:lang en` | Create `lang/en.php`. |
+| `make:seeder products` | Create `Database/Seeders/products.php` with a seed method to fill in. |
+| `make:migration --table=product` | Generate a reversible migration in Shared or the requested `--module`. |
 | `module:list` | Discovered modules, in the order they load. |
 | `module:enable <name>` | Activate an installed module on this installation. |
 | `module:disable <name>` | Deactivate an installed module while keeping its files and database tables. |
@@ -239,17 +253,41 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | `mcp:list` | Every MCP tool, resource and prompt, its module and who may use it. |
 | `mcp:stdio` | Serve MCP over stdin and stdout, as a user, for a local client. |
 
-**Only `module:make` generates code**, and an architecture test pins that list.
-`nginx:make` writes a file, but it is web server configuration that nothing in
-the framework reads.
+### Add files to an existing module
 
-A `make:something` command writes a file whose shape the framework then quietly
-depends on, and that shape is undocumented because the generator *is* the
-documentation. It is how a framework stops being a library you call and becomes
-a thing you live inside. So `module:make` writes the `module.php` that
-[Modules: Start a new module](modules.md#start-a-new-module) documents line for
-line, plus only the starter files you name with `--with`: nothing is created for
-later.
+The `make:*` commands target Shared by default. Use the module ID for a
+grouped module too. For example, after creating `Plugins/Billing`, run
+
+```bash
+php laika make:http ShowInvoice --module=Billing
+php laika make:command --name=SyncInvoices --module=Billing
+php laika make:contract InvoiceStore --module=Billing
+php laika make:model Invoice --module=Billing
+php laika make:template invoice --module=Billing
+php laika make:migration --table=invoice --module=Billing
+```
+
+Use a positional name or `--name` for each starter except migrations, which
+use `--table`. Class and interface names start with an uppercase letter.
+Seeder names use lowercase letters, digits and underscores. Each command
+creates one file and leaves existing files alone. Engine features are read-only.
+Clear a warm discovery cache when adding the first template, asset or language
+directory to a module.
+
+Choose the URL and command name in the existing `module.php`. For example,
+add these declarations inside its setup closure for `Plugins/Billing`.
+
+```php
+$module->routes(static function (\App\Engine\Routing\RouteCollector $routes): void {
+    $routes->get('/invoice', \App\Modules\Plugins\Billing\Http\ShowInvoice::class);
+});
+$module->commands(static function (\App\Engine\Cli\CommandCollector $commands): void {
+    $commands->add('billing:sync', \App\Modules\Plugins\Billing\Commands\SyncInvoices::class);
+});
+```
+
+See the [engine guide](../guides/engine-services.md) for feature activation
+and database setup.
 
 ### `module:make`
 
@@ -276,6 +314,8 @@ php laika module:make Billing --with=all
 | Part | Writes |
 |---|---|
 | `http` | `Http/Index.php`, an invokable handler, and a `GET /billing` route in `module.php`. With `database` too, the handler lists the `name` of every row in the module's table (and, with `templates`, hands them to the template as `$rows`) |
+| `command` | `Commands/BillingCommand.php` and a `billing:run` command registered in `module.php` |
+| `contract` | `Contracts/BillingContract.php`, an interface |
 | `model` | `Model/Billing.php`, extending `Model` |
 | `database` | `Database/Migrations/<UTC timestamp>_create_billing_table.php`, a `Reversible` creating `billing` (`id`, `name`, timestamps) |
 | `seeder` | `Database/Seeders/billing.php`, adding one row only if it is absent. Needs `database`, whose table it fills |

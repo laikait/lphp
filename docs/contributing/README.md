@@ -49,8 +49,7 @@ Benchmarks (`composer bench`) are informational and never part of the gate. See
 **Things the framework does not have, on purpose.** No facades, no service
 providers, no middleware, no gates or policies, no form-request objects, no
 Eloquent, Blade or Artisan clone, no global `Controllers/` or `Models/`
-directory, and no `make:*` generator (`module:make`, which writes only the
-documented `module.php` and the starter files `--with` names, is the single exception). Each has an architecture test. A change
+directory. Code generation is limited to module scaffolding and migrations. Each has an architecture test. A change
 that needs one of these is a design discussion first.
 
 **Create only what is used.** No empty directories for later, no interface with
@@ -129,7 +128,7 @@ When you add…
 | **a framework command** | its line in the [command list](../reference/console.md#the-frameworks-own-commands-are-not-special). It must answer a question, not generate code |
 | **an environment variable** | an entry in `.env.example`, with its default and what it means. A test checks |
 | **a configuration key** | a default in `Bootstrap::defaults()`, and documentation on the subsystem's reference page |
-| **a file the web server must never serve** | nothing — keep it out of `public/`. A test allows only `index.php`, `.htaccess` and `assets/` there |
+| **a file the web server must never serve** | Keep it out of `public/`. A test allows only `index.php`, `.htaccess`, `assets/` and public images in `uploads/images/` there. |
 | **a store implementation** | add it to the store type's conformance test; a test fails if a store exists that it does not run |
 | **a persisted format change** (queued jobs, sessions, caches) | the next release must still read what the previous one wrote |
 | **anything user-visible** | a line under `[Unreleased]` in [`CHANGELOG.md`](../../CHANGELOG.md) |

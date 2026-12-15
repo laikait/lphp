@@ -21,6 +21,10 @@ declare(strict_types=1);
 
 use App\Engine\Support\Extensions;
 
+// Composer gets first choice for applications retaining their own starter
+// classes. Existing jobs and integrations can still use the former names.
+spl_autoload_register(App\Engine\Module\LegacyFeature::load(...));
+
 if (!function_exists('add_hook')) {
     /**
      * Listen for an event. Lower priority runs first; equal priorities run in

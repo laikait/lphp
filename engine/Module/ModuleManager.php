@@ -271,14 +271,14 @@ final class ModuleManager
             }
 
             $this->timed('load', $definition->id, function () use ($definition): void {
-                $this->registry->setContext(self::declare($definition));
+                $this->registry->setContext($this->declare($definition));
             });
         }
     }
 
-    private static function declare(ModuleDefinition $definition): ModuleContext
+    private function declare(ModuleDefinition $definition): ModuleContext
     {
-        $context = new ModuleContext($definition);
+        $context = new ModuleContext($definition, $this->config);
         $context->enterStage(ModuleStage::Loading);
 
         /** @var mixed $entry */
@@ -307,7 +307,7 @@ final class ModuleManager
         }
         $this->configureDisabled($preview, $switches);
         foreach ($preview->definitions() as $definition) {
-            $preview->setContext($this->registry->context($definition->id) ?? self::declare($definition));
+            $preview->setContext($this->registry->context($definition->id) ?? $this->declare($definition));
         }
 
         (new DependencyResolver())->resolve($preview->contexts(), $preview->disabledIds());
@@ -346,6 +346,15 @@ final class ModuleManager
         }
 
         return ValidationResult::of($errors);
+    }
+
+    /** Inspect installation switches without running module entry files. */
+    public function inventory(): ModuleRegistry
+    {
+        $this->discover();
+        $this->applyDisabled();
+
+        return $this->registry;
     }
 
     /**

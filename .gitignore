@@ -17,6 +17,7 @@
 /system/Commands/
 # Created on demand by the local disk; uploads and generated files are data.
 /system/Storage/
+/public/uploads/
 # Created by framework:update: copies of the files it replaced, for framework:rollback.
 /system/Backups/
 !/system/Cache/.gitignore
@@ -43,3 +44,6 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 composer.lock
+
+# Optional editor build dependencies
+/tools/editor/node_modules/

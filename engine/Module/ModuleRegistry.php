@@ -274,7 +274,7 @@ final class ModuleRegistry
 
         $contents = "<?php\n\n// Generated module discovery cache, written by cache:warm. Run cache:clear, or delete\n"
             . "// this file, after adding or removing a module. A process with app.debug on ignores it.\n\nreturn "
-            . \var_export(['roots' => $roots, 'modules' => $this->toArray()], true)
+            . \var_export(['core' => ModuleDiscovery::CORE, 'roots' => $roots, 'modules' => $this->toArray()], true)
             . ";\n";
 
         // Write and rename so a concurrent reader never sees a half-written file.
@@ -320,7 +320,7 @@ final class ModuleRegistry
         /** @var mixed $cached */
         $cached = require $file;
 
-        if (!\is_array($cached) || ($cached['roots'] ?? null) !== $roots) {
+        if (!\is_array($cached) || ($cached['core'] ?? null) !== ModuleDiscovery::CORE || ($cached['roots'] ?? null) !== $roots) {
             return false;
         }
 

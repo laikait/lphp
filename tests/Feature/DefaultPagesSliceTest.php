@@ -15,7 +15,7 @@ use App\Tests\Support\TestCase;
 /**
  * What a fresh installation answers, with nothing added to it.
  *
- * The framework ships Shared, Icons, and a default template. These
+ * The framework enables Shared and ships a default template. These
  * tests boot exactly that: no showcase, no fixtures, modules/Plugins/ and
  * modules/Gateways/ absent. What they prove is that such an application has a
  * front page and a 404 page, both rendered by Twig through the default
@@ -44,11 +44,11 @@ final class DefaultPagesSliceTest extends TestCase
 
     // ---- what ships -----------------------------------------------------------
 
-    public function test_the_framework_ships_the_shared_and_icons_modules(): void
+    public function test_only_shared_is_active_by_default(): void
     {
         $registry = $this->shipped()->container()->get(ModuleRegistry::class);
 
-        self::assertSame(['Shared', 'Icons'], $registry->ids());
+        self::assertSame(['Shared'], $registry->ids());
         self::assertDirectoryDoesNotExist($this->basePath('modules/Plugins/Example'));
         self::assertDirectoryDoesNotExist($this->basePath('modules/Gateways/ExampleGateway'));
     }
@@ -61,6 +61,62 @@ final class DefaultPagesSliceTest extends TestCase
         foreach (['home', 'layout', 'errors/404', 'errors/error'] as $name) {
             self::assertSame('twig', $templates->locate($name)->extension, $name);
         }
+    }
+
+    public function test_form_gallery_uses_the_installation_prefix_and_renders_all_examples(): void
+    {
+        $app = $this->shipped(['http' => ['base_path' => '/demo']]);
+        self::assertStringContainsString('href="/demo/forms"', $this->get($app, '/', '/demo')->body());
+        $page = $this->get($app, '/forms', '/demo');
+        self::assertSame(200, $page->status());
+        self::assertSame(8, \substr_count($page->body(), '<form data-laika-form='));
+        self::assertStringContainsString('data-rich="html"', $page->body());
+        self::assertSame(2, \substr_count($page->body(), ' data-searchable'));
+        self::assertStringContainsString('data-placeholder="Select a place"', $page->body());
+        foreach (['action="/demo/forms#profile"', 'data-remote="/demo/forms/options"', '<optgroup label="Fruit">', 'data-section="step"', 'data-drop', 'name="_method" value="PATCH"', 'name="_token"', '/demo/assets/template/css/forms.css'] as $fragment) {
+            self::assertStringContainsString($fragment, $page->body());
+        }
+    }
+
+    public function test_local_gallery_exposes_the_library_on_any_php_server_under_the_installation_prefix(): void
+    {
+        $app = $this->shipped(['http' => ['base_path' => '/lphp']]);
+        foreach (['localhost' => '127.0.0.1', 'localhost:8080' => '::1', 'lphp.test' => '127.0.0.1'] as $host => $address) {
+            $options = ['headers' => ['Host' => $host], 'server' => ['REMOTE_ADDR' => $address, 'SCRIPT_NAME' => '/lphp/index.php']];
+            $page = $app->handle(Request::create('GET', '/lphp/forms', $options));
+            self::assertStringContainsString('data-image-library="/lphp/forms/images"', $page->body());
+            self::assertSame(200, $app->handle(Request::create('GET', '/lphp/forms/images', $options))->status());
+            self::assertSame(403, $app->handle(Request::create('POST', '/lphp/forms/images', $options))->status());
+        }
+        foreach (['localhost' => '192.0.2.10', 'example.org' => '127.0.0.1'] as $host => $address) {
+            $options = ['headers' => ['Host' => $host], 'server' => ['REMOTE_ADDR' => $address, 'SCRIPT_NAME' => '/lphp/index.php']];
+            self::assertStringNotContainsString('data-image-library=', $app->handle(Request::create('GET', '/lphp/forms', $options))->body());
+            self::assertSame(403, $app->handle(Request::create('GET', '/lphp/forms/images', $options))->status());
+        }
+    }
+
+    public function test_gallery_search_and_dependent_lookup_use_sample_data(): void
+    {
+        $app = $this->shipped();
+        $response = $this->get($app, '/forms/options?parent=dhaka&search=gul');
+        self::assertSame(200, $response->status());
+        self::assertSame(['Dhaka' => ['gulshan' => 'Gulshan']], \json_decode($response->body(), true, 512, JSON_THROW_ON_ERROR));
+        $empty = $this->get($app, '/forms/options?parent=sylhet&search=gul');
+        self::assertSame(200, $empty->status());
+        self::assertSame([], \json_decode($empty->body(), true, 512, JSON_THROW_ON_ERROR));
+        self::assertSame(400, $this->get($app, '/forms/options?parent=unknown')->status());
+        $search = $app->handle(Request::create('GET', '/forms?example=search&keyword=zinda', ['headers' => ['X-Requested-With' => 'XMLHttpRequest']]));
+        self::assertSame(['message' => 'Zindabazar'], \json_decode($search->body(), true, 512, JSON_THROW_ON_ERROR));
+    }
+
+    public function test_form_gallery_write_keeps_csrf_protection(): void
+    {
+        self::assertSame(403, $this->get($this->shipped(), '/forms/images')->status());
+        self::assertSame(403, $this->shipped()->handle(Request::create('POST', '/forms/images'))->status());
+        self::assertSame(403, $this->get($this->shipped(), '/forms/attachments')->status());
+        self::assertSame(403, $this->shipped()->handle(Request::create('POST', '/forms/attachments'))->status());
+        $response = $this->shipped()->handle(Request::create('POST', '/forms', ['body' => ['example' => 'confirm', '_method' => 'DELETE', 'confirmation' => 'REMOVE']]));
+        self::assertSame(403, $response->status());
     }
 
     // ---- the home page --------------------------------------------------------
