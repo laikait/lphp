@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Engine\Presentation;
 
 use App\Engine\Http\Request;
-use App\Engine\Schema\Schema;
 use App\Engine\Routing\Router;
+use App\Engine\Schema\Schema;
 use App\Engine\Security\Csrf;
 use App\Engine\Template\TemplateManager;
 
