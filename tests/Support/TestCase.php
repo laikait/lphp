@@ -39,13 +39,13 @@ abstract class TestCase extends PHPUnitTestCase
 
         foreach ($entries as $entry) {
             if ($entry->isDir() && !$entry->isLink()) {
-                \rmdir($entry->getPathname());
+                @\rmdir($entry->getPathname());
             } else {
-                \unlink($entry->getPathname());
+                @\unlink($entry->getPathname());
             }
         }
 
-        \rmdir($root);
+        @\rmdir($root);
     }
 
     protected function basePath(string $relative = ''): string

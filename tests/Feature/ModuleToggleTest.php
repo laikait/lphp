@@ -73,7 +73,10 @@ final class ModuleToggleTest extends TestCase
         foreach ($discovery->scan() as $definition) {
             $features->add($definition);
         }
-        self::assertSame($this->base . '/modules/Accounts', $features->definition('Accounts')?->path);
+        self::assertSame(
+            \str_replace('\\', '/', $this->base . '/modules/Accounts'),
+            \str_replace('\\', '/', (string) $features->definition('Accounts')?->path),
+        );
     }
 
     public function test_changes_with_unsatisfied_dependencies_leave_the_previous_state(): void
