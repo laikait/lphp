@@ -19,7 +19,8 @@ export function embedSource(href) {
     return null;
 }
 
-export function enhanceArticle(root) {
+export function enhanceArticle(root, {translate: t = key => key} = {}) {
+    if (root.querySelector("pre code,[data-le=equation]")) import(new URL("./laika-render.js",import.meta.url).href).then(module=>module.decorate(root)).catch(()=>{});
     for (const table of root.querySelectorAll('table')) {
         if (table.querySelector('colgroup') || !table.querySelector('[colwidth]')) continue;
         const group = document.createElement('colgroup');
@@ -45,14 +46,14 @@ export function enhanceArticle(root) {
         const list = make('ol');
         const section = make('section');
         section.className = 'le-references';
-        section.append(make('strong', 'Notes and references'), list);
+        section.append(make('strong', t('Notes and references')), list);
         notes.forEach((note, i) => {
             const text = note.textContent;
             const jump = make('button', '[' + (i + 1) + ']');
             jump.title = text;
             const back = make('button', '↩');
-            back.setAttribute('aria-label', 'Back to note ' + (i + 1));
-            const item = make('li', (note.dataset.note === 'reference' ? 'Source · ' : '') + text + ' ');
+            back.setAttribute('aria-label', t('Back to note') + ' ' + (i + 1));
+            const item = make('li', (note.dataset.note === 'reference' ? t('Source') + ' · ' : '') + text + ' ');
             item.append(back);
             list.append(item);
             jump.onclick = () => back.focus();
@@ -70,7 +71,7 @@ export function enhanceArticle(root) {
         if (hasHeader) first.classList.add('le-labels');
         for (const row of table.rows) {
             for (const cell of row.cells) {
-                cell.dataset.label = (hasHeader && first.cells[cell.cellIndex]?.textContent.trim()) || 'Column ' + (cell.cellIndex+1);
+                cell.dataset.label = (hasHeader && first.cells[cell.cellIndex]?.textContent.trim()) || t('Column') + ' ' + (cell.cellIndex+1);
             }
         }
         const wrap = make('div');
@@ -83,20 +84,20 @@ export function enhanceArticle(root) {
         img.dataset.zoom = '1';
         img.tabIndex = 0;
         img.setAttribute('role', 'button');
-        img.setAttribute('aria-label', 'Zoom ' + (img.alt || img.title || 'image'));
+        img.setAttribute('aria-label', t('Zoom') + ' ' + (img.alt || img.title || t('image')));
         img.onkeydown = e => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); img.click(); }
         };
         img.onclick = () => {
             const dialog = make('dialog');
             dialog.className = 'le-lightbox';
-            dialog.setAttribute('aria-label', img.alt || 'Image preview');
+            dialog.setAttribute('aria-label', img.alt || t('Image preview'));
             const photo = make('img');
             photo.src = img.src;
             photo.alt = img.alt;
-            const stage = make('div'), zoom = make('button','Zoom in'), close = make('button','Close');
+            const stage = make('div'), zoom = make('button',t('Zoom in')), close = make('button',t('Close'));
             zoom.onclick = photo.onclick = () => {
-                zoom.textContent = stage.classList.toggle('le-zoomed') ? 'Fit image' : 'Zoom in';
+                zoom.textContent = stage.classList.toggle('le-zoomed') ? t('Fit image') : t('Zoom in');
             };
             close.onclick = () => dialog.close();
             dialog.onclose = () => dialog.remove();
@@ -113,13 +114,13 @@ export function enhanceArticle(root) {
         const link = node.querySelector('a[href]');
         if (kind === 'accordion') {
             const details = make('details');
-            details.append(make('summary', node.firstElementChild?.textContent || 'Details'), ...[...node.children].slice(1));
+            details.append(make('summary', node.firstElementChild?.textContent || t('Details')), ...[...node.children].slice(1));
             node.replaceChildren(details);
         } else if (kind === 'tabs') {
             const panels = [...node.children].filter(el => el.dataset.le === 'panel');
             const nav = make('div');
             for (const pane of panels) {
-                const tab = make('button', pane.firstElementChild?.textContent || 'Tab');
+                const tab = make('button', pane.firstElementChild?.textContent || t('Tab'));
                 tab.onclick = () => panels.forEach((p, i) => {
                     p.hidden = p !== pane;
                     nav.children[i].setAttribute('aria-pressed', String(p === pane));
@@ -151,22 +152,22 @@ export function enhanceArticle(root) {
             });
             stage.append(...copies);
             control.type = 'range';
-            control.setAttribute('aria-label','Before and after divider');
+            control.setAttribute('aria-label',t('Before and after divider'));
             control.oninput = () => stage.style.setProperty('--split',control.value + '%');
             const labels = make('div');
-            labels.append(make('span',images[0].alt || 'Before'),make('span',images[1].alt || 'After'));
+            labels.append(make('span',images[0].alt || t('Before')),make('span',images[1].alt || t('After')));
             node.replaceChildren(stage, control, labels);
         } else if (kind === 'slider') {
             const rail = make('div');
             rail.append(...node.children);
-            const prev = make('button', '← Previous'), next = make('button', 'Next →');
+            const prev = make('button', t('← Previous')), next = make('button', t('Next →'));
             prev.onclick = () => rail.scrollBy({left: -rail.clientWidth, behavior: 'smooth'});
             next.onclick = () => rail.scrollBy({left: rail.clientWidth, behavior: 'smooth'});
             node.append(rail, prev, next);
         } else if (kind === 'embed' && link) {
             const src = embedSource(link.href);
             if (!src) continue;
-            const load = make('button', 'Load from ' + new URL(src).hostname);
+            const load = make('button', t('Load from') + ' ' + new URL(src).hostname);
             load.onclick = () => {
                 const frame = make('iframe');
                 frame.title = link.textContent;

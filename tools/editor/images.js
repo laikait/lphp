@@ -1,3 +1,4 @@
+import {library as imageLibrary,images as requestImages} from './providers.js';
 import Image from '@tiptap/extension-image';
 import { closeHistory } from '@tiptap/pm/history';
 
@@ -100,7 +101,7 @@ function confirmMedia(editor, batch, replacing = false) {
 }
 
 export function imageDialog(editor, input, isImage) {
-    const endpoint = input.dataset.imageLibrary;
+    const endpoint = imageLibrary(input);
     const current = editor.state.selection.node?.type.name === 'image' ? editor.getAttributes('image') : null;
     const dialog = document.createElement('dialog');
     dialog.className = 'le-dialog le-media';
@@ -167,7 +168,7 @@ export function imageDialog(editor, input, isImage) {
         const batch = items.filter(item => marked.has(item.name));
         try {
             for (const [index, item] of batch.entries()) {
-                status.textContent = 'Moving ' + (index + 1) + ' of ' + batch.length + '…';
+                status.textContent = editor.t('Moving') + ' ' + (index + 1) + ' ' + editor.t('of') + ' ' + batch.length + '…';
                 const data = new FormData();
                 data.set('name', item.name);
                 data.set('action', 'move');
@@ -182,7 +183,7 @@ export function imageDialog(editor, input, isImage) {
         destination.value = '';
         folders.value = folder ? 'folder:' + folder : '-unfiled-';
         render();
-        status.textContent = 'Moved ' + batch.length + ' to ' + (folder || editor.t('Unfiled')) + '.';
+        status.textContent = editor.t('Moved') + ' ' + batch.length + ' → ' + (folder || editor.t('Unfiled')) + '.';
     });
     const upload = get('.le-upload');
     const file = get('input[type=file]');
@@ -264,7 +265,6 @@ export function imageDialog(editor, input, isImage) {
     dialog.onclose = () => {
         controller.abort();
         dialog.remove();
-        if (!editor.isDestroyed) editor.commands.focus();
     };
     function show(index) {
         tabs.forEach((tab, i) => {
@@ -327,7 +327,7 @@ export function imageDialog(editor, input, isImage) {
                 if (marked.has(item.name)) marked.delete(item.name);
                 else marked.add(item.name);
                 tile.setAttribute('aria-pressed', String(marked.has(item.name)));
-                status.textContent = marked.size + ' selected · Leave folder blank to unfile';
+                status.textContent = marked.size + ' ' + editor.t('selected · Leave folder blank to unfile');
             };
             grid.append(tile);
         }
@@ -337,24 +337,15 @@ export function imageDialog(editor, input, isImage) {
             remove.hidden = !move.hidden || !grid.querySelector('[aria-pressed=true]');
             apply.disabled = busy || remove.hidden;
         }
-        status.textContent = !move.hidden ? marked.size + ' selected · Leave folder blank to unfile' : count + ' ' + editor.t(count === 1 ? 'image' : 'images');
+        status.textContent = !move.hidden ? marked.size + ' ' + editor.t('selected · Leave folder blank to unfile') : count + ' ' + editor.t(count === 1 ? 'image' : 'images');
     }
-    async function request(data) {
-        if (data) data.set('_token', input.form.elements.namedItem('_token')?.value || '');
-        const response = await fetch(endpoint, {
-            method: data ? 'POST' : 'GET', body: data, signal: controller.signal,
-            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.message || 'Image request failed. Check access and file size.');
-        return result;
-    }
+    const request = data => requestImages(input,data,controller.signal);
     async function run(task) {
         if (busy) return;
         busy = true;
         update();
         try { await task(); }
-        catch (error) { status.textContent = error.message; }
+        catch (error) { status.textContent = editor.t(error.message); }
         finally { busy = false; update(); }
     }
     function addFiles(files) {
@@ -363,7 +354,7 @@ export function imageDialog(editor, input, isImage) {
             const batch = [...files];
             try {
                 for (const [index, image] of batch.entries()) {
-                    status.textContent = 'Uploading ' + (index + 1) + ' of ' + batch.length + '…';
+                    status.textContent = editor.t('Uploading') + ' ' + (index + 1) + ' ' + editor.t('of') + ' ' + batch.length + '…';
                     if (image.size > limit) throw new Error(editor.t('Image exceeds the upload limit.'));
                     const data = new FormData();
                     data.set('image', image);

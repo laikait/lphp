@@ -32,8 +32,10 @@ let active;
 let nextId = 0;
 
 export function initTemporal(input) {
+    if (input.closest('.laika-temporal')) return;
     const type = input.type;
     if (!['date', 'time', 'datetime-local'].includes(type)) return;
+    input.dataset.temporal = '';
     const hasDate = type !== 'time';
     const hasTime = type !== 'date';
     const title = type === 'date' ? 'Choose date' : type === 'time' ? 'Choose time' : 'Choose date and time';
@@ -43,7 +45,14 @@ export function initTemporal(input) {
     if (label && !label.htmlFor) {
         input.id ||= 'laika-temporal-' + ++nextId;
         label.htmlFor = input.id;
-        label.after(input);
+        if (label.closest('[data-laika-search]')) {
+            const field = document.createElement('span');
+            field.className = 'lt-field';
+            label.before(field);
+            field.append(label, input);
+        } else {
+            label.after(input);
+        }
     }
     input.before(root);
     const row = document.createElement('span');
@@ -139,6 +148,14 @@ export function initTemporal(input) {
         document.addEventListener('pointerdown', outside);
         document.addEventListener('focusin', outside);
         if (keyboard) panel.querySelector('[tabindex="0"]')?.focus({ preventScroll: true });
+        if (panel.closest('.laika-datatable')) {
+            panel.style.insetInlineStart = panel.style.insetInlineEnd = '';
+            const bounds = panel.getBoundingClientRect();
+            if (bounds.right > innerWidth - 12) {
+                panel.style.insetInlineStart = 'auto';
+                panel.style.insetInlineEnd = '0';
+            }
+        }
         panel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
 
@@ -151,7 +168,7 @@ export function initTemporal(input) {
         if (panel.hidden) open();
     });
     input.addEventListener('input', () => close());
-    input.form.addEventListener('reset', () => close());
+    input.form?.addEventListener('reset', () => close());
     root.addEventListener('keydown', event => {
         if (event.key === 'Escape' && !panel.hidden) {
             event.preventDefault();

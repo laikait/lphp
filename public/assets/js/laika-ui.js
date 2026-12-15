@@ -1,4 +1,5 @@
 // Progressive enhancement. The server owns sorting, validation and authorization.
+import { enhanceTable, confirmAction } from './laika-table.js';
 import { initSelect } from './laika-select.js';
 import { initTemporal } from './laika-temporal.js';
 import { initColor } from './laika-color.js';
@@ -41,14 +42,15 @@ function updateBulk(table) {
     }
     const rights = saved ? [...saved.values()] : checked.map(box => box.dataset.laikaAllowed);
     bulk.querySelectorAll('button[type=submit]').forEach((button, index) => {
-        button.disabled = !rights.length || (saved && saved.size > Number(table.dataset.selection)) ||
-            rights.some(list => !list.split(',').includes(String(index)));
+        button.disabled = !bulk.elements.all_matching?.checked && (!rights.length || (saved && saved.size > Number(table.dataset.selection)) ||
+            rights.some(list => !list.split(',').includes(String(index))));
     });
 }
 
 
 
 async function request(root, address, options = {}) {
+    if (!root.dispatchEvent(new CustomEvent('laika:beforeload', {bubbles:true, cancelable:true, detail:{address}}))) return;
     const url = new URL(address, location.href);
     if (url.origin !== location.origin) return;
     clearTimeout(timers.get(root));
@@ -116,7 +118,11 @@ async function request(root, address, options = {}) {
 
 document.addEventListener('click', event => {
     const confirmLink = event.target.closest('[data-laika-table] a[data-confirm]');
-    if (confirmLink && !window.confirm(confirmLink.dataset.confirm)) event.preventDefault();
+    if (confirmLink) {
+        event.preventDefault();
+        confirmAction(confirmLink, () => location.assign(confirmLink.href));
+        return;
+    }
     const link = event.target.closest('a[data-laika-page]');
     const root = link?.closest(interactive);
     if (!root || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -126,11 +132,16 @@ document.addEventListener('click', event => {
 
 document.addEventListener('submit', event => {
     const form = event.target;
-    if (form.closest(tableSelector) && event.submitter?.hasAttribute('data-confirm') && !window.confirm(event.submitter.dataset.confirm)) {
+    if (form.closest(tableSelector) && event.submitter?.hasAttribute('data-confirm') && !approved.delete(event.submitter)) {
         event.preventDefault();
+        const button = event.submitter;
+        confirmAction(button, () => {
+            approved.add(button);
+            try { form.requestSubmit(button); } finally { approved.delete(button); }
+        });
         return;
     }
-    const table = form.matches('[data-laika-search]') && form.closest(interactive);
+    const table = form.matches('[data-laika-search],[data-page-jump]') && form.closest(interactive);
     if (event.defaultPrevented || (!table && !form.matches('[data-laika-form][data-laika-ajax]'))) return;
     event.preventDefault();
     if (!table && pending.has(form)) return;
@@ -161,16 +172,24 @@ document.addEventListener('change', event => {
         table.querySelectorAll('[data-laika-allowed]:enabled').forEach(box => { box.checked = event.target.checked; });
     }
     if (event.target.matches('[data-laika-all], [data-laika-allowed]')) updateBulk(table);
-    if (table.matches(interactive) && event.target.matches('[data-laika-search] :is(select,input[type=date],input[type=number])')) event.target.form.requestSubmit();
+    if (table.matches(interactive) && !event.target.closest('.lt-panel') && event.target.matches('[data-laika-search] :is(select,input[type=date],input[type=number])')) event.target.form.requestSubmit();
 });
 
 function filterKey(table) {
     const url = new URL(table.dataset.current, location.href);
-    for (const name of ['page', 'size', 'sort', 'direction']) url.searchParams.delete(name);
+    for (const name of ['page', 'size', 'sort', 'direction', 'before', 'after']) url.searchParams.delete(name);
     return url.href;
 }
 
+const mounted = new WeakSet();
+const approved = new WeakSet();
+export function mountTable(table) {
+    initTable(table);
+}
+
 function initTable(table, previous) {
+    if (mounted.has(table)) return;
+    mounted.add(table);
     if (+table.dataset.selection && table.querySelector('[data-laika-bulk]')) {
         const saved = previous && filterKey(previous) === filterKey(table) ? selections.get(previous) : new Map();
         selections.set(table, saved);
@@ -180,11 +199,14 @@ function initTable(table, previous) {
         });
         table.querySelector('[data-clear]').onclick = () => {
             saved.clear();
+            const matching = table.querySelector("[name=all_matching]");
+            if (matching?.checked) { matching.checked = false; matching.dispatchEvent(new Event('change',{bubbles:true})); }
             table.querySelectorAll('[data-laika-allowed]').forEach(box => { box.checked = false; });
             updateBulk(table);
         };
     }
     updateBulk(table);
+    table.querySelectorAll('[data-laika-bulk], [data-inline] form, [data-laika-form]').forEach(initForm);
     const options = table.querySelector('[data-customize]');
     if (options) initColumns(table, options, layouts.get(previous));
     const print = table.querySelector('[data-print]');
@@ -192,6 +214,9 @@ function initTable(table, previous) {
         table.classList.add('laika-print');
         try { window.print(); } finally { table.classList.remove('laika-print'); }
     };
+    table.querySelectorAll(':is([data-laika-search],[data-inline]) input:is([type=date],[type=time],[type=datetime-local])').forEach(initTemporal);
+    if (table.hasAttribute('data-grid')) enhanceTable(table, previous, request, updateBulk);
+    table.dispatchEvent(new CustomEvent('laika:mounted', {bubbles:true}));
     const delay = +table.dataset.refresh * 1000;
     if (delay) {
         const refresh = async () => {
@@ -405,7 +430,33 @@ function initPanels(form, type) {
     show(Math.max(0, panels.findIndex(panel => panel.querySelector('[aria-invalid=true]'))));
 }
 
+function initPassword(input) {
+    const wrapper = document.createElement('span');
+    wrapper.className = 'laika-password';
+    const toggle = button('', () => {
+        if (!input.disabled) reveal(input.type === 'password');
+    });
+    if (input.id) toggle.setAttribute('aria-controls', input.id);
+    toggle.innerHTML = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+        + '<g><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></g>'
+        + '<path d="M3 3l18 18M9.5 5.3A10 10 0 0 1 12 5c6.5 0 10 7 10 7s-.9 1.8-2.7 3.6M6 6.9A18 18 0 0 0 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1M10 10a3 3 0 0 0 4 4"/></svg>';
+    function reveal(visible) {
+        input.type = visible ? 'text' : 'password';
+        toggle.title = visible ? input.dataset.hidePassword || 'Hide password' : input.dataset.showPassword || 'Show password';
+        toggle.setAttribute('aria-label', toggle.title);
+    }
+    reveal(false);
+    input.before(wrapper);
+    wrapper.append(input, toggle);
+    input.form.addEventListener('reset', () => reveal(false));
+    input.form.addEventListener('submit', () => reveal(false));
+}
+
+const mountedForms = new WeakSet();
 function initForm(form) {
+    if (mountedForms.has(form)) return;
+    mountedForms.add(form);
+    for (const input of form.querySelectorAll('input[type="password"]')) initPassword(input);
     function validateChoice(input) {
         if (!input.hasAttribute('data-choices')) return;
         const value = input.type === 'number' ? input.valueAsNumber : input.value;

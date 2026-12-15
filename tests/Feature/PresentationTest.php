@@ -412,6 +412,9 @@ final class PresentationTest extends TestCase
             ->date('day')->password('password')->file('image')->required()->email('email')->bind();
         self::assertCount(6, $form->validate());
         self::assertStringNotContainsString('private-value', $form->render());
+        self::assertStringContainsString('for="laika-product-password-0"', $form->render());
+        self::assertStringContainsString('id="laika-product-password-0"', $form->render());
+        self::assertStringContainsString('data-show-password="Show password" data-hide-password="Hide password"', $form->render());
         self::assertStringContainsString('aria-invalid="true"', $form->render());
         $this->expectException(SchemaException::class);
         $form->validated();

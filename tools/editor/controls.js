@@ -62,7 +62,7 @@ export function panel(editor, title, markup, submit, apply) {
         try {
             if (await apply(Object.fromEntries(new FormData(form)), dialog) !== false) dialog.close();
         } catch (error) {
-            notice.textContent = error.message;
+            notice.textContent = editor?.t(error.message) ?? error.message;
         } finally { ok.disabled = false; }
     };
     dialog.append(form);
@@ -81,12 +81,12 @@ export function download(data, type, filename) {
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }
 
-export function report(error) {
-    panel(null, 'Editor', '', null).notice.textContent = error.message;
+export function report(editor, error) {
+    panel(editor, 'Editor', '', null).notice.textContent = editor?.t(error.message) ?? error.message;
 }
 
 // Keep a draft order until the user applies the dialog.
-export function orderList(container, entries, label, remove) {
+export function orderList(editor, container, entries, label, remove) {
     container.classList.add('le-order');
     let source;
     function move(from, to) {
@@ -119,15 +119,15 @@ export function orderList(container, entries, label, remove) {
                 source = undefined;
                 row.classList.remove('le-over');
             };
-            const up = button('Move up', null, () => move(i, i - 1));
-            const down = button('Move down', null, () => move(i, i + 1));
+            const up = button(editor.t('Move up'), null, () => move(i, i - 1));
+            const down = button(editor.t('Move down'), null, () => move(i, i + 1));
             up.disabled = i === 0;
             down.disabled = i === entries.length - 1;
             up.textContent = '↑';
             down.textContent = '↓';
             row.append(element('small', '', '⠿ ' + (i + 1)), element('span', '', label(entry)), up, down);
             if (remove) {
-                const drop = button('Remove from selection', null, () => remove(entry));
+                const drop = button(editor.t('Remove from selection'), null, () => remove(entry));
                 drop.textContent = '×';
                 row.append(drop);
             }

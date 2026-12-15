@@ -13,6 +13,39 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- [Large table pagination](docs/guides/forms-and-tables.md#paginating-millions-of-rows)
+  supports count-free Previous and Next, bidirectional composite cursors,
+  cached or estimated totals, page jumps, navigation presets, bounded virtual
+  scrolling and optional timing and index diagnostics.
+
+- The welcome page shares the gallery design, Laika logo and SVG favicon.
+  The removable Example module owns both galleries and their thirteen routes.
+
+- The new [table gallery](docs/guides/forms-and-tables.md#table-gallery)
+  demonstrates twelve inventory tables. DataTable adds visual cells, filter
+  rules, multiple sort keys, custom layouts, editable rows, bulk selection,
+  summaries, charts, cursor scrolling and scoped exports. Optional integrations
+  support saved views, live refresh, background jobs and scheduled reports.
+
+- Password fields in FormBuilder and the account invitation and reset pages
+  include a keyboard-accessible button to show or hide the password.
+
+- The rich text editor supports equations, syntax highlighting, a draggable
+  block library, print layouts, Word export and image filters.
+- Collaboration adds WebSocket refreshes, offline reconnection, persistent
+  read receipts, mention suggestions, optional inbox and email delivery,
+  and character review for text edits.
+- [Editor presets and standalone mounting](docs/guides/forms-and-tables.md#editor-presets-and-standalone-mounting)
+  include plugin examples and a custom image provider interface.
+
+- Editor release checks now exercise two browser sessions against the PHP
+  collaboration endpoint, S3-compatible uploads, keyboard focus, automated
+  accessibility scans, mobile emulation and Safari on macOS.
+- Bengali editor translations now include help, validation, preview controls
+  and built-in template prompts. Closing the image and table dialogs with
+  Escape restores toolbar focus. Large articles reuse unchanged blocks when
+  synchronizing the HTML field.
+
 - [Live editing](docs/guides/forms-and-tables.md#optional-live-editing) adds
   polling, presence, cursors, conflict comparison and optional revision retention.
   Reviewers can choose individual blocks, resolve and reopen discussions.

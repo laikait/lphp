@@ -1,4 +1,4 @@
-# App Framework
+# ![Laika](public/assets/images/laika.svg) App Framework
 
 A PHP framework for large backend applications: ERP, billing, hosting control
 panels, SaaS backends, admin platforms and API-heavy systems.
@@ -50,6 +50,7 @@ composer check       # coding standard + static analysis + tests
 | Folder | What is in it |
 |---|---|
 | `modules/Shared/` | The home page and other shared application routes. |
+| `modules/Example/` | The removable [form and table galleries](docs/guides/forms-and-tables.md) at `/forms` and `/tables`. |
 | `engine/Icons/` | The optional [Icons module](engine/Icons/README.md), with SVG artwork and template helpers. |
 | `engine/Accounts/`, `engine/Notifications/`, `engine/Transfers/` | [Opt-in SQL features](docs/guides/starter-modules.md) for accounts, inboxes, and CSV transfers. |
 | `engine/Collaboration/` | [Optional shared editor reviews](docs/guides/forms-and-tables.md#shared-editor-collaboration), including comments and revisions. |
@@ -74,9 +75,9 @@ curl -i -H 'Accept: application/json' \
 To replace the home page, declare a `/` route in a module of your own. See
 [The default pages](docs/reference/templates.md#the-default-pages).
 
-There is no example application in `modules/`. The documentation's examples use a
-module called `Example`, which lives in `tests/Fixtures/Showcase/` as a test
-fixture: worth reading, but not part of an installation.
+Run `php laika module:disable Example` to hide both galleries and their welcome
+page links. To remove it permanently, follow the [removal instructions](docs/guides/forms-and-tables.md#remove-the-example-module).
+The separate showcase under `tests/Fixtures/Showcase/` is a test fixture.
 
 ## Updating it later
 

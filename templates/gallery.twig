@@ -1,0 +1,9 @@
+{% extends "layout.twig" %}
+{% block content %}
+    <div class="intro">{% block introduction %}{% endblock %}</div>
+    <div class="gallery">{% block sections %}{% endblock %}</div>
+{% endblock %}
+{% block footer %}Laika Framework <a href="#top">Back to top ↑</a>{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ view.asset().template('js/sections.js') }}"></script>
+{% endblock %}

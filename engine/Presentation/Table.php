@@ -16,12 +16,17 @@ use App\Engine\Template\TemplateManager;
 
 final class Table extends Component
 {
+    use TableFeatures;
+    use TablePagination;
+
     /** @var array<string,TableColumn> */
     private array $columns = [];
     /** @var array<string,array<int|string,string>> */
     private array $filters = [];
     /** @var list<TableAction> */
     private array $actions = [];
+    /** @var array<int,string> */
+    private array $actionGroups = [];
     /** @var array<string,TableAction> */
     private array $bulk = [];
     /** @var list<string> */
@@ -167,7 +172,10 @@ final class Table extends Component
         if (!\in_array($operation, ['sum','avg','min','max','count'], true)) {
             throw new \InvalidArgumentException('Unknown aggregate.');
         }
-        $this->totals[$column] = $operation;
+        $this->totals[$column] ??= $operation;
+        if (!\in_array($operation, $this->aggregates[$column] ?? [], true)) {
+            $this->aggregates[$column][] = $operation;
+        }
         return $this;
     }
 
@@ -254,8 +262,10 @@ final class Table extends Component
         return $this;
     }
 
-    public function badge(): self
+    /** @param array<int|string,string> $colors */
+    public function badge(array $colors = []): self
     {
+        $this->last()->tones = $colors;
         $this->last()->badge = true;
 
         return $this;
@@ -296,7 +306,7 @@ final class Table extends Component
     /** @param \Closure(array<string,mixed>):bool|null $allows
      *  @param array<string,string|int|float> $parameters
      */
-    public function action(string $label, string $url, ?string $method = null, ?\Closure $allows = null, ?string $icon = null, ?string $confirm = null, array $parameters = []): self
+    public function action(string $label, string $url, ?string $method = null, ?\Closure $allows = null, ?string $icon = null, ?string $confirm = null, array $parameters = [], ?string $group = null): self
     {
         $target = $this->target($url, $parameters);
         $method = \strtoupper($method ?? ($target instanceof NamedTarget ? $target->method() : 'GET'));
@@ -305,6 +315,9 @@ final class Table extends Component
         }
         if (!\in_array($method, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], true)) {
             throw new \InvalidArgumentException('Unsupported row action method.');
+        }
+        if ($group !== null) {
+            $this->actionGroups[\count($this->actions)] = $group;
         }
         $this->actions[] = new TableAction($label, $target, $method, $allows, $icon, $confirm);
 
@@ -335,6 +348,13 @@ final class Table extends Component
     public function selected(string $action): array
     {
         $rule = $this->bulk[$action] ?? throw new \InvalidArgumentException('Unknown bulk action.');
+        if (isset($this->features['selectAllMatching']) && $this->request?->isMethod('POST') && $this->request->input('all_matching') === '1') {
+            $rows = [];
+            foreach ($this->matchingBatches($action) as $batch) {
+                \array_push($rows, ...$batch);
+            }
+            return $rows;
+        }
         $ids = $this->request?->input('ids');
         if (!$this->request?->isMethod('POST') || !\is_array($ids) || !\array_is_list($ids) || !$ids || \count($ids) > ($this->selectionLimit ?: \max([$this->size, ...$this->sizes]))) {
             throw HttpException::badRequest('Invalid selection count.');
@@ -361,6 +381,34 @@ final class Table extends Component
         }
 
         return $rows;
+    }
+
+    /** Iterate a scoped, unordered source by its unique first column.
+     * @return \Generator<int,list<array<string,mixed>>> */
+    public function matchingBatches(string $action): \Generator
+    {
+        $rule = $this->bulk[$action] ?? throw new \InvalidArgumentException('Unknown bulk action.');
+        $key = $this->names()[0];
+        $source = $this->filtered();
+        if ($source->state()->orders || $source->state()->offset || $source->state()->limit !== null) {
+            throw new \LogicException('Bulk processing needs an unordered, unpaginated query.');
+        }
+        $source = $source->select(...$this->names())->orderBy($key)->limit(100);
+        $cursor = null;
+        do {
+            $rows = ($cursor === null ? $source : $source->where($key, '>', $cursor))->get();
+            if (!$rows) {
+                break;
+            }
+            $items = $this->enrich($rows);
+            foreach ($items as $row) {
+                if (!$rule->allowed($row)) {
+                    throw HttpException::forbidden();
+                }
+            }
+            $cursor = $rows[\count($rows) - 1][$key] ?? throw new \LogicException('Bulk operations require a unique key.');
+            yield $items;
+        } while (\count($rows) === 100);
     }
 
     public function paginate(int $size): self
@@ -495,31 +543,79 @@ final class Table extends Component
                 $query = $query->where($name, '<=', $value);
             }
         }
-        return $query;
+        return $this->applyRules($query);
     }
 
-    private function ordered(QueryBuilder $query): QueryBuilder
+    private function ordered(QueryBuilder $query, bool $reverse = false): QueryBuilder
     {
         $params = $this->parameters();
         $names = $this->names();
 
-        if ($this->group !== null && $params['sort'] !== $this->group) {
+        if ($this->group !== null && ($params['sort'] !== $this->group || $this->option('order'))) {
             $query = $query->orderBy($this->group);
+        }
+        $order = $this->option('order');
+        if (isset($this->features['cursorPagination']) && ($query->state()->limit !== null || $query->state()->orders || $query->state()->offset || $params['direction'] !== 'asc' || $this->group !== null || $order || $params['sort'] !== '' || isset($this->features['position']))) {
+            throw HttpException::badRequest('Cursor pages require key order.');
+        }
+        if (isset($this->features['cursorPagination'])) {
+            return $this->orderCursor($query, $reverse);
+        }
+        if ($order) {
+            $used = [];
+            foreach ($order as $pair) {
+                if (!\is_array($pair) || !\array_is_list($pair) || \count($pair) !== 2 || !\is_string($pair[0]) || !($this->columns[$pair[0]]->sortable ?? false) || !\in_array($pair[1], ['asc','desc'], true) || isset($used[$pair[0]])) {
+                    throw HttpException::badRequest('Invalid sort order.');
+                }
+                $used[$pair[0]] = true;
+                if ($pair[0] !== $this->group) {
+                    $query = $query->orderBy(...$pair);
+                }
+            }
+            $query = $query->select(...$names);
+            return isset($used[$names[0]]) ? $query : $query->orderBy($names[0]);
+        }
+        if ($params['sort'] === '' && isset($this->features['position'])) {
+            $query = $query->orderBy($this->features['position']);
         }
         return DataTable::ordered($query, $names, $params['sort'] === '' ? $names[0] : $params['sort'], $params['direction']);
     }
 
-    /** @return array{total:int,page:int,perPage:int,rows:list<array<string,mixed>>,totals?:array<string,mixed>} */
+    /** @return array{total:?int,estimated?:bool,hasMore?:bool,previousCursor?:string,page:int,perPage:int,rows:list<array<string,mixed>>,totals?:array<string,mixed>,metrics?:array<string,array<string,mixed>>,nextCursor?:string} */
     public function data(): array
     {
+        if (!$this->resultCache) {
+            return $this->readPage();
+        }
+        $key = \hash('sha256', \serialize([$this->source->state(), $this->scope, $this->countScope, \is_int($this->estimate) ? $this->estimate : null, $this->name, $this->parameters(), $this->extraParameters(), \array_keys($this->columns), $this->aggregates, $this->features]));
+        return $this->resultCache->remember('table.' . $key, fn(): array => $this->readPage(), $this->ttl);
+    }
+
+    /** @return array{total:?int,estimated?:bool,hasMore?:bool,previousCursor?:string,page:int,perPage:int,rows:list<array<string,mixed>>,totals?:array<string,mixed>,metrics?:array<string,array<string,mixed>>,nextCursor?:string} */
+    private function readPage(): array
+    {
         $query = $this->filtered();
-        $total = $query->count();
         $page = $this->parameters()['page'];
         $perPage = $this->parameters()['size'];
-        $rows = $this->enrich($this->ordered($query)->limit($perPage)->offset(($page - 1) * $perPage)->get());
-        $data = \compact('total', 'page', 'perPage', 'rows');
-        foreach ($this->totals as $column => $operation) {
-            $data['totals'][$column] = $operation === 'count' ? $total : $query->{$operation}($column);
+        $items = $this->pageRows($query, $page, $perPage);
+        $total = $this->pageTotal($query);
+        $data = \compact('total', 'page', 'perPage') + $items;
+        if ($this->estimate !== null) {
+            $data['estimated'] = true;
+        }
+        foreach ($this->aggregates as $column => $operations) {
+            foreach ($operations as $operation) {
+                if ($operation === 'count' && isset($this->features['totalMode'])) {
+                    throw new \LogicException('A count aggregate requires exact totals.');
+                }
+                $value = $operation === 'count' ? $total : $query->{$operation}($column);
+                if ($operation === $this->totals[$column]) {
+                    $data['totals'][$column] = $value;
+                }
+                if (\count($operations) > 1 || isset($this->features['summary'])) {
+                    $data['metrics'][$column][$operation] = $value;
+                }
+            }
         }
         return $data;
     }
@@ -533,7 +629,11 @@ final class Table extends Component
     public function exportRows(): \Generator
     {
         $query = $this->ordered($this->filtered());
-        $columns = \array_values($this->columns);
+        if ($ids = $this->exportList('ids')) {
+            $query = $query->whereIn($this->names()[0], $ids);
+        }
+        $keys = $this->exportList('columns') ?: \array_keys($this->columns);
+        $columns = \array_map(fn(string $key): TableColumn => $this->columns[$key] ?? throw HttpException::badRequest('Invalid export column.'), $keys);
         yield \array_map(fn(TableColumn $column): string => $this->translated($column->label), $columns);
         $batch = [];
         foreach ($query->cursor() as $row) {
@@ -550,6 +650,18 @@ final class Table extends Component
         }
     }
 
+    /** @param iterable<list<string>> $rows
+     * @param resource $output */
+    public static function writeCsv(iterable $rows, mixed $output): void
+    {
+        foreach ($rows as $row) {
+            $cells = \array_map(static fn(string $cell): string => \preg_match('/\A(?:[\x00-\x20]*[=+\-@]|[\t\r\n])/', $cell) ? "'" . $cell : $cell, $row);
+            if (\fputcsv($output, $cells, escape: '') === false) {
+                throw new \RuntimeException('CSV write failed.');
+            }
+        }
+    }
+
     public function csv(): StreamResponse
     {
         $rows = $this->exportRows();
@@ -561,12 +673,7 @@ final class Table extends Component
                 throw new \RuntimeException('CSV output unavailable.');
             }
             try {
-                foreach ($rows as $row) {
-                    $cells = \array_map(static fn(string $cell): string => \preg_match('/\A(?:[\x00-\x20]*[=+\-@]|[\t\r\n])/', $cell) ? "'" . $cell : $cell, $row);
-                    if (\fputcsv($output, $cells, escape: '') === false) {
-                        throw new \RuntimeException('CSV write failed.');
-                    }
-                }
+                self::writeCsv($rows, $output);
             } finally {
                 \fclose($output);
             }
@@ -584,6 +691,9 @@ final class Table extends Component
 
     public function pdf(): Response
     {
+        if ($this->report) {
+            return ($this->report)($this->exportRows())->download($this->name . '.pdf');
+        }
         return (new Pdf())->report($this->translated($this->title), $this->exportRows(), $this->name . '.pdf');
     }
 
@@ -609,7 +719,10 @@ final class Table extends Component
     /** @param array<string,string|int> $changes */
     private function url(array $changes): string
     {
-        $params = $changes + $this->parameters();
+        $params = $changes + $this->parameters() + $this->extraParameters();
+        if (isset($changes['before']) || isset($changes['after'])) {
+            unset($params[isset($changes['before']) ? 'after' : 'before']);
+        }
         if ($params['sort'] === '') {
             unset($params['sort'], $params['direction']);
         }
@@ -628,8 +741,13 @@ final class Table extends Component
     {
         $params = $this->parameters();
         $html = '<div class="laika-tools">';
-        if ($this->filters || $this->searchColumns() || $this->sizes || $this->ranges) {
+        if ($this->filters || $this->searchColumns() || $this->sizes || $this->ranges || $this->features) {
             $html .= '<form method="get" data-laika-search action="' . self::e($this->endpoint ?? $this->path()) . '">';
+            foreach ($this->extraParameters() as $key => $value) {
+                if ($key !== 'after' && $key !== 'before') {
+                    $html .= '<input type="hidden" name="' . $key . '" value="' . self::e($value) . '">';
+                }
+            }
             if ($this->searchColumns()) {
                 $html .= '<label>' . $this->caption('Search') . '<input type="search" name="search" value="' . self::e($params['search']) . '"' . $this->style('input') . '></label>';
             }
@@ -680,13 +798,14 @@ final class Table extends Component
         }
         if ($this->bulk) {
             $html .= '<form id="laika-bulk-' . $this->name . '" method="post" data-laika-bulk>' . $this->token();
+            $html .= $this->bulkFields?->controls() ?? '';
             foreach ($this->bulk as $rule) {
                 $html .= '<button type="submit" formaction="' . self::e($rule->target()) . '"' . $this->confirmation($rule) . $this->style('button') . '>' . $this->icon($rule->icon) . $this->caption($rule->label) . '</button>';
             }
             $html .= ($this->selectionLimit ? '<span data-count></span><button type="button" data-clear>' . $this->caption('Clear selection') . '</button>' : '') . '</form>';
         }
 
-        return $html . '</div>';
+        return $html . '</div>' . ($this->creation?->render() ?? '');
     }
 
     private function confirmation(TableAction $action): string
@@ -701,13 +820,13 @@ final class Table extends Component
         foreach ($this->columns as $column) {
             $label = $this->caption($column->label);
             $aria = '';
-            if ($column->sortable) {
+            if ($column->sortable && !isset($this->features['cursorPagination'])) {
                 $active = $params['sort'] === $column->name;
                 $asc = $params['direction'] === 'asc';
                 if ($active) {
                     $aria = ' aria-sort="' . ($asc ? 'ascending' : 'descending') . '"';
                 }
-                $target = $this->url(['sort' => $column->name, 'direction' => $active && $asc ? 'desc' : 'asc', 'page' => 1]);
+                $target = $this->url(['sort' => $column->name, 'direction' => $active && $asc ? 'desc' : 'asc', 'page' => 1] + (isset($this->features['multiSort']) ? ['order' => ''] : []));
                 $label = '<a data-laika-page href="' . $target . '">' . $label . ($active ? ($asc ? ' ↑' : ' ↓') : ' ↕') . '</a>';
             }
             $html .= '<th scope="col" data-col="' . $column->name . '"' . $aria . '>' . $label . '</th>';
@@ -716,10 +835,33 @@ final class Table extends Component
         return $html . ($this->actions ? '<th scope="col">' . $this->caption('Actions') . '</th>' : '');
     }
 
+    private static function badgeAttributes(?string $tone): string
+    {
+        if ($tone === null) {
+            return '';
+        }
+        $attributes = ' data-tone="' . self::e($tone) . '"';
+        if (!\preg_match('/\A#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{6})\z/', $tone)) {
+            return $attributes;
+        }
+
+        // Compare black and white text against the background's relative luminance.
+        $linear = static function (string $hex): float {
+            $channel = \hexdec(\strlen($hex) === 1 ? $hex . $hex : $hex) / 255;
+            return $channel <= 0.04045 ? $channel / 12.92 : (($channel + 0.055) / 1.055) ** 2.4;
+        };
+        [$r, $g, $b] = \str_split(\substr($tone, 1), \strlen($tone) === 4 ? 1 : 2);
+        $luminance = 0.2126 * $linear($r) + 0.7152 * $linear($g) + 0.0722 * $linear($b);
+        $text = ($luminance + 0.05) / 0.05 >= 1.05 / ($luminance + 0.05) ? '#000' : '#fff';
+
+        return $attributes . ' style="background-color:' . $tone . ';color:' . $text . '"';
+    }
+
     /** @param array<string,mixed> $row */
     private function row(array $row): string
     {
-        $html = '<tr>';
+        $html = '<tr' . $this->rowAttributes($row) . '>';
+        $version = isset($this->features['version']) ? '<input type="hidden" name="_version" value="' . self::e((string) $row[$this->features['version']]) . '">' : '';
         if ($this->bulk) {
             $id = $row[$this->names()[0]] ?? null;
             if (!\is_string($id) && !\is_int($id)) {
@@ -734,13 +876,24 @@ final class Table extends Component
             $html .= '<td><input type="checkbox" name="ids[]" form="laika-bulk-' . $this->name . '" value="' . self::e((string) $id) . '" aria-label="' . $this->caption('Select row') . ' ' . self::e((string) $id) . '" data-laika-allowed="' . \implode(',', $allowed) . '"' . ($allowed ? '' : ' disabled') . '></td>';
         }
         foreach ($this->columns as $column) {
-            $value = self::e($column->display($row));
-            $html .= '<td data-col="' . $column->name . '"' . $this->style('cell', $column->class) . '>';
-            $html .= $column->badge ? '<span' . $this->style('badge') . '>' . $value . '</span>' : $value;
+            $display = $column->display($row);
+            $value = self::e($display);
+            $attrs = $this->features ? ' data-label="' . $this->caption($column->label) . '"' : '';
+            if (($column->name === ($this->features['pivot'][2] ?? null) || $column->name === ($this->features['chart'][1] ?? null)) && \is_numeric($row[$column->name])) {
+                $attrs .= ' data-measure="' . self::e((string) $row[$column->name]) . '"';
+            }
+            if ($column->visual !== '') {
+                $attrs .= ' data-visual="' . $column->visual . '" data-scale="' . $column->scale . '" data-value="' . $value . '"';
+            }
+            $html .= '<td data-col="' . $column->name . '"' . $attrs . $this->style('cell', $column->class) . '>';
+            $html .= $column->badge ? '<span' . self::badgeAttributes($column->tones[$display] ?? null) . $this->style('badge') . '>' . $value . '</span>' : $value;
             $editor = $column->editor;
             if ($editor && $editor->allowed($row)) {
-                $html .= '<details data-inline><summary>' . $this->caption('Edit') . '</summary><form method="post" action="' . self::e(self::local($editor->target($row))) . '">' . $this->actionFields($editor)
-                    . '<input aria-label="' . $this->caption($column->label) . '" name="' . $column->name . '" value="' . self::e((string) ($row[$column->name] ?? '')) . '"><button type="submit">' . $this->caption('Save') . '</button></form></details>';
+                $html .= '<details data-inline><summary>' . $this->caption('Edit') . '</summary><form method="post" action="' . self::e(self::local($editor->target($row))) . '">' . $this->actionFields($editor) . $version
+                    . ($column->form ? ($column->form)($row)->controls() : '<input' . ($column->input === 'text' ? '' : ' type="' . $column->input . '"') . ' aria-label="' . $this->caption($column->label) . '" name="' . $column->name . '" value="' . self::e((string) ($row[$column->name] ?? '')) . '">') . '<button type="submit">' . $this->caption('Save') . '</button></form></details>';
+            }
+            if ($this->children && $column->name === $this->names()[0]) {
+                $html .= $this->childTable($row);
             }
             if ($this->detail && $column->name === $this->names()[0]) {
                 $html .= '<details data-row-detail><summary>' . $this->caption('Details') . '</summary>' . self::e(($this->detail)($row)) . '</details>';
@@ -749,15 +902,21 @@ final class Table extends Component
         }
         if ($this->actions) {
             $html .= '<td><div class="laika-actions">';
-            foreach ($this->actions as $action) {
+            $lastGroup = null;
+            foreach ($this->actions as $index => $action) {
                 if (!$action->allowed($row)) {
                     continue;
                 }
+                $group = $this->actionGroups[$index] ?? null;
+                if ($group !== null && $group !== $lastGroup) {
+                    $html .= '<strong>' . $this->caption($group) . '</strong>';
+                }
+                $lastGroup = $group;
                 $url = self::e(self::local($action->target($row)));
                 $label = $this->icon($action->icon) . $this->caption($action->label);
                 $html .= $action->method === 'GET'
                     ? '<a href="' . $url . '"' . $this->confirmation($action) . $this->style('link') . '>' . $label . '</a>'
-                    : '<form method="post" action="' . $url . '">' . $this->actionFields($action) . '<button type="submit"' . $this->confirmation($action) . $this->style('button') . '>' . $label . '</button></form>';
+                    : '<form method="post" action="' . $url . '">' . $this->actionFields($action) . $version . '<button type="submit"' . $this->confirmation($action) . $this->style('button') . '>' . $label . '</button></form>';
             }
             $html .= '</div></td>';
         }
@@ -765,22 +924,54 @@ final class Table extends Component
         return $html . '</tr>';
     }
 
-    private function pagination(int $page, int $total): string
+    /** @param array{page:int,total:?int,perPage:int,rows:list<array<string,mixed>>,estimated?:bool,hasMore?:bool,nextCursor?:string,previousCursor?:string} $data */
+    private function pagination(array $data): string
     {
-        $last = \max(1, (int) \ceil($total / $this->parameters()['size']));
-        $html = '<nav class="laika-pages" aria-label="' . $this->caption('Pagination') . '"><span>' . $this->caption('Total') . ' ' . $total . '</span>';
+        $page = $data['page'];
+        $total = $data['total'];
+        $style = $this->features['pager'] ?? 'standard';
+        $html = '<nav class="laika-pages" aria-label="' . $this->caption('Pagination') . '"><span>';
+        $html .= $total === null ? $this->caption('Page') . ' ' . $page : $this->caption('Total') . ' ' . (isset($data['estimated']) ? '≈ ' : '') . $total;
+        $html .= '</span>';
+        if (isset($this->features['cursorPagination'])) {
+            if (isset($data['previousCursor'])) {
+                $html .= '<a data-previous data-laika-page href="' . $this->url(['before' => $data['previousCursor'],'page' => \max(1, $page - 1)]) . '">' . $this->caption('Previous') . '</a>';
+            }
+            if (isset($data['nextCursor'])) {
+                $html .= '<a data-next data-laika-page href="' . $this->url(['after' => $data['nextCursor'],'page' => $page + 1]) . '">' . $this->caption('Next') . '</a>';
+            }
+            if (!$data['rows'] && ($this->parameter('after') !== '' || $this->parameter('before') !== '')) {
+                $html .= '<a data-laika-page href="' . $this->url(['after' => '','page' => 1]) . '">' . $this->caption('First') . '</a>';
+            }
+            return $html . '</nav>';
+        }
         $link = fn(int $number, string $label): string => '<a data-laika-page href="' . $this->url(['page' => $number]) . '"' . $this->style('link') . '>' . $label . '</a>';
+        $numbered = $total !== null && !isset($data['estimated']);
+        $last = $numbered ? \max(1, (int) \ceil($total / $data['perPage'])) : $page;
+        if (isset($data['hasMore']) && $numbered) {
+            $last = $data['hasMore'] ? \max($last, $page + 1) : \min($last, $page);
+        }
         if ($page > 1) {
+            if ($style === 'full') {
+                $html .= $link(1, $this->caption('First'));
+            }
             $html .= $link(\min($page - 1, $last), $this->caption('Previous'));
         }
-        $start = \max(1, \min($last - 4, $page - 2));
-        for ($i = $start; $i <= \min($last, $start + 4); ++$i) {
-            $html .= $i === $page ? '<strong aria-current="page">' . $i . '</strong>' : $link($i, (string) $i);
+        if ($numbered && $style !== 'compact') {
+            $start = \max(1, \min($last - 4, $page - 2));
+            for ($i = $start; $i <= \min($last, $start + 4); ++$i) {
+                $html .= $i === $page ? '<strong aria-current="page">' . $i . '</strong>' : $link($i, (string) $i);
+            }
         }
-        if ($page < $last) {
+        if ($data['hasMore'] ?? ($page < $last)) {
             $html .= $link($page + 1, $this->caption('Next'));
+            if ($numbered && $style === 'full') {
+                $html .= $link($last, $this->caption('Last'));
+            }
         }
-
+        if ($numbered && $last > 1 && ($style === 'full' || isset($this->features['jump']))) {
+            $html .= $this->jumpForm($page, $last);
+        }
         return $html . '</nav>';
     }
 
@@ -788,18 +979,35 @@ final class Table extends Component
     {
         $data = $this->data();
         $controls = $this->controls();
+        if (isset($this->features['move']) || isset($this->features['store'])) {
+            $controls .= '<span hidden data-grid-token>' . $this->token() . '</span>';
+        }
+        if (isset($data['metrics'])) {
+            $controls .= '<div class="laika-metrics">';
+            foreach ($data['metrics'] as $name => $metrics) {
+                foreach ($metrics as $op => $value) {
+                    $controls .= '<div>' . $this->caption($this->columns[$name]->label) . ' · ' . $this->caption(\ucfirst($op)) . '<strong>' . self::e((string) ($op === 'avg' && \is_numeric($value) ? \round((float) $value, 2) : $value)) . '</strong></div>';
+                }
+            }
+            $controls .= '</div>';
+        }
         $table = '<div class="laika-scroll"' . ($this->sticky ? ' data-sticky' : '') . '><table' . $this->style('table') . '><caption>' . $this->caption($this->title) . '</caption><thead><tr>' . $this->headings() . '</tr></thead><tbody>';
         $count = \count($this->columns) + (int) (bool) $this->actions + (int) (bool) $this->bulk;
         $previous = null;
+        $groupRows = [];
         foreach ($data['rows'] as $i => $row) {
             if ($this->group !== null && ($i === 0 || $previous !== $row[$this->group])) {
+                $table .= $this->subtotalRow($groupRows);
+                $groupRows = [];
                 $previous = $row[$this->group];
                 $table .= '<tr><th scope="rowgroup" colspan="' . $count . '">' . self::e($this->columns[$this->group]->display($row)) . '</th></tr>';
             }
+            $groupRows[] = $row;
             $table .= $this->row($row);
         }
+        $table .= $this->subtotalRow($groupRows);
         if (!$data['rows']) {
-            $table .= '<tr><td colspan="' . $count . '">' . $this->caption('No results') . '</td></tr>';
+            $table .= '<tr><td colspan="' . $count . '">' . $this->caption($this->features['empty'] ?? 'No results') . '</td></tr>';
         }
         $table .= '</tbody>';
         if (isset($data['totals'])) {
@@ -814,9 +1022,9 @@ final class Table extends Component
             $table .= ($this->actions ? '<td></td>' : '') . '</tr></tfoot>';
         }
         $table .= '</table></div>';
-        $pagination = $this->pagination($data['page'], $data['total']);
+        $pagination = $this->pagination($data);
         $body = $this->view === null ? $controls . $table . $pagination : $this->manager()->render($this->view, \compact('controls', 'table', 'pagination', 'data'));
 
-        return '<section data-laika-table="' . $this->name . '" data-current="' . $this->url([]) . '" data-refresh="' . $this->refresh . '" data-selection="' . $this->selectionLimit . '"' . ($this->preferences !== null ? ' data-preferences="' . self::e($this->preferences) . '"' : '') . $this->style('datatable', 'laika-' . $this->theme) . ($this->async ? ' data-laika-ajax data-laika-error="' . $this->caption('Request failed') . '"' : '') . '>' . $body . '<output aria-live="polite"></output></section>';
+        return '<section data-laika-table="' . $this->name . '"' . $this->featureAttributes() . ' data-current="' . $this->url([]) . '" data-refresh="' . $this->refresh . '" data-selection="' . $this->selectionLimit . '"' . ($this->preferences !== null ? ' data-preferences="' . self::e($this->preferences) . '"' : '') . $this->style('datatable', 'laika-' . $this->theme) . ($this->async ? ' data-laika-ajax data-laika-error="' . $this->caption($this->features['error'] ?? 'Request failed') . '"' : '') . '>' . $body . '<output aria-live="polite"></output></section>';
     }
 }

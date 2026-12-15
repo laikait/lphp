@@ -1,12 +1,17 @@
+import {library as imageLibrary,images as requestImages} from './providers.js';
 import { Crop, SlidersHorizontal } from 'lucide';
 import { panel, button, element, report, orderList } from './controls.js';
 import { linkBlock, block } from './blocks.js';
 
 async function upload(input, endpoint, file, image) {
     const data = new FormData();
-    data.set('_token',input.form.elements.namedItem('_token')?.value || '');
+
     data.set(image ? 'image' : 'attachment',file);
-    if (image) data.set('optimize','webp');
+    if (image) {
+        data.set('optimize','webp');
+        return requestImages(input,data);
+    }
+    data.set('_token',input.form?.elements.namedItem('_token')?.value || input.dataset.csrf || '');
     const response = await fetch(endpoint,{method:'POST',body:data,headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
     const result = await response.json().catch(()=>({}));
     if (!response.ok || !result.name) throw Error(result.message || 'Upload failed. Check the file size and permissions.');
@@ -53,15 +58,15 @@ export function gallery(editor, input, kind) {
         for (const tile of grid.children) {
             tile.setAttribute('aria-pressed', String(picked.some(item => item.src === tile.dataset.src)));
         }
-        ui.notice.textContent = picked.length + ' selected';
+        ui.notice.textContent = picked.length + ' ' + editor.t('selected');
     }
     function remove(item) {
         picked.splice(picked.indexOf(item), 1);
         refresh();
     }
-    const render = orderList(ui.get('.le-selection'), picked, item => item.title || item.alt || item.src.split('/').pop(), remove);
-    fetch(input.dataset.imageLibrary).then(res=>res.json()).then(({images})=>{
-        if (!images?.length) ui.notice.textContent = 'Upload images with the Image button first.';
+    const render = orderList(editor,ui.get('.le-selection'), picked, item => item.title || item.alt || item.src.split('/').pop(), remove);
+    requestImages(input).then(({images})=>{
+        if (!images?.length) ui.notice.textContent = editor.t('Upload images with the Image button first.');
         for (const item of images || []) {
             const tile = button(item.title || item.original,null,()=>{
                 const old = picked.find(entry => entry.src === item.src);
@@ -78,13 +83,13 @@ export function gallery(editor, input, kind) {
             grid.append(tile);
         }
         if (images?.length) refresh();
-    }).catch(()=>{ui.notice.textContent='Unable to load the library.';});
+    }).catch(()=>{ui.notice.textContent=editor.t('Unable to load the library.');});
 }
 
 function resizeHandle(editor,surface,area) {
     const handle = element('button','le-resize','↘');
     handle.type = 'button';
-    handle.title = 'Drag to resize image';
+    handle.title = editor.t('Drag to resize image');
     handle.hidden = true;
     area.append(handle);
     let active;
@@ -148,19 +153,23 @@ export function imageFeatures(editor, input, surface, area, bar, isLink) {
         ui.get('[name=href]').value = attrs.href || '';
         ui.get('[name=blank]').checked = !!attrs.blank;
     }));
-    if (!input.dataset.imageLibrary) return;
+    if (!imageLibrary(input)) return;
     bar.append(button('Crop & rotate', Crop, async () => {
         const attrs = editor.getAttributes('image');
         const source = new Image();
         if (new URL(attrs.src,location.href).origin !== location.origin) return;
         source.src = attrs.src;
-        try { await source.decode(); } catch { return report(Error('Cannot open this image.')); }
+        try { await source.decode(); } catch { return report(editor,Error('Cannot open this image.')); }
         if (editor.getAttributes('image').src !== source.src && editor.getAttributes('image').src !== attrs.src) return;
         let rotation = 0, x = 1, y = 1;
         const ui = panel(editor, 'Edit a copy',
             '<canvas></canvas><label>Crop width<input type="range" min="10" max="100" value="100" name="w"></label>' +
             '<label>Crop height<input type="range" min="10" max="100" value="100" name="h"></label>' +
             '<label>Horizontal position<input type="range" name="x"></label><label>Vertical position<input type="range" name="y"></label>' +
+            '<label>Filter<select name="filter"><option value="none">Original</option><option value="gray">Monochrome</option><option value="sepia">Sepia</option></select></label>' +
+            '<label>Brightness<input type="range" max="200" value="100" name="brightness"></label>' +
+            '<label>Contrast<input type="range" max="200" value="100" name="contrast"></label>' +
+            '<label>Saturation<input type="range" max="200" value="100" name="saturation"></label>' +
             '<label>Watermark text<input name="watermark" maxlength="100" placeholder="Optional"></label>' +
             '<label>Watermark opacity<input type="range" name="opacity" value="75"></label>',
             'Save a copy', async ()=>{
@@ -168,7 +177,7 @@ export function imageFeatures(editor, input, surface, area, bar, isLink) {
                 const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',.86));
                 if (!blob || blob.size > 2097152) throw Error('The cropped image exceeds 2 MB. Crop a smaller area.');
                 const file = new File([blob],blob.type === 'image/webp' ? 'Edited.webp' : 'Edited.png',{type:blob.type});
-                const result = await upload(input,input.dataset.imageLibrary,file,true);
+                const result = await upload(input,imageLibrary(input),file,true);
                 editor.chain().focus().updateAttributes('image',{src:result.src}).run();
             });
         const canvas = ui.get('canvas');
@@ -183,6 +192,19 @@ export function imageFeatures(editor, input, surface, area, bar, isLink) {
             ctx.rotate(rotation*Math.PI/2);
             ctx.scale(scale*x,scale*y);
             ctx.drawImage(source,(source.naturalWidth-w)*data.x/100,(source.naturalHeight-h)*data.y/100,w,h,-w/2,-h/2,w,h);
+            if (data.filter !== 'none' || [data.brightness,data.contrast,data.saturation].some(v=>v !== '100')) {
+                const pixels = ctx.getImageData(0,0,canvas.width,canvas.height), rgb = pixels.data;
+                const saturation = data.filter === 'none' ? data.saturation/100 : 0;
+                const gain = data.brightness * data.contrast / 10000, offset = 128*(1-data.contrast/100);
+                for (let i=0;i<rgb.length;i+=4) {
+                    const gray = rgb[i]*.299 + rgb[i+1]*.587 + rgb[i+2]*.114;
+                    for (let c=0;c<3;c++) {
+                        const tone = data.filter === 'sepia' ? 1.18 - .19*c : 1;
+                        rgb[i+c] = (gray + (rgb[i+c]-gray)*saturation)*tone*gain + offset;
+                    }
+                }
+                ctx.putImageData(pixels,0,0);
+            }
             if (data.watermark.trim()) {
                 ctx.resetTransform();
                 const gap = canvas.width * .035;
@@ -196,13 +218,13 @@ export function imageFeatures(editor, input, surface, area, bar, isLink) {
             }
         }
         ui.form.oninput = () => draw(600);
-        ui.body.append(button('Rotate 90°',null,()=>{rotation++; draw(600);}),button('Flip horizontal',null,()=>{x*=-1;draw(600);}),button('Flip vertical',null,()=>{y*=-1;draw(600);}));
+        ui.body.append(button(editor.t('Rotate 90°'),null,()=>{rotation++; draw(600);}),button(editor.t('Flip horizontal'),null,()=>{x*=-1;draw(600);}),button(editor.t('Flip vertical'),null,()=>{y*=-1;draw(600);}));
         draw(600);
     }));
 }
 
 export async function pasteImage(editor,input,file) {
     const at = editor.state.selection.from;
-    const result = await upload(input,input.dataset.imageLibrary,file,true);
+    const result = await upload(input,imageLibrary(input),file,true);
     if (!editor.isDestroyed) editor.chain().focus().insertContentAt(Math.min(at,editor.state.doc.content.size),{type:'image',attrs:{src:result.src,title:result.title,alt:''}}).run();
 }

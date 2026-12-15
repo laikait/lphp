@@ -7,10 +7,18 @@ namespace App\Tests\Feature;
 use App\Engine\Auth\Identity;
 use App\Engine\Auth\TenantContext;
 use App\Engine\Auth\TenantScope;
+use App\Engine\Collaboration\Collaboration;
 use App\Engine\Collaboration\EditorEndpoint;
+use App\Engine\Hook\HookEngine;
 use App\Engine\Http\JsonResponse;
 use App\Engine\Http\Request;
+use App\Engine\Mail\Mailer;
+use App\Engine\Mail\Transports\ArrayTransport;
+use App\Engine\Notifications\Notifications;
 use App\Engine\Presentation\FormBuilder;
+use App\Engine\Queue\JobRunner;
+use App\Engine\Queue\Queue;
+use App\Engine\Queue\Stores\MemoryStore;
 use App\Engine\Routing\Router;
 use App\Tests\Support\TestCase;
 
@@ -51,7 +59,7 @@ final class CollaborationTest extends TestCase
         self::assertNull($app->container()->get(Router::class)->route('collaboration.read'));
         $request = Request::create('GET', '/demo/edit', ['basePath' => '/demo']);
         $form = $app->container()->get(FormBuilder::class)->create('form', $request)
-            ->richText('story', 'html')->collaboration('story:1')->liveEditing()->comments()->trackChanges()
+            ->richText('story', 'html')->collaboration('story:1')->liveEditing()->editorSocket('wss://example.test/live')->editorPreset('document')->comments()->trackChanges()
             ->revisionHistory()->authorAttribution(false)->richText('other', 'html');
         $page = \html_entity_decode($form->render(), ENT_QUOTES);
         self::assertStringContainsString('"live":2', $page);
@@ -79,6 +87,42 @@ final class CollaborationTest extends TestCase
             self::assertSame([], $this->call($this->author)->data()['comments']);
             self::assertSame(404, $this->call($this->author, ['id' => $id])->status());
         });
+    }
+
+    public function test_document_directory_supplies_mentions_and_opt_in_delivery(): void
+    {
+        $app = $this->shippedApplication([
+            'Collaboration' => ['enabled' => true],
+            'Notifications' => ['enabled' => true],
+            'database' => ['connections' => ['default' => ['dsn' => 'sqlite::memory:']]],
+        ])->boot();
+        $this->migrate($app);
+        $container = $app->container();
+        $inbox = $container->get(Notifications::class);
+        $team = $container->get(Collaboration::class);
+        $store = new MemoryStore();
+        $queue = new Queue($store, $container->get(JobRunner::class), $container->get(HookEngine::class));
+        $member = new Identity('2', 'Rafi', ['collaboration.editor'], ['email' => 'rafi@example.test']);
+        $team->participants(static fn(string $doc): array => $doc === 'story' ? [$member] : [], $inbox, new Mailer(new ArrayTransport(), queue: $queue));
+        self::assertSame(['Rafi'], $team->read($this->author, ['document' => 'story'])['mentions']);
+        $comment = ['action' => 'comment', 'anchor' => 'Tea', 'content' => '@Rafi check this'];
+        $team->write($this->author, $comment + ['document' => 'other']);
+        self::assertSame(0, $inbox->unreadCount($member));
+        $team->write($this->author, $comment + ['document' => 'story']);
+        self::assertSame(1, $inbox->unreadCount($member));
+        self::assertSame(1, $store->size('default'));
+    }
+
+    public function test_character_decisions_only_select_server_text(): void
+    {
+        $this->call($this->editor, ['action' => 'save', 'version' => 0, 'content' => '<p><strong>Tea</strong> 🍵</p>']);
+        $id = $this->call($this->author, ['action' => 'suggest', 'version' => 1, 'content' => '<p><strong>Tea!</strong> ☕</p>'])->data()['id'];
+        $diff = $this->call($this->editor, ['id' => $id, 'blocks' => 'characters'])->data();
+        self::assertSame(['!', '☕'], \array_column($diff['characters'], 'after'));
+        $accept = ['action' => 'accept', 'id' => $id, 'mode' => 'characters', 'version' => 1];
+        self::assertSame(422, $this->call($this->editor, $accept + ['choices' => '1'])->status());
+        $result = $this->call($this->editor, $accept + ['choices' => '10'])->data();
+        self::assertSame('<p><strong>Tea!</strong> 🍵</p>', $result['content']);
     }
 
     public function test_review_decisions_conflicts_and_non_destructive_restores(): void
@@ -113,6 +157,12 @@ final class CollaborationTest extends TestCase
         $message = ['action' => 'comment', 'anchor' => 'Tea', 'content' => 'Hi @Rafi!'];
         $id = $this->call($this->author, $message)->data()['id'];
         self::assertSame([$id], $this->call($this->editor)->data()['notifications']);
+        self::assertContains('Asha', $this->call($this->editor)->data()['mentions']);
+        $read = ['action' => 'read', 'id' => $id];
+        self::assertSame(404, $this->call($this->editor, $read + ['document' => 'other'])->status());
+        self::assertSame(200, $this->call($this->editor, $read)->status());
+        self::assertSame(['read' => true], $this->call($this->editor, $read)->data());
+        self::assertSame([], $this->call($this->editor)->data()['notifications']);
         self::assertSame([], $this->call($this->author)->data()['notifications']);
         $resolve = ['action' => 'resolve', 'id' => $id];
         self::assertSame(403, $this->call($this->author, $resolve)->status());

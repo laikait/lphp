@@ -1,6 +1,6 @@
 import { Node, Extension } from '@tiptap/core';
 
-export const kinds = new Set('columns-2 columns-3 columns-4 column note warning button accordion tabs panel contents page-break gallery slider comparison embed audio video attachment'.split(' '));
+export const kinds = new Set('columns-2 columns-3 columns-4 column note warning button accordion tabs panel contents page-break gallery slider comparison embed audio video attachment equation page-a4-portrait-normal page-a4-portrait-narrow page-a4-landscape-normal page-a4-landscape-narrow page-letter-portrait-normal page-letter-portrait-narrow page-letter-landscape-normal page-letter-landscape-narrow'.split(' '));
 export const ArticleBlock = Node.create({
     name: 'articleBlock', group: 'block', content: 'block+', defining: true, isolating: true,
     addAttributes: () => ({ kind: { default: 'note', parseHTML: el => el.dataset.le } }),
@@ -33,13 +33,13 @@ export function linkBlock(kind, href, label) {
     }] });
 }
 
-export function layout(kind) {
+export function layout(kind, t) {
     const p = paragraph;
     if (kind.startsWith('columns-')) {
-        return block(kind, ...Array.from({ length: +kind.at(-1) }, (_, i) => block('column', p('Column ' + (i + 1)))));
+        return block(kind, ...Array.from({ length: +kind.at(-1) }, (_, i) => block('column', p(t('Column') + ' ' + (i + 1)))));
     }
     if (kind === 'tabs') return block(kind, ...['Overview', 'Details', 'More'].map(title =>
-        block('panel', p(title), p('Write your content here.'))));
-    if (kind === 'accordion') return block(kind, p('Section title'), p('Write your content here.'));
-    return block(kind, p(({ note: 'Note', warning: 'Important', contents: 'Table of contents', 'page-break': 'Page break' })[kind]));
+        block('panel', p(t(title)), p(t('Write your content here.')))));
+    if (kind === 'accordion') return block(kind, p(t('Section title')), p(t('Write your content here.')));
+    return block(kind, p(t(({ note: 'Note', warning: 'Important', contents: 'Table of contents', 'page-break': 'Page break' })[kind])));
 }

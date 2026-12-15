@@ -12,6 +12,9 @@ use App\Engine\Database\Connection;
 use App\Engine\Database\ConnectionManager;
 use App\Engine\Database\Query\QueryBuilder;
 use App\Engine\Http\HttpException;
+use App\Engine\Mail\Mailer;
+use App\Engine\Mail\Message;
+use App\Engine\Notifications\Notifications;
 use App\Engine\Presentation\RichText;
 use App\Engine\Workflow\UniqueClaim;
 
@@ -26,6 +29,38 @@ final class Collaboration
         private readonly ?Config $config = null,
     ) {}
 
+    /** @var (\Closure(string): iterable<Identity>)|null */
+    private ?\Closure $directory = null;
+    private ?Notifications $inbox = null;
+    private ?Mailer $mailer = null;
+
+    /** @param \Closure(string): iterable<Identity> $directory Authorized members of the current tenant and document only. */
+    public function participants(\Closure $directory, ?Notifications $inbox = null, ?Mailer $mailer = null): void
+    {
+        $this->directory = $directory;
+        $this->inbox = $inbox;
+        $this->mailer = $mailer;
+    }
+
+    /** @return array<string,Identity> */
+    private function members(string $document, Identity $actor): array
+    {
+        $members = [];
+        if ($this->directory !== null) {
+            foreach (($this->directory)($document) as $person) {
+                if (!$person->isGuest() && !$person->is($actor->id)) {
+                    $members[\hash('sha256', $person->id)] = $person;
+                }
+            }
+        }
+        return $members;
+    }
+
+    private static function mentioned(string $name, string $text): bool
+    {
+        return $name !== '' && (bool) \preg_match('/(?<![\pL\pN_])@' . \preg_quote($name, '/') . '(?![\pL\pN_])/iu', $text);
+    }
+
     /** @param array<string,mixed> $data
      *  @return array<string,mixed>
      */
@@ -39,6 +74,9 @@ final class Collaboration
                 $base = self::rows($db, $key, 'revision')->where('version', $entry['version'])->first();
                 if (!$base) {
                     throw self::conflict();
+                }
+                if ($data['blocks'] === 'characters') {
+                    return CharacterReview::review($base['content'], $entry['content']);
                 }
                 return ['blocks' => BlockReview::pairs($base['content'], $entry['content'])];
             }
@@ -55,14 +93,21 @@ final class Collaboration
             }
         }
         $notifications = [];
+        $read = \array_flip(\array_column(self::rows($db, $key, 'receipt')->where('author_key', \hash('sha256', $actor->id))->select('parent_id')->get(), 'parent_id'));
+        $names = \array_column($this->members(\trim($data['document']), $actor), 'name');
+        foreach (['presence', 'revision', 'comment'] as $kind) {
+            $query = self::rows($db, $key, $kind)->where('author_key', '<>', \hash('sha256', $actor->id));
+            $names = [...$names, ...\array_column($query->select('author')->orderByDesc('created_at')->limit(100)->get(), 'author')];
+        }
         foreach ($comments as $i => $comment) {
             unset($comments[$i]['author_key']);
-            if (!isset($own[$comment['id']]) && (isset($own[$comment['parent_id'] ?? '']) ||
-                ($actor->name !== '' && \preg_match('/(?<![\pL\pN_])@' . \preg_quote($actor->name, '/') . '(?![\pL\pN_])/iu', $comment['content'])))) {
+            if (!isset($read[$comment['id']]) && !isset($own[$comment['id']]) && (isset($own[$comment['parent_id'] ?? '']) ||
+                self::mentioned($actor->name, $comment['content']))) {
                 $notifications[] = $comment['id'];
             }
         }
         return [
+            'mentions' => \array_values(\array_unique($names)),
             'notifications' => $notifications,
             'version' => $version,
             'permissions' => $rights,
@@ -84,7 +129,7 @@ final class Collaboration
         $permission = match ($action) {
             'save', 'restore' => 'save',
             'accept', 'reject', 'resolve', 'reopen' => 'review',
-            'presence' => 'view',
+            'presence', 'read' => 'view',
             'comment', 'reply' => 'comment',
             'suggest' => 'suggest',
             default => throw new HttpException(422, 'Unknown editor action.'),
@@ -94,7 +139,8 @@ final class Collaboration
         }
         $db = $this->connections->connection();
         $retain = $this->config?->int('Collaboration.retain') ?? 0;
-        return $db->transaction(static function () use ($rights, $retain, $actor, $db, $key, $data, $action): array {
+        $members = $action === 'comment' || $action === 'reply' ? $this->members(\trim($data['document']), $actor) : [];
+        return $db->transaction(function () use ($members, $rights, $retain, $actor, $db, $key, $data, $action): array {
             $version = self::version($db, $key);
             $name = \mb_substr(\trim($actor->name) ?: 'Contributor', 0, 191);
             $author = \hash('sha256', $actor->id);
@@ -102,6 +148,12 @@ final class Collaboration
                 'id' => \bin2hex(\random_bytes(32)), 'document_key' => $key, 'version' => $version,
                 'author_key' => $author, 'author' => $name, 'created_at' => \time(),
             ];
+            if ($action === 'read') {
+                $row['parent_id'] = self::find($db, $key, $data, 'comment')['id'];
+                $row['id'] = \hash('sha256', 'read:' . $author . ':' . $row['parent_id']);
+                UniqueClaim::insert($db, self::TABLE, $row + ['kind' => 'receipt', 'content' => '']);
+                return ['read' => true];
+            }
             if ($action === 'presence') {
                 $people = self::rows($db, $key, 'presence');
                 $people->where('created_at', '<', \time() - 15)->delete();
@@ -111,7 +163,7 @@ final class Collaboration
                 $row['anchor_pos'] = \max(0, \min(2147483647, (int) ($data['position'] ?? 0)));
                 $people->where('author_key', $author)->delete();
                 $db->table(self::TABLE)->insert($row);
-                return ['version' => $version, 'permissions' => $rights, 'latest' => \hash('sha256', $key . ':' . $version),
+                return ['channel' => $key, 'version' => $version, 'permissions' => $rights, 'latest' => \hash('sha256', $key . ':' . $version),
                     'people' => $people->where('author_key', '<>', $author)->select('author', 'anchor_pos', 'version')->get()];
             }
             if ($action === 'resolve' || $action === 'reopen') {
@@ -146,6 +198,18 @@ final class Collaboration
                     }
                 }
                 $db->table(self::TABLE)->insert($row);
+                foreach ($members as $hash => $person) {
+                    if ($hash !== ($parent['author_key'] ?? null) && !self::mentioned($person->name, $row['content'])) {
+                        continue;
+                    }
+                    $title = 'New editor comment';
+                    $message = $name . ' mentioned you or replied to your comment in ' . \trim($data['document']) . '.';
+                    $this->inbox?->send($person->id, $title, $message, dedupeKey: $row['id']);
+                    $email = $person->attributes['email'] ?? null;
+                    if (\is_string($email) && \filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                        $this->mailer?->queue(Message::create()->to($email)->subject($title)->text($message));
+                    }
+                }
                 return ['id' => $row['id']];
             }
             if ($action !== 'reject' && \filter_var($data['version'] ?? null, FILTER_VALIDATE_INT) !== $version) {
@@ -160,7 +224,9 @@ final class Collaboration
                 $reviewed = $change['content'];
                 if ($action === 'accept' && isset($data['choices'])) {
                     $base = self::rows($db, $key, 'revision')->where('version', $version)->first();
-                    $reviewed = BlockReview::select($base['content'] ?? '', $change['content'], $data['choices']);
+                    $reviewed = ($data['mode'] ?? '') === 'characters'
+                        ? CharacterReview::review($base['content'] ?? '', $change['content'], $data['choices'])['content']
+                        : BlockReview::select($base['content'] ?? '', $change['content'], $data['choices']);
                     if ($reviewed === ($base['content'] ?? '')) {
                         $decision = 'reject';
                     } elseif ($reviewed !== $change['content']) {

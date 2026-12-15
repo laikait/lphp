@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Modules\Shared\Forms;
+namespace App\Modules\Example\Forms;
 
 use App\Engine\Auth\Authorizer;
 use App\Engine\Auth\Identity;
@@ -80,7 +80,7 @@ final class FormGallery
             $examples[$id] = \compact('title', 'description', 'method', 'message') + ['html' => $form->render()];
         }
 
-        $page = $templates->render('forms', ['examples' => $examples, 'home' => $router->url('home')]);
+        $page = $templates->render('@Example/forms', ['examples' => $examples, 'home' => $router->url('home')]);
         return (new Response($page, $status, $headers))->withContentType('text/html');
     }
 

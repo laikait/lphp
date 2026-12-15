@@ -7,6 +7,7 @@ itself in one file, `module.php`.
 ```
 modules/
   Shared/       the one shared module: always there, always first
+  Example/      removable form and table galleries shipped with the framework
   Billing/      any other folder with a module.php is a module
   Stripe/
 ```

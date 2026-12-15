@@ -14,8 +14,8 @@ export function install(options, editor, tools, clean) {
     const emit = name => input.dispatchEvent(new CustomEvent('laika:editor:'+name,{bubbles:true,detail}));
     const insert = html => editor.chain().focus().insertContent(clean(html)).run();
     const run = fn => {
-        try { Promise.resolve(fn({...detail,insert})).catch(report); }
-        catch (error) { report(error); }
+        try { Promise.resolve(fn({...detail,insert})).catch(error=>report(editor,error)); }
+        catch (error) { report(editor,error); }
     };
     const group = element('div','le-group le-plugin-tools');
     const entries = [];
@@ -37,5 +37,5 @@ export function install(options, editor, tools, clean) {
     },true);
     editor.on('update',()=>emit('change'));
     editor.on('destroy',()=>emit('destroy'));
-    return {entries,ready:()=>emit('ready')};
+    return {entries,blocks,ready:()=>emit('ready')};
 }

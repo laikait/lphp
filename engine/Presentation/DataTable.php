@@ -6,7 +6,9 @@ namespace App\Engine\Presentation;
 
 use App\Engine\Database\Query\QueryBuilder;
 use App\Engine\Http\Request;
+use App\Engine\Model\Model;
 use App\Engine\Routing\Router;
+use App\Engine\Schema\Schema;
 use App\Engine\Security\Csrf;
 use App\Engine\Template\TemplateManager;
 
@@ -22,6 +24,32 @@ final class DataTable
     public function query(QueryBuilder $query, ?Request $request = null): Table
     {
         return new Table($query, $request ?? $this->request, $this->csrf, $this->templates, $this->router);
+    }
+
+    /** @param non-empty-list<string> $columns Explicitly choose public fields, key first. */
+    public function fromModel(QueryBuilder $query, Model $model, array $columns, ?Request $request = null): Table
+    {
+        return $this->fromFields($query, $model->attributeNames(), $columns, $request);
+    }
+
+    /** @param non-empty-list<string> $columns */
+    public function fromSchema(QueryBuilder $query, Schema $schema, array $columns, ?Request $request = null): Table
+    {
+        return $this->fromFields($query, $schema->fieldNames(), $columns, $request);
+    }
+
+    /** @param list<string> $fields
+     * @param non-empty-list<string> $columns */
+    private function fromFields(QueryBuilder $query, array $fields, array $columns, ?Request $request): Table
+    {
+        if (\array_diff($columns, $fields)) {
+            throw new \InvalidArgumentException('Choose declared fields only.');
+        }
+        $table = $this->query($query, $request);
+        foreach ($columns as $column) {
+            $table->column($column);
+        }
+        return $table;
     }
 
     /** @param non-empty-list<string> $columns

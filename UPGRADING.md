@@ -11,11 +11,36 @@ order. An entry that cannot say who is affected is not finished.
 
 ## To the next release, from 3.0.1
 
+### Table assets and starter routes
+
+Deploy `laika-ui.js`, `laika-table.js`, `laika-qr.js`, the bundled notices
+and `laika-ui.css` together. The UI module now imports the table module.
+QR generation loads on demand. Reserve `/tables` and its child paths for
+Example or disable the module. The gallery uses PDO SQLite in memory.
+Existing application tables need no migration. [Database views](docs/guides/forms-and-tables.md#saved-table-views)
+use a separate opt-in migration.
+
+### Welcome page and optional galleries
+
+The starter gallery moved from Shared to `modules/Example/`. Existing
+installations that keep their original application files can keep their
+existing pages. When adopting the new starter, remove the old gallery route
+registrations from Shared before enabling Example to avoid duplicate names.
+The URLs and route names are unchanged. Move any custom gallery template
+overrides to `templates/Example/forms.twig`.
+
+Deploy the shared layout, gallery and home templates with
+`templates/assets/css/theme.css`, `templates/assets/js/sections.js` and
+`public/assets/images/laika.svg`. See [removing Example](docs/guides/forms-and-tables.md#remove-the-example-module)
+if your application has its own examples or uses that module name.
+
 ### HTML editor assets
 
 Existing `toolbar('basic')`, `toolbar('full')` and Markdown fields need no code
-changes. Deploy the updated `laika-editor.js`, `laika-transfers.js` and
-`laika-editor.css` together and invalidate cached copies. No migration is
+changes. Deploy the updated `laika-editor.js`, `laika-editor.js.LICENSE.txt`,
+`laika-article.js`, `laika-transfers.js`, `laika-render.js` and
+`laika-editor.css` together and invalidate cached copies. Check **Preview**
+with a formula and a code block, then try **Export Word (.docx)**. No migration is
 needed for toolbar layouts or labels. If your project selects buttons by
 English title, use `[data-le-tool="bold"]` or the corresponding
 [control name](docs/guides/forms-and-tables.md#editor-commands-and-drafts)
@@ -23,7 +48,14 @@ so that selectors also work after translation.
 
 ### Optional editor features
 
-Existing collaboration installations reuse `editor_entries`. Keep manual saving
+Existing collaboration installations reuse `editor_entries` for read
+receipts. No additional migration is required. If you replace the built-in
+endpoint, support the `read` action with a comment ID and return unread
+comment IDs in `notifications`. The `mentions` list contains display names.
+See [notification setup](docs/guides/forms-and-tables.md#mentions-notifications-and-review)
+and [optional WebSocket setup](docs/guides/forms-and-tables.md#websocket-updates-and-offline-work).
+
+Keep manual saving
 and unlimited history by leaving live editing and retention disabled. Check
 application review displays for the new `partial` decision and resolved threads.
 Back up revisions before setting `Collaboration.retain` above zero. Deploy PHP

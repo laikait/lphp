@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Engine\Accounts;
 
+use App\Engine\Asset\AssetKind;
+use App\Engine\Asset\AssetManager;
 use App\Engine\Auth\Account;
 use App\Engine\Auth\AuthManager;
 use App\Engine\Auth\EmailVerification;
@@ -44,6 +46,7 @@ final class AccountEndpoints
         private readonly AppUrl $urls,
         private readonly Signer $signer,
         private readonly Router $router,
+        private readonly ?AssetManager $assets = null,
     ) {
         if ($auth->provider() !== $accounts) {
             throw new \LogicException('The Accounts starter requires its own UserProvider binding.');
@@ -133,7 +136,7 @@ final class AccountEndpoints
             '<label>First name <input name="first_name" maxlength="120" autocomplete="given-name" required></label>'
             . '<label>Middle name <input name="middle_name" maxlength="120" autocomplete="additional-name"></label>'
             . '<label>Last name <input name="last_name" maxlength="120" autocomplete="family-name"></label>'
-            . '<label>Password <input name="password" type="password" autocomplete="new-password" required></label>',
+            . '<label for="account-password">Password</label> <input id="account-password" name="password" type="password" autocomplete="new-password" required>',
         );
     }
 
@@ -159,7 +162,7 @@ final class AccountEndpoints
             $request,
             'Reset password',
             'password.reset',
-            '<label>New password <input name="password" type="password" autocomplete="new-password" required></label>',
+            '<label for="account-password">New password</label> <input id="account-password" name="password" type="password" autocomplete="new-password" required>',
         );
     }
 
@@ -419,8 +422,16 @@ final class AccountEndpoints
     {
         $csrf = \htmlspecialchars($this->csrf->token($request), \ENT_QUOTES, 'UTF-8');
         $action = \htmlspecialchars($action, \ENT_QUOTES, 'UTF-8');
+        $ui = !$this->assets?->exists(AssetKind::Core, null, 'images/laika.svg') ? '' : '<link rel="icon" type="image/svg+xml" href="'
+            . \htmlspecialchars($this->assets->core('images/laika.svg'), ENT_QUOTES, 'UTF-8') . '">';
+        if (\str_contains($fields, 'type="password"')
+            && $this->assets?->exists(AssetKind::Core, null, 'css/laika-ui.css')
+            && $this->assets->exists(AssetKind::Core, null, 'js/laika-ui.js')) {
+            $ui .= '<link rel="stylesheet" href="' . \htmlspecialchars($this->assets->core('css/laika-ui.css'), ENT_QUOTES, 'UTF-8') . '">'
+                . '<script type="module" src="' . \htmlspecialchars($this->assets->core('js/laika-ui.js'), ENT_QUOTES, 'UTF-8') . '"></script>';
+        }
         $html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            . "<title>$title</title><main><h1>$title</h1><form method=\"post\" action=\"$action\">"
+            . "<title>$title</title>$ui<main><h1>$title</h1><form data-laika-form=\"account\" method=\"post\" action=\"$action\">"
             . "<input type=\"hidden\" name=\"_token\" value=\"$csrf\">"
             . $fields . '<button type="submit">Continue</button></form></main></html>';
 

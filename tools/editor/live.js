@@ -67,12 +67,36 @@ export function liveSession({editor, config, input, header, clean, request, paus
     const blocked = () => editor.isDestroyed || conflict || paused() || editor.view.composing ||
         !input.isConnected || document.querySelector('dialog[open].le-dialog') ||
         input.closest('.laika-editor')?.dataset.mode !== 'Write' || document.hidden;
+    let socket, running = false, queued = false, retry = 0;
+    function wake() {
+        clearTimeout(timer);
+        if (running) queued = true;
+        else timer = setTimeout(run,0);
+    }
+    function connect(channel) {
+        if (!config.socket || !channel || socket || Date.now() < retry) return;
+        retry = Date.now() + 5000;
+        try { socket = new WebSocket(config.socket); } catch { return; }
+        socket.onopen = () => socket.send(channel);
+        socket.onmessage = event => {
+            if (event.data === 'refresh') { ticks = 0; wake(); }
+        };
+        socket.onclose = () => { socket = null; };
+    }
+    reset.publish = () => {
+        if (socket?.readyState === WebSocket.OPEN) socket.send('refresh');
+    };
     async function tick() {
+        if (!navigator.onLine) {
+            status.textContent = editor.t('Offline · edits pending');
+            return;
+        }
         if (blocked()) return;
         const token = generation;
         const stale = () => token !== generation || blocked();
         const result = await request({action:'presence', version:version ?? 0, position:editor.state.selection.head});
         if (stale()) return;
+        connect(result.channel);
         const {people, permissions} = result;
         if (ticks++ % 5 === 0 && config.comments !== false) {
             const latest = await request();
@@ -88,7 +112,7 @@ export function liveSession({editor, config, input, header, clean, request, paus
             if (stale()) return;
             const remote = createDocument(clean(content),editor.schema);
             const local = editor.state.doc;
-            const merged = base ? rebase(base,local,remote) : local.eq(remote) ? remote : null;
+            const merged = base ? rebase(base,local,remote) : local.eq(remote) ? remote : initial.eq(remote) ? local : null;
             if (!merged) {
                 conflict = true;
                 editor.view.dispatch(editor.state.tr.setMeta(cursors,[]));
@@ -117,11 +141,25 @@ export function liveSession({editor, config, input, header, clean, request, paus
         }
     }
     async function run() {
+        running = true;
         try { await tick(); }
-        catch (error) { status.textContent = error.message; }
-        if (!editor.isDestroyed) timer = setTimeout(run, config.live * 1000);
+        catch (error) { status.textContent = editor.t(error.message); }
+        running = false;
+        if (!editor.isDestroyed) timer = setTimeout(run, queued ? 0 : config.live * 1000);
+        queued = false;
     }
-    timer = setTimeout(run,0);
-    editor.on('destroy',()=>clearTimeout(timer));
+    for (const name of ['online','offline']) window.addEventListener(name,wake);
+    let debounce;
+    if (config.socket) editor.on('update',()=>{
+        clearTimeout(debounce);
+        debounce = setTimeout(wake,400);
+    });
+    wake();
+    editor.on('destroy',()=>{
+        clearTimeout(timer);
+        clearTimeout(debounce);
+        for (const name of ['online','offline']) window.removeEventListener(name,wake);
+        socket?.close();
+    });
     return reset;
 }

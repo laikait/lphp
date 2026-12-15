@@ -1,14 +1,78 @@
 # Forms and data tables
 
+For method signatures, parameters and return types, see the
+[forms, tables and editor API reference](../reference/forms-and-tables.md).
+
 Open `/forms` in the starter app to try eight working examples. The gallery
 uses sample data and discards form submissions. The local editor's image
-library saves uploads immediately. The [Shared handler](../../modules/Shared/Forms/FormGallery.php)
-contains the form definitions.
+library saves uploads immediately. The form definitions live in
+`modules/Example/Forms/FormGallery.php`.
+
+## Table gallery
+
+Open `/tables` and choose a section in the sidebar. Try **Low stock** under
+Search and filters, or change an item's price under Inline editing and undo
+the change. The twelve examples live in
+[TableGallery.php](../../modules/Example/Tables/TableGallery.php). Each request
+creates an in-memory PDO SQLite inventory. Edits, ordering, duplication,
+archive, restore and one level of undo use the current session. No application
+database is touched. The live example simulates changing stock every five
+seconds. The scrolling example generates 2,000 rows for demonstration.
+
+## Remove the Example module
+
+The gallery is enabled on a fresh install. To turn it off locally, run
+`php laika module:disable Example`. Run `php laika module:enable Example`
+to bring it back. See [module activation](../reference/modules.md#switch-installed-modules-from-the-cli)
+for deployments that disable runtime overrides.
+
+To remove the gallery permanently, omit `modules/Example/` from your application
+and run `php laika cache:clear` if you use cached discovery or templates.
+Check that the welcome page loads without gallery links and that `/forms` and `/tables`
+return 404. All thirteen example routes disappear together. The form and table
+builders, rich text editor, shared layout and framework logo remain available.
+
+Gallery uploads, metadata, browser drafts and shared revisions remain in
+their respective stores. Check for other references before deleting any files.
 
 Inject `App\Engine\Presentation\FormBuilder` and `App\Engine\Presentation\DataTable`
 in a handler. Call `create()` or `query()` for each component. Builders use
 the current HTTP request. Pass a request explicitly as the second argument
 when rendering in tests. Give each component on a page a distinct name.
+
+## Admin and client pages with multiple builders
+
+Both builders work in [registered themes](../reference/templates.md#register-a-theme)
+such as `templates/admin/office/` and `templates/client/shop/`. Register
+`admin/office` and `client/shop` and set the appropriate route theme. Load
+`laika-ui.css` and the `laika-ui.js` ES module once in each layout.
+Tables inherit the template's `color-scheme`. Set `color-scheme: light` on
+the page for a light table even when the device prefers dark colors.
+
+Create each form and table separately. Render them as siblings in Twig.
+
+<!-- {% raw %} -->
+```twig
+{{ profileForm|raw }}
+{{ passwordForm|raw }}
+{{ ordersTable|raw }}
+{{ invoicesTable|raw }}
+```
+<!-- {% endraw %} -->
+
+Pass only builder-rendered HTML to `raw`. Use distinct form names and
+actions, for example `create('profile')->action('profile.save')` and
+`create('password')->action('password.save')`. Bind and validate the submitted
+form only. Keep each table outside the forms because a table can have its
+own search and action forms.
+
+For independent pagination and filtering, use `name('orders')->endpoint('orders.list')->preset('modern')`
+and `name('invoices')->endpoint('invoices.list')->preset('modern')`.
+Each named GET route returns its own `$table->respond()`. AJAX replaces only
+the matching section. Table names identify components in the DOM. A shared
+request still supplies the same `search`, `page` and `sort` query parameters
+to each builder, so use a clean initial page request or pass separate
+requests when prefiltering tables.
 
 ## Named routes
 
@@ -352,6 +416,39 @@ lookup needs a non-JavaScript fallback.
 
 ## Visual rich text editor
 
+### Start with one field
+
+In an existing FormBuilder form, add this field and open the page. Choose
+**All commands**, search for **Equation**, then select **Apply**. Switch to
+**Preview** to see the rendered formula. You can also try this in the local
+demo at `/forms#editor`.
+
+```php
+$form->richText('story', format: 'html')
+    ->label('Article')
+    ->editorPreset('article');
+```
+
+The editor works without a database or a Node process. Your application
+decides where to store the submitted HTML. Use `$form->bind()->validated()`
+in your submission handler and save the filtered `story` value.
+
+| I want to | Where to start | What I need |
+|---|---|---|
+| Change toolbar buttons or language | [Commands and drafts](#editor-commands-and-drafts) | An HTML field |
+| Insert a formula, drag a block or export Word | [Document tools](#document-tools) | **All commands** on a full or custom toolbar |
+| Upload, search or edit images | [Image library](#editor-image-library) | A library endpoint, PHP GD and writable storage for the built-in library |
+| Use an existing media service | [Custom image providers](#custom-image-providers) | A JavaScript adapter for your service |
+| Use a textarea without FormBuilder | [Standalone mounting](#editor-presets-and-standalone-mounting) | A textarea and the editor module |
+| Add a command, shortcut or reusable block | [Extending the editor](#extending-the-editor) | A listener registered before mounting |
+| Share drafts and review changes | [Collaboration](#shared-editor-collaboration) | A SQL connection, migrations and authorized users |
+| Sync open editors automatically | [Live editing](#optional-live-editing) | Collaboration and a saved revision |
+| Receive faster updates | [WebSocket relay](#websocket-updates-and-offline-work) | Live editing and the optional Node service |
+| Send mention alerts | [Notifications](#mentions-notifications-and-review) | An application directory and your chosen delivery channels |
+| Display a saved article | [Publishing](#publishing) | Filtered HTML, the stylesheet and article module |
+
+### Add a summary tab
+
 Use HTML mode for an article with a formatted body and a plain-text summary.
 The gallery at `/forms#editor` validates the article without publishing it.
 It keeps drafts in your browser and saves uploaded files separately.
@@ -411,8 +508,11 @@ HTML body context. The default `richText('story')` still uses Markdown.
 The UI module loads the self-hosted editor only for HTML fields. Without
 JavaScript the field is a plain HTML textarea. Deploy `public/assets/js/laika-editor.js`,
 its adjacent license file, `public/assets/js/laika-transfers.js`,
+`public/assets/js/laika-render.js`,
 `public/assets/js/laika-article.js` and `public/assets/css/laika-editor.css` with the
-UI assets. Node is only needed to rebuild after changing the editor source.
+UI assets. These are filesystem paths. The framework serves them under
+`/assets/core/` by default. Node is needed for rebuilding, browser tests
+and the optional WebSocket relay. To rebuild from the project root, run
 
 ```bash
 cd tools/editor
@@ -422,23 +522,55 @@ npm run build
 
 ### Editor release checks
 
-Run these from the repository root after rebuilding. The browser checks use
-PHP CLI, a loopback server and temporary profiles. Set `BROWSER_BIN` to the
-browser executable when it is outside PATH.
+Run from the project root after installing Composer dependencies and
+building the editor. The release suite requires PHP CLI with PDO SQLite,
+Node.js 22 or newer, and loopback access.
 
 ```bash
 npm --prefix tools/editor test
-npm --prefix tools/editor run test:browser
-npm --prefix tools/editor run test:browser -- firefox
+tools/editor/node_modules/.bin/playwright install --with-deps --only-shell chromium firefox webkit
+npm --prefix tools/editor run test:release -- chromium
+npm --prefix tools/editor run test:release -- firefox
+npm --prefix tools/editor run test:release -- webkit
 vendor/bin/phpunit tests/Unit/Database/CollaborationStoreTest.php
 ```
 
-The browser checks exercise both presets, a Bengali custom toolbar, the
-image dialog and a hidden table command. They time mounting 1,000 paragraphs,
-editing through two animation frames and switching through HTML, Write and
-Preview. Compare timings on the same machine. The database test runs on SQLite
-and each scratch server configured in [TestDatabases](../../tests/Support/TestDatabases.php).
+Each engine runs the shipped editor, including Bengali labels, basic and full toolbars,
+custom controls, dialogs and a 1,000-paragraph edit. Timings cover mount, input
+synchronization, two animation frames and mode switching. Compare runs on the
+same machine. The test verifies that incremental HTML matches full serialization.
+The release suite also mounts a standalone document editor, renders math
+and highlighted code, inserts a block, applies a page layout, inspects an
+exported DOCX and uploads an edited image through a custom provider.
+Two isolated browser contexts edit separate paragraphs against the real
+`EditorEndpoint` with fixture identities and temporary SQLite storage.
+The test checks WebSocket refresh messages and reconnects after an offline
+edit. The database test also runs against each configured [scratch database](../../tests/Support/TestDatabases.php).
 It creates and drops the collaboration table. Use disposable databases only.
+
+The CI Editor job scans the editor and four dialogs with axe-core, checks
+keyboard focus after Escape, and tests touch input using Pixel 7 and iPhone 13
+emulation. The Safari job runs the smoke page with Safari WebDriver on macOS.
+To repeat it on a Mac with Safari automation enabled, run
+`npm --prefix tools/editor run test:browser -- safari`.
+
+For the S3 integration check, install the test server separately. The fixture
+starts a loopback service with a temporary bucket, verifies the stored original
+and thumbnail, replaces the image at its existing URL and deletes both objects.
+It needs GD and SimpleXML.
+
+```bash
+test_dir=$(mktemp -d)
+npm install --prefix "$test_dir" --ignore-scripts --no-audit --no-fund s3rver@3.7.1
+NODE_PATH="$test_dir/node_modules" npm --prefix tools/editor run test:storage
+```
+
+Before a device release, open `/forms#editor` on an Android phone and iPhone.
+Check selection handles, typing with the onscreen keyboard, scrolling the
+toolbar, rotating with a dialog open and returning to Write from Preview.
+On an authorized staging site, exercise image selection from the camera roll,
+upload, replacement and deletion using a disposable image. Check keyboard
+navigation and screen reader announcements for the toolbar and dialogs.
 
 ## Editor commands and drafts
 
@@ -479,9 +611,9 @@ Custom layouts keep the full command palette and keyboard shortcuts.
 The floating selection bar shows the chosen formatting actions and any
 enabled comment action. Enforce permissions separately on the server.
 
-English is the default. Bengali (`bn` and regional variants) covers common
-controls and dialogs. Some specialized instructions and status messages
-remain in English. Supply plain-text overrides keyed by the English label
+English is the default. Bengali (`bn` and regional variants) covers editor
+controls, dialogs, help, status messages, built-in template prompts and preview
+controls. Server and plugin messages without a catalog entry use their original text. Supply plain-text overrides keyed by the English label
 for any locale. Overrides take priority over the form's `translate()` callback,
 then the built-in catalog and finally the original English text.
 The editor leaves article text, filenames and submitted option values intact.
@@ -588,6 +720,99 @@ Clearing browser data removes the saved copies.
 - Export a static HTML document or Markdown. Media stays linked. Use
   **Print or save PDF** to open the browser's print dialog.
 
+### Editor presets and standalone mounting
+
+Call `->editorPreset('compact')` for the basic toolbar and a 160 px writing
+area. The `article` preset adds templates, reading time, an outline and block
+editing. The `document` preset enables a 600 px workspace, outline, device
+previews, templates, word count and block editing. Explicit options override
+preset defaults. Presets leave storage and sharing up to the application.
+
+A textarea can live outside a form. Load the module once and call
+`mountEditor` after adding the field to the page. Adjust asset paths for
+a subdirectory installation.
+
+```html
+<label for="article">Article</label>
+<textarea id="article" name="story"></textarea>
+<script type="module">
+import {mountEditor} from '/assets/core/js/laika-editor.js';
+
+const field = document.querySelector('#article');
+field.addEventListener('laika:editor:configure', ({detail}) => {
+    detail.blocks.Disclosure = '<p><strong>Disclosure</strong></p><p>Pending review</p>';
+    detail.commands.push({
+        label: 'Insert date',
+        action: ({insert}) => insert('<p>' + new Date().toISOString().slice(0,10) + '</p>')
+    });
+});
+const instance = mountEditor(field, {preset:'document', height:480});
+field.addEventListener('input', () => console.log(field.value.length));
+// Before removing this view, call instance.destroy() to restore the textarea.
+</script>
+```
+
+Repeated mounts return the current instance. Read `instance.editor` for the
+Tiptap API and `instance.root` for the surrounding controls. Standalone
+forms can pass `csrf` and `imageLibrary` in the options. Apply the same
+server-side rich text cleaning and authorization as a FormBuilder field.
+
+### Custom image providers
+
+Supply a trusted async function through the `mediaProvider` option or set
+`detail.mediaProvider` during configuration. This example adapts a custom
+endpoint to the gallery, pasted images and edited copies.
+
+```js
+async function mediaProvider({input, data, signal}) {
+    if (data) data.set('_token', input.form?.elements.namedItem('_token')?.value || input.dataset.csrf);
+    const response = await fetch('/article-media', {
+        method: data ? 'POST' : 'GET', body: data, signal,
+        headers: {Accept:'application/json'}
+    });
+    if (!response.ok) throw Error('Could not update the article library.');
+    return response.json();
+}
+document.addEventListener('laika:editor:configure', ({detail}) => {
+    if (detail.input.name === 'story') detail.mediaProvider = mediaProvider;
+});
+```
+
+Register this listener before mounting. Replace `/article-media` with your
+application endpoint. For a standalone textarea, supply the CSRF token as
+`mountEditor(field, {csrf: token, mediaProvider})`.
+
+An absent `data` requests a listing. Return `{images, limit, formats, quality}`
+with a byte limit and an array of extensions. Each image has `name`, `original`,
+`src`, `size`, `title`, `alt`, `caption` and optional `thumbnail`, `folder` and
+`usage`. Serve images at same-site paths beginning with a single slash.
+For writes, inspect the supplied FormData. Return the saved item for an
+`image` upload, a metadata edit by `name`, or an `action` of `replace` or
+`move`. A successful `delete` returns `{deleted: name}`. Reject failed
+operations. Enforce file validation, ownership and CSRF on the server.
+
+### Document tools
+
+Open **All commands** in the full editor.
+
+- **Equation** previews LaTeX using KaTeX. Put the cursor inside an equation
+  and reopen the command to edit it. Code blocks automatically highlight
+  common languages up to 20,000 characters. Source text stays editable.
+  Ship `laika-render.js` beside the editor and article scripts for rendering.
+- **Block library** opens a shelf of layouts and registered blocks. Drag to a
+  position or click to insert at the caret.
+- **Page layout** wraps a selection or inserts a page. Choose A4 or Letter,
+  portrait or landscape, and normal or narrow margins. Print support for
+  named pages varies by browser.
+- **Export Word (.docx)** generates a Word document locally with headings,
+  inline formatting, links, simple tables, lists, images and page breaks.
+  The first page layout sets paper and margins throughout. Complex blocks
+  flatten to text, formulas retain LaTeX and unavailable images use their
+  alternative text.
+- Select an image and open **Crop & rotate** to adjust brightness, contrast,
+  saturation, monochrome or sepia. **Save a copy** uploads the result and
+  preserves the original file.
+
 ### Shared editor collaboration
 
 Collaboration is optional. Local browser drafts and ordinary HTML fields
@@ -662,8 +887,76 @@ stay readable and accept replies after reopening. Mention someone by typing
 `@` followed by their full display name. A badge indicates mentions and replies
 to threads you started. The editor checks them on refresh and every fifth live
 poll. The bubbling `laika:mentions` event carries newly observed comment IDs
-in `detail`. Names can match multiple readers. This is an in-editor indicator
-with per-mount read state. It sends no email and grants no document access.
+in `detail`. Names can match multiple readers. A mention grants no document access.
+
+### WebSocket updates and offline work
+
+First [enable collaboration](#shared-editor-collaboration) and verify that
+[two signed-in editors can sync](#optional-live-editing). For quicker
+updates, run the optional relay from the project root. Replace
+`https://example.org` with your application origin.
+
+```bash
+npm --prefix tools/editor ci --ignore-scripts
+EDITOR_ORIGIN=https://example.org PORT=8787 node tools/editor/broker.mjs
+```
+
+Proxy a WebSocket path to `127.0.0.1:8787`, preserving the Origin header.
+Restrict access to signed-in users at the proxy. Use the exact browser
+origin including any non-default port. Configure a field with a stable
+document key and a draft key scoped to tenant, user and document.
+
+```php
+$form->richText('story', 'html')->editorPreset('document')
+    ->collaboration("article:$articleId")->liveEditing(3)
+    ->editorSocket('wss://example.org/editor-events')
+    ->autosave(5, "$tenantId:$userId:$articleId");
+```
+
+Clients send a document channel hash once and a refresh hint after writes.
+The relay shares only these hints. PHP checks access on every fetch and save.
+A channel hash is not an access credential. Polling continues if the socket
+drops. Editors can keep typing in an open tab offline. On reconnect, live
+editing checks the latest revision and merges disjoint changes. Conflicts
+require comparison. Enable browser autosave for recovery after closing the
+tab and use **Draft history and comparison** to restore a saved copy.
+
+### Mentions, notifications and review
+
+Type `@` in a comment or reply to see matching document contributors.
+Opening Comments records receipts per user and document in `editor_entries`.
+To include other authorized participants and deliver inbox or email alerts,
+configure the shared Collaboration service when your app boots. Supply a
+directory that resolves the current tenant at call time.
+
+```php
+use App\Engine\Collaboration\Collaboration;
+use App\Engine\Mail\Mailer;
+use App\Engine\Notifications\Notifications;
+
+$container->get(Collaboration::class)->participants(
+    fn(string $document): iterable => $directory->authorizedEditors($document),
+    inbox: $container->get(Notifications::class),
+    mailer: $container->get(Mailer::class),
+);
+```
+
+Here `$container` is the application service container. Implement
+`$directory->authorizedEditors($document)` in your application to return
+`App\Engine\Auth\Identity` objects for people allowed to read that document.
+For inbox delivery, run `php laika engine:enable Notifications` followed by
+`php laika migrate`. For email, configure the mail transport and
+[queue worker](background-work.md). Include a verified
+`email` attribute for mail delivery. Display names can match multiple users.
+Omit either named argument to disable that channel. The editor and
+framework inbox have independent read status. Alerts contain the author and
+document key. No contact addresses are returned to the editor.
+
+Use **Review characters** on a proposal with unchanged markup. Checked
+edits use the proposed Unicode characters. Uncheck an edit to keep the
+original. The server validates decisions against the saved versions.
+Use block review for structural changes, more than 1,000 edits or combined
+HTML exceeding 128 KiB.
 
 ### Optional live editing
 
@@ -687,6 +980,12 @@ version or **Keep my draft against this revision** to resume with your local
 content. Copy any text you want to preserve first. Local changes can save
 on the next poll. Tracking and pending proposals pause automatic saving.
 There is no guarantee of a final poll before closing the page.
+
+To verify sync, open the same saved revision in two browser sessions
+with editor access. Edit one paragraph in the first session. Leave both
+tabs visible in **Write** mode and check that the other session receives
+the change after a few polling intervals. If it stalls, see
+[editor troubleshooting](../troubleshooting.md#rich-text-editor).
 
 The store accepts up to 1 MB of HTML per revision. Set `Collaboration.retain`
 to a positive integer to prune old revisions on the next write of a new
@@ -873,7 +1172,7 @@ Pass the route to a POST form field so the editor can use the form's CSRF token.
 $form->richText('story', format: 'html', imageLibrary: 'editor.images');
 ```
 
-Without `imageLibrary`, the image dialog accepts a local path, title, alt
+Without `imageLibrary` or a custom provider, the image dialog accepts a local path, title, alt
 text and caption. It makes no library requests.
 
 ## Date and time pickers
@@ -958,6 +1257,19 @@ native color input and the other formats use editable text fields.
 
 ## Advanced tables
 
+Use a mix of named tones and hex backgrounds in a badge column. The keys
+match the displayed text. Laika chooses black or white text for each hex
+background. Try the [Advanced columns example](../../modules/Example/Tables/TableGallery.php)
+at `/tables/columns`.
+
+```php
+$table->column('status')->badge([
+    'Active' => '#000adc',
+    'Archived' => '#ffffff',
+    'Pending' => 'warning',
+]);
+```
+
 ```php
 $table = $tables->query($products, $request)->name('inventory')
     ->endpoint('products.index')->column('id')
@@ -992,9 +1304,10 @@ search, sorting, grouping and aggregates.
   The ending date includes that whole day. The default page size and
   configured choices are accepted, up to 100.
 - Groups use the primary ordering and can continue on another page.
-  Footer totals cover the entire filtered query. Choose one of `sum`,
-  `avg`, `min`, `max` or row `count` per database column. The JSON
-  response includes a `totals` map when aggregates are enabled.
+  Footer totals cover the entire filtered query. Choose `sum`, `avg`,
+  `min`, `max` or row `count`. Repeat `aggregate()` to combine operations.
+  JSON keeps the first operation in `totals` and adds a `metrics` map for
+  multiple operations or summary cards.
 - Inline edits send the field and CSRF token to the POST, PUT or PATCH
   endpoint. Validate, authorize and persist the update there. Details are
   escaped text. Confirmation prompts require JavaScript.
@@ -1013,3 +1326,166 @@ search, sorting, grouping and aggregates.
   are buffered in memory. Prefer streaming CSV for large reports.
 
 No database migration is required for these controls.
+
+### Paginating millions of rows
+
+For browsing deep into inventory, put the unique key first. Pass a scoped
+query with no existing order, offset, grouping or limit. This example uses
+a non-null timestamp and `id` to break ties.
+
+```php
+$table = $tables->query($products, $request)
+    ->name('products')->endpoint('products.index')
+    ->column('id')->column('created_at')->column('name')
+    ->cursorPagination('created_at', 'desc')
+    ->paginate(25)->withoutTotal()->ajax();
+
+return $table->respond();
+```
+
+For a query restricted by workspace, consider a composite index on
+`(workspace_id, created_at, id)`. Check the database's query plan with
+your actual filters. Keep sort values stable while paging. Rows can move if
+their sort values change. The cursor fixes the order. For another order,
+start a new query without a boundary. SQL sorting controls, row reordering
+and grouped display are incompatible with cursor order.
+
+- Send the returned `nextCursor` as `after` or `previousCursor` as `before`.
+  URL-encode the token and keep the same filters. Leave both out to start
+  over. Treat tokens as public boundary values. Reapply authorization on
+  every request. `page` labels the cursor page and does not set the offset.
+- A page of 25 fetches at most 26 records to detect a continuation. The extra
+  row stays out of the response. `withoutTotal()` skips the count. Other
+  aggregates and relationship lookups can still issue additional queries.
+  Remove `aggregate(..., 'count')` when using estimates or skipping totals.
+- For numbered links, use `->paginate(25)->paginationPreset('full')`.
+  See `/tables/sorting`. If you only need Previous and Next,
+  `->simplePagination()->paginate(25)` skips the count but still uses
+  offsets. Deep offsets can be expensive.
+- `->cacheTotal($cache, $scope, 60)` shares the total across pages of
+  the same filtered query. Use a shared cache store, rotate the scope
+  on changes and allow for temporarily stale page numbers. Alternatively,
+  `->estimatedTotal($estimate)` displays a value supplied by your application
+  with an approximation sign. It cannot determine the last page. Use a
+  scoped estimate for the filtered population.
+- `->paginate(50)->virtualScroll(3)->withoutTotal()` retains three pages.
+  Scroll back to reload discarded pages. Use fixed-height rows and a page
+  size large enough to fill the viewport. Try `/tables/large`.
+  Plain `infiniteScroll()` keeps previously loaded rows.
+
+For development, create `$stats = new \App\Engine\Presentation\PaginationDiagnostics($connection, 100)`,
+call `$table->diagnosePagination($stats)->data()` and inspect `$stats->entries()`.
+Timings are in milliseconds. `slow_page` and `slow_count` use your threshold.
+`deep_offset` appears at 10,000 skipped rows. `check_order_index` means
+the index metadata did not show an obvious match for the ordering columns
+after equality filters. This is a heuristic for single tables and adds a
+metadata query. `index_metadata_unavailable` indicates that lookup failed.
+Check the query plan before adding indexes. Full page cache hits skip the
+database and produce no timing entries.
+
+Run `php tools/benchmark-pagination.php` to compare the same 25 rows after
+900,000 records in an isolated million-row SQLite database. The script
+reports the median of seven runs after warmup. The cursor benchmark assumes
+the boundary is already known. Use representative production-like filters,
+indexes and hardware for capacity planning.
+
+### Filter and edit inventory
+
+Start with a query scoped to the user's workspace. Use the unique key as
+the first column and declare only fields the user may see. All declared
+database columns become available to advanced filters.
+
+```php
+$table = $tables->query($products, $request)->name('inventory')
+    ->endpoint('products.index')->preset('modern')->resizable()->stickyHeader()
+    ->column('id')->freeze('id')->rowNumbers()
+    ->column('name')->searchable()->sortable()
+    ->column('stock')->sortable()->progress(100)
+    ->editable('products.stock', $canEdit, ['id' => '{id}'])->inputType('number')
+    ->column('revision')->versioned('revision')
+    ->column('category')->multiFilter('category', ['Inventory' => ['Tea', 'Coffee']])
+    ->column('created_at')->date('d M Y')->dateRange('created_at')
+    ->multiSort()->filterPreset('Low stock', [['and','stock','lt','20','']])
+    ->aggregate('stock')->aggregate('stock', 'avg')->summary()
+    ->chart('category', 'stock')->paginate(25)
+    ->export(['csv', 'xlsx', 'pdf'])->selectableExports();
+
+return $table->respond();
+```
+
+For a full page, embed `$table->render()` and return `$table->respond()`
+for AJAX, JSON and downloads. Load the standard UI stylesheet and JS module.
+Arrow keys move between cells. Enter activates the first control. Escape
+leaves fullscreen. Header grips resize columns and the Columns panel provides
+a keyboard alternative. The Share control copies the current query, so keep
+private information out of filter values.
+
+For edits, validate the submitted fields, authorize the change and use
+`Table::checkVersion($request, $row['revision'])`. Also include the version in
+the update itself to handle changes between reading and writing. Return HTTP
+409 if the conditional update affects zero rows. Increment the revision in
+the same statement. The controller owns create, duplicate, soft delete,
+restore, undo and position changes. Use transactions for multi-row changes.
+
+### Saved table views
+
+`savedViews($opaqueKey)` saves named searches and layouts in browser
+storage. Scope the key to the signed-in user and workspace. For database
+storage, create an application migration with `TableViews::install($tables)`
+in `up` and `$tables->drop('table_views')` in `down`. Only run the rollback
+if losing saved views is acceptable. Register an authenticated CSRF-protected
+POST route named `inventory.views` and call
+`->savedViews($opaqueKey, 'inventory.views')`. The route handler can return
+
+```php
+return (new TableViews($connection))->respond(
+    $request, (string) $workspaceId, (string) $userId, 'inventory'
+);
+```
+
+Derive both IDs on the server. Each scope has one list of up to 30 views
+and 32,000 bytes of JSON. A save replaces that list. Keep column visibility
+separate from access control. Test database migrations on your target driver.
+
+### Queue bulk work and reports
+
+Copy [RunTable](../../modules/Example/Jobs/RunTable.php) into the module that owns the work and update its namespace. It is a normal application queue job wrapping the engine’s `TableWork`. Import your module’s `RunTable` in the examples below.
+
+For modest selections, call `selected('Archive')` on POST using the same
+scoped table and permissions as the GET. For all matching rows the form
+submits `all_matching=1` and retains filters on the URL. For larger tasks,
+create a class implementing `TableTask`. Its `table(array $context): Table`
+must recheck permissions and rebuild the scoped query from trusted job data.
+Use `TableBulkTask` for mutations and implement `apply()` for batches of up
+to 100 rows. See [the working example](../../tests/Feature/TableGalleryTest.php).
+Jobs process matches at execution time. Earlier batches can complete before
+an error. Make writes idempotent so retries are safe.
+
+```php
+$job = new TableWork(InventoryTask::class, ['user' => $userId], action: 'Archive');
+$queue->push(new RunTable($job));
+$progressId = $job->id;
+```
+
+Keep the ID with the authenticated owner. An authorized progress handler can
+read `TableWork::progress($cache, $progressId)`. Configure a shared cache,
+a persistent queue and its worker for processing across requests. The
+synchronous queue runs immediately. For scheduled mail, register a callback
+in your module and use an application-owned report definition and recipient.
+
+```php
+$module->schedules(static function (ScheduleCollector $schedule): void {
+    $schedule->call('inventory.daily', static function (Queue $queue): void {
+        $queue->push(new RunTable(new TableWork(
+            DailyInventory::class, ['workspace' => 7], format: 'pdf',
+            disk: 'reports', recipient: 'inventory@example.com'
+        )));
+    })->dailyAt('08:00');
+});
+```
+
+Import `App\Engine\Scheduler\ScheduleCollector`, `App\Engine\Queue\Queue`
+and `App\Engine\Presentation\TableWork`. Configure the scheduler, disk, mail
+transport and worker. Restrict report downloads to authorized users. Clean
+up old reports according to your retention policy. Attachment delivery reads
+the file into memory, so use a private download for large exports.

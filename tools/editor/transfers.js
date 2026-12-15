@@ -1,3 +1,4 @@
+import {wordFile} from './word.js';
 import { unzipSync, strFromU8 } from 'fflate';
 import Papa from 'papaparse';
 import TurndownService from 'turndown';
@@ -61,7 +62,7 @@ export function exportCSV(rows) {
     download(Papa.unparse(rows,{escapeFormulae:true}),'text/csv;charset=utf-8','table.csv');
 }
 
-export function transfer({editor, input, clean, root}, action) {
+export async function transfer({editor, input, clean, root}, action) {
     if (action.startsWith('Import')) {
         const docx = action.includes('Word');
         const ui = panel(editor, action, '<label>Choose file<input required name="file" type="file"></label>', 'Insert', async ({file}) => {
@@ -73,6 +74,7 @@ export function transfer({editor, input, clean, root}, action) {
         return;
     }
     const html = clean(input.value);
+    if (action === 'Export Word (.docx)') return download(await wordFile(html),'application/vnd.openxmlformats-officedocument.wordprocessingml.document','article.docx');
     if (action === 'Export Markdown') {
         const markdown = new TurndownService({headingStyle:'atx',codeBlockStyle:'fenced'});
         markdown.keep(['table','details','figure']);
@@ -97,6 +99,7 @@ export function transfer({editor, input, clean, root}, action) {
         const page = document.createElement('article');
         page.className = 'le-article le-print';
         page.innerHTML = html;
+        if (page.querySelector("pre code,[data-le=equation]")) (await import("./laika-render.js")).decorate(page);
         document.body.append(page);
         try { window.print(); } finally { page.remove(); }
     }

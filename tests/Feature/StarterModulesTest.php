@@ -374,6 +374,18 @@ final class StarterModulesTest extends TestCase
         self::assertNull($legacy['last_name']);
     }
 
+    public function test_password_pages_load_visibility_controls(): void
+    {
+        foreach (['/accounts/accept', '/accounts/password/reset'] as $path) {
+            $page = $this->app->handle(Request::create('GET', $path, ['query' => ['token' => 'sample']]));
+            self::assertSame(200, $page->status());
+            self::assertStringContainsString('type="password" autocomplete="new-password"', $page->body());
+            self::assertStringContainsString('data-laika-form="account"', $page->body());
+            self::assertStringContainsString('css/laika-ui.css', $page->body());
+            self::assertStringContainsString('js/laika-ui.js', $page->body());
+        }
+    }
+
     public function test_two_factor_challenge_consumes_recovery_codes_and_password_reset_tokens(): void
     {
         $this->createAccount('person');

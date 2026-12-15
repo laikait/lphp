@@ -15,7 +15,7 @@ use App\Tests\Support\TestCase;
 /**
  * What a fresh installation answers, with nothing added to it.
  *
- * The framework enables Shared and ships a default template. These
+ * The framework enables Shared and Example and ships a default template. These
  * tests boot exactly that: no showcase, no fixtures, modules/Plugins/ and
  * modules/Gateways/ absent. What they prove is that such an application has a
  * front page and a 404 page, both rendered by Twig through the default
@@ -44,13 +44,30 @@ final class DefaultPagesSliceTest extends TestCase
 
     // ---- what ships -----------------------------------------------------------
 
-    public function test_only_shared_is_active_by_default(): void
+    public function test_shared_and_example_are_active_by_default(): void
     {
         $registry = $this->shipped()->container()->get(ModuleRegistry::class);
 
-        self::assertSame(['Shared'], $registry->ids());
+        self::assertSame(['Shared', 'Example'], $registry->ids());
         self::assertDirectoryDoesNotExist($this->basePath('modules/Plugins/Example'));
         self::assertDirectoryDoesNotExist($this->basePath('modules/Gateways/ExampleGateway'));
+    }
+
+    public function test_welcome_and_logo_work_without_the_example_module(): void
+    {
+        foreach ([['disabled' => ['Example']], ['paths' => ['modules/Shared']]] as $modules) {
+            $app = $this->shipped(['modules' => $modules]);
+            $page = $this->get($app, '/');
+            self::assertSame(200, $page->status());
+            self::assertStringContainsString('Your application is running', $page->body());
+            self::assertStringNotContainsString('/forms', $page->body());
+            self::assertStringNotContainsString('/module/Example/', $page->body());
+            self::assertSame(2, \substr_count($page->body(), '/assets/core/images/laika.svg'));
+            self::assertSame(200, $this->get($app, '/assets/core/images/laika.svg')->status());
+            foreach (['/forms', '/forms/options', '/forms/images', '/forms/attachments'] as $path) {
+                self::assertSame(404, $this->get($app, $path)->status());
+            }
+        }
     }
 
     /** Twig is the default engine, so both pages resolve to .twig files. */
@@ -69,11 +86,13 @@ final class DefaultPagesSliceTest extends TestCase
         self::assertStringContainsString('href="/demo/forms"', $this->get($app, '/', '/demo')->body());
         $page = $this->get($app, '/forms', '/demo');
         self::assertSame(200, $page->status());
+        self::assertSame(2, \substr_count($page->body(), '/demo/assets/core/images/laika.svg'));
+        self::assertSame(200, $this->get($app, '/assets/module/Example/css/forms.css', '/demo')->status());
         self::assertSame(8, \substr_count($page->body(), '<form data-laika-form='));
         self::assertStringContainsString('data-rich="html"', $page->body());
         self::assertSame(2, \substr_count($page->body(), ' data-searchable'));
         self::assertStringContainsString('data-placeholder="Select a place"', $page->body());
-        foreach (['action="/demo/forms#profile"', 'data-remote="/demo/forms/options"', '<optgroup label="Fruit">', 'data-section="step"', 'data-drop', 'name="_method" value="PATCH"', 'name="_token"', '/demo/assets/template/css/forms.css'] as $fragment) {
+        foreach (['action="/demo/forms#profile"', 'data-remote="/demo/forms/options"', '<optgroup label="Fruit">', 'data-section="step"', 'data-drop', 'name="_method" value="PATCH"', 'name="_token"', '/demo/assets/module/Example/css/forms.css'] as $fragment) {
             self::assertStringContainsString($fragment, $page->body());
         }
     }

@@ -12,6 +12,22 @@
 .laika-form svg,.laika-datatable svg { vertical-align:middle; }
 .laika-native { --laika-accent:#1559a4; --laika-border:#c1ccdb; }
 .laika-native .laika-input,.laika-native .laika-select { box-sizing:border-box; display:block; margin-top:.35rem; padding:.55rem .7rem; width:100%; border:1px solid var(--laika-border); border-radius:.4rem; font:inherit; }
+.laika-password { display:inline-grid; grid-template-columns:minmax(0,1fr); align-items:center; vertical-align:middle }
+.laika-field .laika-password { display:grid }
+.laika-native .laika-password { margin-top:.35rem }
+.laika-password > input,.laika-form .laika-password > input.laika-input {
+    grid-area:1/1; box-sizing:border-box; min-width:0; width:100%; padding-inline-end:2.9rem; margin-block:0
+}
+.laika-password > input::-ms-reveal { display:none }
+.laika-password > button[type=button] {
+    grid-area:1/1; justify-self:end; z-index:1; display:grid; place-items:center; width:2.25rem; height:2.25rem;
+    margin:0 .25rem; padding:0; border:0; border-radius:.4rem; background:transparent; color:inherit; cursor:pointer
+}
+.laika-password > button[type=button]:is(:hover,:focus-visible) { color:var(--laika-accent,#1559a4); background:color-mix(in srgb,currentColor 9%,transparent) }
+.laika-password > button:focus-visible { outline:2px solid currentColor; outline-offset:-2px }
+.laika-password > input:disabled + button[type=button],
+.laika-password > input[type=password] + button svg > path,
+.laika-password > input[type=text] + button svg > g { display:none }
 /* Align single-select chevrons with the date and time buttons. */
 @media (forced-colors: none) {
     .laika-native select.laika-select:not([multiple]) {
@@ -239,7 +255,7 @@
 .lt-row:focus-within,.lt-row:has([aria-expanded=true]) { outline:2px solid var(--lt-accent); outline-offset:1px }
 .lt-row:has([aria-invalid=true],:user-invalid) { outline:2px solid #be4434 }
 .lt-row:has(input:disabled,input[readonly]) { opacity:.7 }
-.laika-form .laika-temporal button {
+:is(.laika-form,.laika-datatable) .laika-temporal button {
     display:grid; place-items:center; background:transparent; border:0; padding:0; margin:0;
     font:inherit; color:inherit; cursor:pointer; border-radius:.45rem; min-height:2rem;
 }
@@ -282,7 +298,7 @@
 .laika-temporal .lt-footer button { font-size:.85rem; font-weight:600; padding:.4rem .7rem }
 .lt-footer button:first-child { margin-inline-end:auto; color:var(--lt-muted) }
 .laika-temporal .lt-footer button:nth-child(2) { background:var(--lt-soft) }
-.laika-form .laika-temporal button:is([aria-pressed=true],.lt-done) { background:var(--lt-accent); color:white; text-decoration:none; font-weight:600 }
+:is(.laika-form,.laika-datatable) .laika-temporal button:is([aria-pressed=true],.lt-done) { background:var(--lt-accent); color:white; text-decoration:none; font-weight:600 }
 .laika-temporal .lt-panel :focus-visible { outline:2px solid currentColor; outline-offset:1px }
 .laika-temporal .lt-panel [aria-pressed=true]:focus-visible { outline-color:var(--lt-text) }
 @media (max-width:42rem) {
@@ -358,3 +374,136 @@
     .ls-options [role=option] { min-height:2.75rem; align-items:center }
     .laika-form .laika-dropdown .ls-panel input[type=search] { font-size:1rem }
 }
+
+/* Enhanced data tables */
+[data-grid],.laika-sheet {
+    --surface:#fff; --subtle:#f4f7fa; --ink:#1c3445; --edge:#d8e2e9; --accent:#106859;
+    --laika-accent:var(--accent); --laika-border:var(--edge);
+    font-size:.92rem; color:var(--ink); background:var(--surface); accent-color:var(--accent)
+}
+[data-grid] { --pad:.78rem; min-width:0; container-type:inline-size }
+[data-grid][data-density=compact] { --pad:.38rem }
+[data-grid][data-density=spacious] { --pad:1.12rem }
+[data-grid][data-expanded] { position:fixed; inset:0; z-index:1000; padding:2vw; overflow:auto }
+body:has([data-grid][data-expanded]) { overflow:hidden }
+[data-grid] .laika-tools { --tool-size:2.6rem; gap:.5rem; align-items:end }
+[data-grid] .laika-tools form { margin:0; gap:.6rem; max-width:100% }
+[data-grid] :is(button:not(.laika-button),select,input:not([type=checkbox],[type=range]),[data-customize]>summary,.laika-tools>a):not(:where(.laika-temporal *)), .laika-sheet :is(button,select,input:not([type=checkbox])):not(:where(.laika-temporal *)) {
+    border:1px solid var(--edge); border-radius:.48rem; background:var(--surface); color:var(--ink); padding:.5rem .7rem; line-height:1.5; font-size:.9rem; font-weight:500; max-width:100%
+}
+[data-grid] :is(button,select,summary),.laika-sheet button { cursor:pointer }
+[data-grid] button:not(.laika-button):hover,.laika-sheet button:hover { background:var(--subtle); border-color:var(--accent) }
+[data-grid] .laika-scroll,.laika-chart,.laika-metrics>div { border:1px solid var(--edge); border-radius:.75rem; overflow:auto }
+[data-grid] .laika-scroll { max-height:65vh }
+[data-grid] .laika-table { border-collapse:separate; border-spacing:0; white-space:nowrap; font-variant-numeric:tabular-nums }
+[data-grid] .laika-table caption,.laika-pivot caption { padding:.85rem; margin:0; text-align:start; font-weight:650 }
+[data-grid].laika-native .laika-table :is(th,td),.laika-pivot :is(th,td) { padding:var(--pad) .75rem; color:var(--ink); text-align:start; background:var(--surface); border-bottom:1px solid var(--edge) }
+[data-grid].laika-native .laika-table :is(th,tr:hover td),.laika-pivot th { background:var(--subtle) }
+[data-grid] th { position:relative; font-size:.87rem }
+[data-grid] [data-pin] { position:sticky; z-index:1; box-shadow:1px 0 var(--edge),-1px 0 var(--edge) }
+[data-grid] thead [data-pin] { z-index:3 }
+[data-grid] .laika-grip { position:absolute; right:0; inset-block:15%; width:8px; cursor:col-resize; border-right:2px solid var(--edge); touch-action:none }
+[data-grid] .laika-grip:hover { border-color:var(--accent) }
+[data-grid] [draggable=true] { cursor:grab }
+[data-grid] [data-customize][open] { width:100%; overflow:auto }
+[data-grid] [data-choice] { min-width:24rem }
+[data-grid] [data-choice] input[type=range] { width:25% }
+[data-grid] .laika-actions[popover] { position:fixed; margin:0; inset:auto; border:1px solid var(--edge); border-radius:.6rem; padding:.35rem; background:var(--surface); box-shadow:0 8px 28px #1233 }
+[data-grid] .laika-actions[popover]:not(:popover-open) { display:none }
+[data-grid] .laika-actions:popover-open { display:grid; gap:.22rem }
+[data-grid] .laika-actions[popover] :is(a,button) { display:block; background:transparent; text-align:start; color:var(--ink); width:100%; padding:.45rem .65rem }
+[data-grid] .laika-actions[popover] :is(a,button):hover { background:var(--subtle) }
+.laika-sheet { width:min(42rem,94vw); border:1px solid var(--edge); border-radius:1rem; padding:1.35rem; box-shadow:0 20px 70px #1233 }
+.laika-sheet::backdrop { background:#0c223780 }
+.laika-sheet h3 { margin:0 0 1rem }
+.laika-sheet :is(footer, .condition, fieldset, div) { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; max-width:100% }
+.laika-sheet .condition { padding:.45rem; border-radius:.5rem; background:var(--subtle) }
+.laika-sheet .condition input { width:7rem }
+.laika-sheet fieldset { border:1px solid var(--edge); border-radius:.5rem; width:100% }
+.laika-sheet fieldset strong { width:100% }
+.laika-sheet footer { margin-top:1.3rem; justify-content:end }
+.laika-sheet footer button:last-child { background:var(--accent); color:white }
+[data-grid] .laika-metrics { display:flex; flex-wrap:wrap; gap:.8rem; margin-bottom:1rem }
+[data-grid] .laika-metrics>div { padding:1rem; flex:1; min-width:9rem }
+.laika-metrics strong { display:block; font-size:1.4rem; color:var(--accent) }
+.laika-pivot { width:100%; border-collapse:collapse }
+.laika-chart { margin-bottom:1rem }
+[data-grid] meter,[data-grid] progress { width:6rem }
+[data-grid] [data-visual=avatar]>span,[data-grid] [data-visual=tags] span { display:inline-block; border-radius:2rem; background:#daeee8; color:#16594f; margin:.15rem; padding:.3rem .6rem }
+[data-grid] [data-visual=rating] { color:#ac680b!important }
+[data-grid] [data-visual=color] span { padding-left:.5rem }
+[data-grid] [data-visual=toggle] input { width:2.2rem; height:1.25rem; cursor:pointer }
+.laika-native .laika-badge[data-tone=muted] { color:#455564; background:#edf1f4 }
+.laika-native .laika-badge[data-tone=danger] { color:#932d29; background:#fce2df }
+.laika-native .laika-badge[data-tone=warning] { color:#7b520d; background:#fff1cf }
+.laika-native .laika-badge[data-tone=info] { color:#184e84; background:#e1f0ff }
+[data-grid] [colspan]:only-child:is(td) { padding:3rem!important; text-align:center!important }
+[data-grid] output:not(:empty) { display:block; padding:.75rem; background:var(--subtle) }
+[data-grid] [hidden] { display:none!important }
+[data-grid] .laika-changed td { animation:laika-change 2s }
+@keyframes laika-change { from { background:#80dfc2 } }
+[data-grid][aria-busy=true] tbody td { color:transparent!important; background:linear-gradient(90deg,var(--subtle),var(--edge),var(--subtle)) center/90% 45% no-repeat!important }
+[data-grid][data-stream] .laika-scroll { height:60vh }
+@container (max-width: 550px) {
+    [data-cards] .laika-scroll>table>thead { position:absolute; clip-path:inset(100%) }
+    [data-cards] .laika-scroll>table>tbody>tr[data-key] { display:block; border-bottom:5px solid var(--edge) }
+    [data-cards] .laika-scroll>table>tbody>tr[data-key]>td { display:flex; align-items:center; gap:.5rem; white-space:normal; overflow-wrap:anywhere; position:static; flex-wrap:wrap }
+    [data-cards] td[data-label]::before { content:attr(data-label); margin-right:auto; font-weight:600 }
+}
+/* Use the embedding template's color scheme, including explicit light themes. */
+@supports (color:light-dark(white,black)) {
+    [data-grid],.laika-sheet {
+        --surface:light-dark(#fff,#1b252e); --ink:light-dark(#1c3445,#e5eff6);
+        --edge:light-dark(#d8e2e9,#3b4c58); --subtle:light-dark(#f4f7fa,#24333e);
+        --accent:light-dark(#106859,#57c8b3); color-scheme:inherit
+    }
+    [data-grid].laika-native .laika-button,[data-grid].laika-native .laika-pages strong,.laika-sheet footer button:last-child { color:light-dark(white,#122a28) }
+}
+@media (prefers-reduced-motion:reduce) { [data-grid] .laika-changed td { animation:none } }
+[data-grid] .laika-subtotal { font-weight:650; color:var(--accent) }
+[data-grid] [data-laika-bulk] .laika-grid { margin:0 }
+[data-grid] [data-visual=toggle] input { appearance:none; border-radius:1rem; background:#8494a2; padding:3px }
+[data-grid] [data-visual=toggle] input::after { content:""; display:block; width:.88rem; height:.88rem; border-radius:1rem; background:white }
+[data-grid] [data-visual=toggle] input:checked { background:var(--accent) }
+[data-grid] [data-visual=toggle] input:checked::after { margin-left:auto }
+[data-grid] .laika-actions[popover] strong { padding:.2rem .65rem; font-size:.74rem; opacity:.75 }
+[data-grid][data-all-matching] [data-key] td { background:var(--subtle)!important }
+[data-grid] [data-laika-bulk]:has([name=all_matching]:checked) [data-count] { display:none }
+[data-grid] .laika-tool { display:inline-flex; align-items:center; justify-content:center; gap:.45rem; min-height:2.5rem }
+[data-grid] .laika-tool svg { width:1.12rem; height:1.12rem; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+.laika-sheet details { width:100% }
+.laika-sheet details summary { padding:.55rem; background:var(--subtle); border:1px solid var(--edge); border-radius:.45rem; cursor:pointer }
+.laika-sheet details fieldset { max-height:14rem; overflow:auto }
+.laika-datatable .laika-temporal { color-scheme:inherit }
+.laika-datatable .lt-field { min-width:0; flex:1 1 12.5rem; max-width:100% }
+.laika-datatable .lt-row input[data-temporal] { width:0 }
+.laika-datatable .lt-panel { width:min(21rem,calc(100vw - 2rem)) }
+.laika-sheet .laika-temporal { flex:1 1 14rem }
+.laika-sheet .lt-panel,.laika-datatable [data-inline] .lt-panel { position:relative; top:auto; display:block; margin-top:.4rem }
+.laika-datatable .lt-panel[hidden] { display:none }
+[data-grid] .laika-tools [data-laika-search] { flex:1 1 14rem; gap:.5rem; align-items:end }
+[data-grid] .laika-tools [data-laika-search]:has(.lt-field) { flex-basis:100% }
+[data-grid] .laika-tools :is(.laika-tool,.laika-button,.lt-row,.laika-input,.laika-select,.laika-density select):not(.lt-row *) {
+    box-sizing:border-box; height:var(--tool-size); min-height:var(--tool-size); margin-block:0
+}
+[data-grid] .laika-tools .laika-tool { min-width:var(--tool-size); margin:0; padding:.5rem }
+[data-grid] .laika-tools summary.laika-tool { display:flex; list-style:none }
+[data-grid] .laika-tools summary::-webkit-details-marker { display:none }
+[data-grid] .laika-tools [data-customize][open] summary { width:var(--tool-size); background:var(--subtle); color:var(--accent) }
+[data-grid] .laika-tools .laika-query { flex:1 1 9rem; min-width:0; position:relative }
+[data-grid] .laika-tools .laika-query input { padding-inline-start:2.4rem; width:100%; margin:0 }
+[data-grid] .laika-tools .laika-density { position:relative }
+[data-grid] .laika-tools .laika-density select { appearance:none; padding-inline:2.2rem 2rem; text-transform:capitalize; margin:0 }
+[data-grid] .laika-density::after { content:""; position:absolute; inset-inline-end:.9rem; top:42%; width:.36rem; height:.36rem; transform:rotate(45deg); border:solid currentColor; border-width:0 1.5px 1.5px 0; pointer-events:none }
+[data-grid] :is(.laika-query,.laika-density) > svg {
+    position:absolute; inset-inline-start:.75rem; top:50%; transform:translateY(-50%); width:1.05rem; height:1.05rem;
+    pointer-events:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; opacity:.72
+}
+@container (max-width: 38rem) {
+    [data-grid] .laika-tools [data-laika-search] { flex-basis:100% }
+    [data-grid] .laika-tools .lt-field { flex-basis:100% }
+    [data-grid] .laika-tools .lt-panel { position:relative; display:block; top:auto; margin-top:.45rem; width:100% }
+}
+.laika-pages [data-page-jump] { display:flex; gap:.35rem; align-items:center; margin:0 }
+.laika-pages [data-page-jump] input[type=number] { width:6rem }
+[data-grid][data-stream] .laika-scroll { overflow-anchor:none }

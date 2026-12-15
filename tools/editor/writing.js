@@ -1,3 +1,5 @@
+import {library as imageLibrary} from './providers.js';
+import {publishing} from './publishing.js';
 import { citation, toggleNumbering } from './document.js';
 import { reviews } from './review.js';
 import { element, button, panel, report } from './controls.js';
@@ -27,7 +29,7 @@ function typography(editor) {
         marginBottom: ['0px','4px','8px','12px','16px','24px','32px']
     })) {
         const select = ui.get('[name=' + key + ']');
-        for (const value of ['', ...options]) select.add(new Option(value || 'Default', value));
+        for (const value of ['', ...options]) select.add(new Option(value || editor.t('Default'), value));
         select.value = attrs[key] || '';
     }
 }
@@ -73,7 +75,7 @@ function findReplace(editor) {
         editor.chain().setTextSelection(hits[current]).scrollIntoView().run();
         const {from, to} = hits[current];
         const parent = editor.state.doc.resolve(from).parent;
-        ui.notice.textContent = (current + 1) + ' of ' + hits.length + ' · ' + parent.textContent.slice(0, 160);
+        ui.notice.textContent = (current + 1) + ' ' + editor.t('of') + ' ' + hits.length + ' · ' + parent.textContent.slice(0, 160);
     };
     const replace = all => {
         const hits = matches();
@@ -83,9 +85,9 @@ function findReplace(editor) {
         for (const {from, to} of chosen.reverse()) tr.insertText(ui.form.elements.replacement.value, from, to);
         editor.view.dispatch(tr);
         current = -1;
-        ui.notice.textContent = 'Replaced ' + chosen.length + ' occurrence(s).';
+        ui.notice.textContent = editor.t('Replaced') + ' ' + chosen.length + ' ' + editor.t('occurrence(s).');
     };
-    ui.form.elements.query.oninput = () => { current = -1; ui.notice.textContent = matches().length + ' matches'; };
+    ui.form.elements.query.oninput = () => { current = -1; ui.notice.textContent = matches().length + ' ' + editor.t('matches'); };
     ui.body.append(button(editor.t('Next match'), null, next), button(editor.t('Replace'), null, () => replace(false)), button(editor.t('Replace all'), null, () => replace(true)));
     ui.form.onsubmit = event => { event.preventDefault(); next(); };
 }
@@ -149,7 +151,7 @@ function palette(editor, commands, title) {
             last = category;
             list.append(button(editor.t(name), null, () => {
                 ui.dialog.close();
-                try { Promise.resolve(run()).catch(report); } catch (error) { report(error); }
+                try { Promise.resolve(run()).catch(error=>report(editor,error)); } catch (error) { report(editor,error); }
             }));
         }
         if (!list.children.length) list.textContent = editor.t('No matching commands');
@@ -166,7 +168,7 @@ function palette(editor, commands, title) {
 }
 
 function revisions(editor, input, config, clean, footer) {
-    const key = JSON.stringify(['laika-draft',location.pathname,input.form.dataset.laikaForm,input.name,config.draftKey]);
+    const key = JSON.stringify(['laika-draft',location.pathname,(input.form?.dataset.laikaForm || input.id || 'editor'),input.name,config.draftKey]);
     const label = element('span','le-save-status');
     footer.prepend(label);
     let dirty = false;
@@ -178,8 +180,8 @@ function revisions(editor, input, config, clean, footer) {
             if (list[0]?.html !== html) list.unshift({html, date: Date.now()});
             localStorage.setItem(key, JSON.stringify(list.slice(0, 12)));
             dirty = false;
-            label.textContent = 'Saved locally · ' + new Date().toLocaleTimeString();
-        } catch { label.textContent = 'Browser storage unavailable · draft not saved'; }
+            label.textContent = editor.t('Saved locally') + ' · ' + new Date().toLocaleTimeString();
+        } catch { label.textContent = editor.t('Browser storage unavailable · draft not saved'); }
     }
     const mark = () => { dirty = true; label.textContent = editor.t('Unsaved changes'); };
     const flush = () => save();
@@ -215,7 +217,7 @@ function revisions(editor, input, config, clean, footer) {
                 const column = element('div');
                 const preview = element('div','le-content');
                 preview.innerHTML = clean(html || '');
-                column.append(element('strong','',title),preview);
+                column.append(element('strong','',editor.t(title)),preview);
                 compare.append(column);
             }
         };
@@ -283,6 +285,7 @@ export function writingTools(ctx) {
         if (!root.classList.contains('le-expanded')) header.querySelector('[data-le-command="Expand editor"]').click();
         root.classList.toggle('le-focus');
     };
+    publishing(ctx,add);
     add('Write','Typography and spacing',() => typography(editor));
     add('Write','Text and highlight colors',() => colorPanel(editor,recent));
     add('Write','Find and replace',() => findReplace(editor));
@@ -293,13 +296,13 @@ export function writingTools(ctx) {
     add('Insert','Reference',() => citation(editor,'reference'));
     add('Write','Toggle heading numbering',() => toggleNumbering(editor));
     for (const [kind,name] of Object.entries({'columns-2':'Two columns','columns-3':'Three columns','columns-4':'Four columns',note:'Note callout',warning:'Warning callout',accordion:'Accordion',tabs:'Tabs',contents:'Table of contents','page-break':'Page break'})) {
-        add('Blocks', name, () => insert(layout(kind)));
+        add('Blocks', name, () => insert(layout(kind,editor.t)));
     }
     add('Blocks','Styled button',() => linked(editor,'button',isLink));
     add('Blocks','Remove block wrapper',() => editor.chain().focus().lift('articleBlock').run());
     if (config.templates) {
-        add('Templates','Article outline',() => insert([{type:'heading',attrs:{level:2},content:paragraph('Article title').content},paragraph('Introduction'),layout('note'),paragraph('Conclusion')]));
-        add('Templates','Frequently asked questions',() => insert([layout('accordion'),layout('accordion')]));
+        add('Templates','Article outline',() => insert([{type:'heading',attrs:{level:2},content:paragraph(editor.t('Article title')).content},paragraph(editor.t('Introduction')),layout('note',editor.t),paragraph(editor.t('Conclusion'))]));
+        add('Templates','Frequently asked questions',() => insert([layout('accordion',editor.t),layout('accordion',editor.t)]));
         add('Templates','Save or insert a template',() => {
             const key = 'le-templates:' + location.pathname;
             const saved = JSON.parse(localStorage.getItem(key) || '[]');
@@ -310,19 +313,19 @@ export function writingTools(ctx) {
         });
     }
     add('Media','Video or social embed',() => linked(editor,'embed',isLink));
-    if (input.dataset.imageLibrary) {
+    if (imageLibrary(input)) {
         add('Media','Image gallery',() => gallery('gallery'));
         add('Media','Image slider',() => gallery('slider'));
         add('Media','Before and after',() => gallery('comparison'));
     }
     if (config.attachments) add('Media','Upload audio, video, PDF or document',uploadFile);
-    for (const action of ['Import Word (.docx)','Import CSV','Export HTML','Export Markdown','Print or save PDF']) add('Files',action,() => transfer(action));
+    for (const action of ['Import Word (.docx)','Import CSV','Export HTML','Export Word (.docx)','Export Markdown','Print or save PDF']) add('Files',action,() => transfer(action));
     let history;
     if (config.autosave) {
         history = revisions(editor,input,config,clean,footer);
         add('Files','Draft history and comparison',history);
     }
-    reviews(editor,add,config.seo?.map(name=>input.form.elements.namedItem(name)));
+    reviews(editor,add,config.seo?.map(name=>input.form?.elements.namedItem(name)));
     add('View','Dark or light mode',theme);
     add('View','Distraction-free writing',focus);
     add('View','Toggle spell check',() => { editor.view.dom.spellcheck = !editor.view.dom.spellcheck; });

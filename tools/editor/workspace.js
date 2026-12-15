@@ -37,7 +37,7 @@ function outline({ editor, header, area }) {
         list.replaceChildren();
         editor.state.doc.descendants((node, pos) => {
             if (node.type.name !== 'heading') return;
-            const jump = button(node.textContent.trim() || 'Untitled heading', null, () => {
+            const jump = button(node.textContent.trim() || editor.t('Untitled heading'), null, () => {
                 if (getComputedStyle(sidebar).position === 'absolute') toggle.click();
                 editor.chain().focus().setTextSelection(pos + 1).run();
                 editor.view.nodeDOM(pos)?.scrollIntoView({block:'center'});
@@ -46,7 +46,7 @@ function outline({ editor, header, area }) {
             jump.style.paddingInlineStart = (.4 + .45 * (node.attrs.level - 1)) + 'rem';
             list.append(jump);
         });
-        if (!list.childElementCount) list.append(element('p', '', 'Add headings to navigate your article.'));
+        if (!list.childElementCount) list.append(element('p', '', editor.t('Add headings to navigate your article.')));
     }
     function update() {
         toggle.hidden = !writing;
@@ -127,10 +127,10 @@ function blockTools({ editor, root, area, config }) {
     const popup = element('div', 'le-block-menu');
     popup.popover = 'auto';
     popup.setAttribute('role', 'group');
-    popup.setAttribute('aria-label', 'Block actions');
+    popup.setAttribute('aria-label', editor.t('Block actions'));
     root.append(popup);
     let current, drag;
-    const grip = button('Block actions', GripVertical, () => {
+    const grip = button(editor.t('Block actions'), GripVertical, () => {
         if (!current) return;
         const rect = grip.getBoundingClientRect();
         open(current, rect.right + 4, rect.top);
@@ -204,7 +204,7 @@ function blockTools({ editor, root, area, config }) {
             });
         }
         action('Insert paragraph below', Plus, () => apply(editor.state.tr.insert(end, editor.schema.nodes.paragraph.create()), end + 1));
-        action('Copy block', Copy, () => copyBlock(editor, node).catch(report));
+        action('Copy block', Copy, () => copyBlock(editor, node).catch(error=>report(editor,error)));
         action('Duplicate block', CopyPlus, () => apply(editor.state.tr.insert(end, node), end));
         const before = doc.resolve(pos).nodeBefore, after = doc.resolve(end).nodeAfter;
         action('Move up', ArrowUp, () => move(item, pos - before.nodeSize), !before);
@@ -252,7 +252,7 @@ function blockTools({ editor, root, area, config }) {
     if (config.blockEditing) {
         dom.classList.add('le-has-grip');
         grip.className = 'le-block-grip';
-        grip.title = 'Drag to move or click for block actions (Alt+F10)';
+        grip.title = editor.t('Drag to move or click for block actions (Alt+F10)');
         area.append(grip, marker);
         function showGrip(event) {
             if (drag || popup.matches(':popover-open')) return;

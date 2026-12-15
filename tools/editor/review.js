@@ -36,7 +36,7 @@ function inspect(editor, body) {
             issue(pos, editor.t('Use descriptive link text') + ' · ' + node.text);
         }
     });
-    body.prepend(element('p','',count ? count + ' items to review. Choose one to jump to it.' : editor.t('No issues found in these checks.')));
+    body.prepend(element('p','',count ? count + ' ' + editor.t('items to review. Choose one to jump to it.') : editor.t('No issues found in these checks.')));
     body.append(element('small','',editor.t('Decorative images may have blank alt text. Review reading order and contrast separately.')));
 }
 
@@ -77,7 +77,7 @@ function links(editor, body) {
                     response.body?.cancel().catch(()=>{});
                 }
                 status.textContent = response.ok ? 'OK' : [404,410].includes(response.status) ?
-                    'Broken · ' + response.status : 'Verify manually · ' + response.status;
+                    editor.t('Broken') + ' · ' + response.status : editor.t('Verify manually') + ' · ' + response.status;
             } catch { status.textContent = editor.t('Unverified · open to check'); }
             finally { clearTimeout(timeout); }
         }

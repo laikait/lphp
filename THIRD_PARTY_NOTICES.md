@@ -43,9 +43,17 @@ The bundled Tabler and flag SVGs are serialized into catalog data. Their license
 The self-hosted editor bundles Tiptap 3.35.2 and ProseMirror (MIT),
 DOMPurify 3.5.1 (Apache 2.0 option) and Lucide 0.577.0 (ISC and MIT).
 The on-demand import and export bundle uses fflate 0.8.4, Papa Parse 5.7.2
-and Turndown 7.2.5 (MIT).
+and Turndown 7.2.5 (MIT). The rendering bundle uses KaTeX 0.19.1 (MIT)
+and highlight.js 11.13.0 (BSD-3-Clause). The optional Node relay uses
+ws 8.23.2 (MIT).
 See the [bundled package versions and license texts](public/assets/js/laika-editor.js.LICENSE.txt)
 for the complete list of dependencies and attribution.
+
+## Table QR codes
+
+The locally generated `laika-qr.js` bundle includes qrcode-generator 2.0.4
+by Kazuhiko Arase (MIT). Its license is included in
+[the bundle notices](public/assets/js/laika-editor.js.LICENSE.txt).
 
 ## If you redistribute the framework
 

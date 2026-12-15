@@ -338,7 +338,10 @@ lists every helper, its module and its callback.
 
 ```
 templates/layout.twig        shared by every page below
+templates/gallery.twig       common introduction, navigation and section layout
 templates/home.twig          GET /, declared by modules/Shared
+modules/Example/Templates/forms.twig   GET /forms, when Example is active
+public/assets/images/laika.svg   shared header logo and favicon
 templates/errors/404.twig    any path nothing answers
 templates/errors/error.twig  every other error status
 templates/assets/css/theme.css   their stylesheet, /assets/template/css/theme.css

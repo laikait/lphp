@@ -440,6 +440,25 @@ final class Form extends Component
         return $this;
     }
 
+    public function editorPreset(string $preset): self
+    {
+        if (!\in_array($preset, ['compact', 'article', 'document'], true)) {
+            throw new \InvalidArgumentException('Choose compact, article or document.');
+        }
+        $this->htmlEditor()->editor['preset'] = $preset;
+        return $this;
+    }
+
+    public function editorSocket(string $url): self
+    {
+        $field = $this->htmlEditor();
+        if (!isset($field->editor['live']) || !\filter_var($url, FILTER_VALIDATE_URL) || !\in_array(\parse_url($url, PHP_URL_SCHEME), ['ws', 'wss'], true)) {
+            throw new \InvalidArgumentException('Enable live editing first and supply a WebSocket URL.');
+        }
+        $field->editor['socket'] = $url;
+        return $this;
+    }
+
     public function liveEditing(int $seconds = 2): self
     {
         $field = $this->htmlEditor();
@@ -883,6 +902,23 @@ final class Form extends Component
         if ($this->multipart && $this->method === 'GET') {
             throw new \LogicException('File uploads require a write method.');
         }
+        $html = '<form data-laika-form="' . self::e($this->name) . '" method="' . ($this->method === 'GET' ? 'get' : 'post') . '" action="' . self::e($this->action ?? $this->path()) . '"'
+            . $this->style('form', 'laika-' . $this->theme) . ($this->multipart ? ' enctype="multipart/form-data"' : '') . ($this->async ? ' data-laika-ajax data-laika-error="' . $this->caption('Request failed') . '"' : '') . '>';
+        if ($this->method !== 'GET') {
+            $html .= $this->token();
+            if ($this->method !== 'POST') {
+                $html .= '<input type="hidden" name="_method" value="' . $this->method . '">';
+            }
+        }
+        $html .= $this->controls($validate);
+
+
+        return $html . '<button type="submit"' . $this->style('button') . '>' . $this->icon($this->buttonIcon) . $this->caption($this->button) . '</button><output aria-live="polite"></output></form>';
+    }
+
+    /** Render inside a table-owned form. */
+    public function controls(bool $validate = false): string
+    {
         $errors = [];
         if ($validate || $this->bound) {
             foreach ($this->validate() as $error) {
@@ -897,14 +933,6 @@ final class Form extends Component
             $parts[$name] = $this->control($control, $values, $errors[$name] ?? null);
             $groups[$control->section][] = $parts[$name];
         }
-        $html = '<form data-laika-form="' . self::e($this->name) . '" method="' . ($this->method === 'GET' ? 'get' : 'post') . '" action="' . self::e($this->action ?? $this->path()) . '"'
-            . $this->style('form', 'laika-' . $this->theme) . ($this->multipart ? ' enctype="multipart/form-data"' : '') . ($this->async ? ' data-laika-ajax data-laika-error="' . $this->caption('Request failed') . '"' : '') . '>';
-        if ($this->method !== 'GET') {
-            $html .= $this->token();
-            if ($this->method !== 'POST') {
-                $html .= '<input type="hidden" name="_method" value="' . $this->method . '">';
-            }
-        }
         $grid = '';
         foreach ($groups as $index => $items) {
             $body = '<div class="laika-grid laika-grid-' . $this->columns . '">' . \implode('', $items) . '</div>';
@@ -916,9 +944,7 @@ final class Form extends Component
                 default => '<fieldset data-section="' . $type . '"><legend>' . $label . '</legend>' . $body . '</fieldset>',
             };
         }
-        $html .= $this->view === null ? $grid : $this->manager()->render($this->view, ['fields' => $parts, 'grid' => $grid, 'errors' => $errors]);
-
-        return $html . '<button type="submit"' . $this->style('button') . '>' . $this->icon($this->buttonIcon) . $this->caption($this->button) . '</button><output aria-live="polite"></output></form>';
+        return $this->view === null ? $grid : $this->manager()->render($this->view, ['fields' => $parts, 'grid' => $grid, 'errors' => $errors]);
     }
 
     /** @param array<int|string,string> $values */
@@ -955,6 +981,9 @@ final class Form extends Component
             if ($type !== 'time') {
                 $attrs .= ' data-years-backward="' . $control->yearsBackward . '" data-years-forward="' . $control->yearsForward . '"';
             }
+        }
+        if ($type === 'password') {
+            $attrs .= ' data-show-password="' . $this->caption('Show password') . '" data-hide-password="' . $this->caption('Hide password') . '"';
         }
         $inputType = $type;
         if ($type === 'color') {
@@ -1038,7 +1067,7 @@ final class Form extends Component
             $max = $control->max ?? $rules['max'] ?? null;
             foreach ($control->repeat ? ($values ?: ['']) : [$value] as $itemIndex => $item) {
                 $itemAttrs = $attrs;
-                if (($temporal || $type === 'color' || $control->rich === 'html') && !$control->template) {
+                if (($temporal || $type === 'color' || $type === 'password' || $control->rich === 'html') && !$control->template) {
                     $itemAttrs .= ' id="laika-' . self::e($this->name) . '-' . $name . '-' . $itemIndex . '"';
                 }
                 if ($type === 'color' && $control->colorFormat === ColorFormat::Hexa && !$this->bound && \preg_match('/^#[a-f0-9]{6}$/iD', $item)) {
@@ -1074,7 +1103,7 @@ final class Form extends Component
         $message = $error === null ? '' : '<span role="alert"' . $this->style('error') . '>' . $this->caption($error) . '</span>';
         if ($control->template !== null) {
             $body = $this->manager()->render($control->template, ['name' => $name, 'label' => $label, 'input' => $input, 'error' => $message]);
-        } elseif ($temporal || $type === 'color' || $control->rich === 'html') {
+        } elseif ($temporal || $type === 'color' || $type === 'password' || $control->rich === 'html') {
             $body = '<label for="laika-' . self::e($this->name) . '-' . $name . '-0"' . $this->style('label') . '>' . $label . '</label>' . $input . $message;
         } elseif ($type === 'radio') {
             $body = '<fieldset><legend>' . $label . '</legend>' . $input . '</fieldset>' . $message;

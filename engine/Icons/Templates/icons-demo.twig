@@ -3,14 +3,16 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>SVG icon catalog · LPHP</title>
+    <title>SVG icon catalog · Laika</title>
+    {% set logo = view.asset().core('images/laika.svg') %}
+    <link rel="icon" type="image/svg+xml" href="{{ logo }}">
     <link rel="stylesheet" href="{{ view.asset().module('Icons', 'icons-demo.css') }}">
     {{ icon_styles() }}
     <script type="module" src="{{ view.asset().module('Icons', 'icons-demo.js') }}"></script>
 </head>
 <body>
 <header class="site-header"><div class="frame">
-    <a href="{{ home }}" class="brand">{{ icon('box', {size: 20}) }} <span>LPHP</span></a>
+    <a href="{{ home }}" class="brand"><img src="{{ logo }}" width="30" height="30" alt=""> <span>Laika</span></a>
 </div></header>
 <main class="frame">
     <header class="intro">

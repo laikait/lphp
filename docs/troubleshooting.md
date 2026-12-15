@@ -256,3 +256,16 @@ a fresh install, which yours no longer is. See [Testing](guides/testing.md#traps
 
 **A PHP warning fails a test.** PHPUnit is set to fail on warnings, notices and
 deprecations. Fix the warning rather than silencing it.
+
+## Rich text editor
+
+| Symptom | What to check |
+|---|---|
+| Only a textarea appears | Choose `richText('story', format: 'html')`. Check that the page loads the UI module or [mount the editor directly](guides/forms-and-tables.md#editor-presets-and-standalone-mounting). |
+| **Image** only offers a site path | Register the library GET and POST routes and pass the GET route name as `imageLibrary`. See [image setup](guides/forms-and-tables.md#editor-image-library). |
+| Upload fails on a new installation | Check GD in the web PHP runtime, the POST form's CSRF token and permission to create the image and metadata directories. |
+| **Equation** or **Export Word** is missing | Use **All commands** with the full toolbar. If a command fails, check that the [matching assets](../UPGRADING.md#html-editor-assets) were deployed and clear stale cached files. |
+| The collaboration panel is missing | Enable the feature, migrate the database and configure `collaboration()` on the HTML field. In the demo, sign in with view access. |
+| Edits stay local | Verify `collaboration.save`, the shared document key and `liveEditing()`. Close dialogs and return to **Write**. Tracking or a pending proposal pauses automatic saves. |
+| Sync is paused after simultaneous edits | Compare the latest revision in **Collaboration → Revisions**. Copy your local text before loading another version. See [conflict handling](guides/forms-and-tables.md#optional-live-editing). |
+| Mentions appear but email never arrives | Check the recipient directory, verified email attribute, mailer and queue. See [notification setup](guides/forms-and-tables.md#mentions-notifications-and-review). |

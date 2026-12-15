@@ -10,6 +10,7 @@ final class RichText
     private const BLOCKS = [
         'columns-2', 'columns-3', 'columns-4', 'column', 'note', 'warning', 'button',
         'accordion', 'tabs', 'panel', 'contents', 'page-break', 'gallery', 'slider', 'comparison',
+        'equation', 'page-a4-portrait-normal', 'page-a4-portrait-narrow', 'page-a4-landscape-normal', 'page-a4-landscape-narrow', 'page-letter-portrait-normal', 'page-letter-portrait-narrow', 'page-letter-landscape-normal', 'page-letter-landscape-narrow',
         'embed', 'audio', 'video', 'attachment',
     ];
 

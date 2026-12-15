@@ -31,7 +31,7 @@ export function fontSizeControl(editor, group, blocks) {
         if (value && (!/^\d+$/.test(value) || Number(value) < 8 || Number(value) > 120)) {
             if (focus) {
                 dirty = true;
-                input.setCustomValidity('Enter a whole number from 8 to 120.');
+                input.setCustomValidity(editor.t('Enter a whole number from 8 to 120.'));
                 input.reportValidity();
             } else refresh();
             return;

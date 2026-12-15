@@ -1,3 +1,5 @@
+import {library as imageLibrary,setProvider} from './providers.js';
+import {Syntax} from './publishing.js';
 import { configure, install } from './plugins.js';
 import { LiveCursors } from './live.js';
 import { interfaceLabels, layout } from './interface.js';
@@ -12,6 +14,7 @@ import { element, icon, button, menu, report } from './controls.js';
 import { fontSizeControl } from './font-size.js';
 import { CellFill, tableDialog, tableToolbar } from './tables.js';
 import { Editor } from '@tiptap/core';
+import { DOMSerializer } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { TextStyle, Color, FontSize, FontFamily } from '@tiptap/extension-text-style';
@@ -138,7 +141,7 @@ function linkDialog(editor) {
         event.preventDefault();
         const url = address.value.trim();
         if (!isLink(url)) {
-            address.setCustomValidity('Enter an HTTP, HTTPS or local path.');
+            address.setCustomValidity(editor.t('Enter an HTTP, HTTPS or local path.'));
             address.reportValidity();
             return;
         }
@@ -158,7 +161,17 @@ function linkDialog(editor) {
     dialog.showModal();
 }
 
-export function mountEditor(input) {
+const instances = new WeakMap();
+export const presets = {
+    compact:{toolbar:'basic',height:160},
+    article:{templates:true,readingTime:true,outline:true,blockEditing:true},
+    document:{height:600,outline:true,blockEditing:true,devicePreview:true,templates:true,wordCount:true}
+};
+export function mountEditor(input, settings = {}) {
+    if (instances.has(input)) return instances.get(input);
+    const original = ['tabindex','aria-label','data-csrf','data-image-library'].map(name=>[name,input.getAttribute(name)]);
+    const lifecycle = new AbortController();
+    const {signal} = lifecycle;
     if (!document.querySelector('link[data-laika-editor]')) {
         const sheet = element('link');
         sheet.rel = 'stylesheet';
@@ -166,14 +179,18 @@ export function mountEditor(input) {
         sheet.href = new URL('../css/laika-editor.css', import.meta.url);
         document.head.append(sheet);
     }
-    const config = JSON.parse(input.dataset.editor || '{}');
+    const values = {...JSON.parse(input.dataset.editor || '{}'),...settings};
+    const config = {...presets[values.preset],...values};
+    if (config.csrf) input.dataset.csrf = config.csrf;
+    if (config.imageLibrary) input.dataset.imageLibrary = config.imageLibrary;
 
     const form = input.form;
     const root = element('div', 'laika-editor');
     const options = configure(input,config,root);
+    setProvider(input,options.mediaProvider || config.mediaProvider);
     const full = config.toolbar !== 'basic';
     const label = input.labels[0];
-    const name = label?.textContent.trim() || input.name;
+    const name = label?.textContent.trim() || input.name || input.getAttribute('aria-label') || 'Article';
     const header = element('div', 'le-header');
     const tools = element('div', 'le-tools');
     tools.setAttribute('role', 'group');
@@ -201,7 +218,7 @@ export function mountEditor(input) {
             ...options.extensions,
             ...(config.live ? [LiveCursors] : []),
             ...(config.collaboration && config.comments !== false ? [Annotations] : []),
-            ArticleImage, ArticleBlock, DocumentFeatures, Note, Spacing, CellFill, TableKit.configure({ table: { resizable: full, cellMinWidth: 40 } })
+            ArticleImage, ArticleBlock, Syntax, DocumentFeatures, Note, Spacing, CellFill, TableKit.configure({ table: { resizable: full, cellMinWidth: 40 } })
         ],
         editorProps: {
             attributes: { 'aria-label': name, role: 'textbox', spellcheck: 'true', 'aria-multiline': 'true', 'aria-required': String(input.required) },
@@ -215,11 +232,11 @@ export function mountEditor(input) {
                     const pos = editor.state.selection.from;
                     import('./laika-transfers.js').then(({spreadsheet})=>{
                         if (!editor.isDestroyed) editor.chain().focus().insertContentAt(pos,spreadsheet(text,'\t')).run();
-                    }).catch(report);
+                    }).catch(error=>report(editor,error));
                     return true;
                 }
-                if (file?.type.startsWith('image/') && input.dataset.imageLibrary) {
-                    pasteImage(editor,input,file).catch(report);
+                if (file?.type.startsWith('image/') && imageLibrary(input)) {
+                    pasteImage(editor,input,file).catch(error=>report(editor,error));
                     return true;
                 }
                 return false;
@@ -397,20 +414,43 @@ export function mountEditor(input) {
         for (const update of actions) update();
     }
 
+    // ProseMirror reuses immutable blocks across edits. Serialize only changed
+    // blocks in large articles, preserving full serialization for custom schemas.
+    const rendered = new WeakMap();
+    function articleHTML() {
+        const doc = editor.state.doc;
+        if (doc.childCount < 100 || options.extensions.length) return editor.getHTML();
+        const serializer = DOMSerializer.fromSchema(editor.schema);
+        const buffer = document.createElement('div');
+        const parts = [];
+        doc.forEach(block => {
+            if (!rendered.has(block)) {
+                buffer.replaceChildren(serializer.serializeNode(block));
+                rendered.set(block,buffer.innerHTML);
+            }
+            parts.push(rendered.get(block));
+        });
+        return parts.join('');
+    }
+
     function sync(notify = true) {
         const text = editor.getText().trim();
         if (mode !== 'HTML') {
-            const html = editor.getHTML();
+            const html = articleHTML();
             input.value = text || html.includes('<img ') ? html : '';
+            if (mode === 'Preview') {
+                preview.innerHTML = clean(html);
+                enhanceArticle(preview, {translate:t});
+            }
         }
-        const words = text ? text.split(/\s+/u).length : 0;
-        count.textContent = words + ' ' + t(words === 1 ? 'word' : 'words') + ' · ' + Array.from(text).length + ' ' + t('characters');
-        if (config.wordCount === false) count.textContent = '';
+        const words = text && (config.wordCount !== false || config.readingTime) ? text.split(/\s+/u).length : 0;
+        count.textContent = config.wordCount === false ? '' :
+            words + ' ' + t(words === 1 ? 'word' : 'words') + ' · ' + Array.from(text).length + ' ' + t('characters');
         if (config.readingTime) count.textContent += (count.textContent ? ' · ' : '') + Math.ceil(words / 200) + ' ' + t('min read');
         const length = input.minLength > 0 || input.maxLength >= 0 ? Array.from(input.value).length : 0;
         const short = length && length < input.minLength;
         const long = input.maxLength >= 0 && length > input.maxLength;
-        input.setCustomValidity(short || long ? 'Check the HTML length limit.' : '');
+        input.setCustomValidity(short || long ? t('Check the HTML length limit.') : '');
         if (notify) {
             input.removeAttribute('aria-invalid');
             input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -427,10 +467,6 @@ export function mountEditor(input) {
         preview.hidden = next !== 'Preview';
         input.tabIndex = next === 'HTML' ? 0 : -1;
         preview.replaceChildren();
-        if (next === 'Preview') {
-            preview.innerHTML = clean(editor.getHTML());
-            enhanceArticle(preview);
-        }
         refresh();
         sync(false);
     }
@@ -453,7 +489,7 @@ export function mountEditor(input) {
     header.append(modes, expand);
     footer.append(count);
     if (label?.contains(input)) {
-        input.id ||= 'le-' + input.form.dataset.laikaForm + '-' + input.name;
+        input.id ||= 'le-' + (input.form?.dataset.laikaForm || input.id || 'editor') + '-' + input.name;
         label.htmlFor = input.id;
         label.after(input);
     }
@@ -468,13 +504,13 @@ export function mountEditor(input) {
             if (mode === 'Preview') view('Write');
             editor.commands.focus();
         }
-    });
+    },{signal});
     input.addEventListener('input', () => {
         if (mode === 'HTML') {
             input.setCustomValidity('');
             count.textContent = Array.from(input.value).length + ' ' + t('HTML characters');
         }
-    });
+    },{signal});
     const plugins = install(options,editor,tools,clean);
     writingTools({plugins,editor, config, input, root, tools, header, footer, clean, isLink,
         write: () => { if (mode !== 'Write') view('Write'); },
@@ -489,12 +525,27 @@ export function mountEditor(input) {
     for (const section of [header, tools, tableTools, imageTools]) editor.localize(section);
     editor.on('transaction', refresh);
     editor.on('update', () => sync());
-    form.addEventListener('reset', () => queueMicrotask(() => {
+    form?.addEventListener('reset', () => queueMicrotask(() => {
         editor.commands.setContent(clean(input.defaultValue), { emitUpdate: false });
         mode = 'Write';
         view('Write');
-    }));
-    form.addEventListener('laika:dispose', () => editor.destroy(), { once: true });
+    }),{signal});
+    form?.addEventListener('laika:dispose', () => editor.destroy(), { once: true,signal });
     view('Write');
+    const instance = {editor,root,destroy:()=>editor.destroy()};
+    instances.set(input,instance);
+    editor.on('destroy',()=>{
+        lifecycle.abort();
+        instances.delete(input);
+        setProvider(input,null);
+        root.before(input);
+        root.remove();
+        input.classList.remove('le-source');
+        for (const [name,value] of original) {
+            if (value === null) input.removeAttribute(name);
+            else input.setAttribute(name,value);
+        }
+    });
     plugins.ready();
+    return instance;
 }

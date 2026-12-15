@@ -27,6 +27,23 @@ An architecture test checks the allowed entries and image file types
 in `public/`, and `php laika security:check` fails if a second PHP file appears
 there.
 
+## Optional rich text editor
+
+Deploy the [editor assets](../../UPGRADING.md#html-editor-assets) together.
+Open an article and check that the browser can load `laika-render.js` when
+previewing a formula and `laika-transfers.js` when exporting Word.
+
+For the default image library, persist `public/uploads/images/` and
+`system/Storage/editor-images/` across releases. Persist
+`system/Storage/editor-usage/` if the application tracks usage. See
+[image storage](../guides/forms-and-tables.md#editor-image-library) for other disks.
+
+Live editing works with polling. If you enable the
+[WebSocket relay](../guides/forms-and-tables.md#websocket-updates-and-offline-work),
+run it as a supervised process and route all editors to the same instance.
+The relay keeps connections in memory. Separate instances only notify their
+own clients. Polling still retrieves revisions from the shared database.
+
 ## Apache
 
 Point the document root at `public/`:

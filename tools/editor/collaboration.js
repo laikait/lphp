@@ -108,13 +108,14 @@ export function collaboration({editor, config, input, header, clean, write}) {
         const params = body || url.searchParams;
         params.set('document',config.document);
         for (const [name,value] of Object.entries(values)) params.set(name,value);
-        if (body) body.set('_token',input.form.elements.namedItem('_token')?.value || '');
+        if (body) body.set('_token',input.form?.elements.namedItem('_token')?.value || input.dataset.csrf || '');
         const response = await fetch(url,{method,body,signal:controller.signal,
             headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
         const result = await response.json().catch(()=>null);
         if (!response.ok || !result || response.redirected) {
             throw Error(result?.message || 'Cannot load collaboration. Check sign-in, permissions and the editor endpoint.');
         }
+        if (body && !['presence','read'].includes(values.action)) resetLive?.publish?.();
         return result;
     }
     const alerts = element('span','le-alerts');
@@ -185,7 +186,7 @@ export function collaboration({editor, config, input, header, clean, write}) {
             try {
                 const message = await task();
                 ui.notice.textContent = typeof message === 'string' ? message : '';
-            } catch (error) { ui.notice.textContent = error.message; }
+            } catch (error) { ui.notice.textContent = editor.t(error.message); }
             finally { busy = ui.body.inert = false; }
         }
         const control = (label,glyph,task) => action(editor,label,glyph,()=>run(task));
@@ -242,7 +243,21 @@ export function collaboration({editor, config, input, header, clean, write}) {
             text.maxLength = 4000;
             text.placeholder = editor.t(id ? 'Write a reply' : 'Add a comment');
             text.setAttribute('aria-label',text.placeholder);
-            parent.append(text,control(id ? 'Reply' : 'Post comment',Send,()=>{
+            const matches = element('div','le-mentions');
+            text.oninput = () => {
+                matches.replaceChildren();
+                const match = /(?:^|\s)@([^@\n]{0,80})$/u.exec(text.value.slice(0,text.selectionStart));
+                if (!match) return;
+                const start = text.selectionStart - match[1].length, end = text.selectionStart;
+                for (const name of (state.mentions || []).filter(n=>n.toLowerCase().startsWith(match[1].toLowerCase())).slice(0,6)) {
+                    matches.append(button('@'+name,null,()=>{
+                        text.setRangeText(name+' ',start,end,'end');
+                        text.focus();
+                        matches.replaceChildren();
+                    }));
+                }
+            };
+            parent.append(text,matches,control(id ? 'Reply' : 'Post comment',Send,()=>{
                 if (!text.value.trim()) throw Error('Write a message first.');
                 return post(id ? 'reply' : 'comment', {
                     ...(id ? {id} : {anchor,position:from + selection.indexOf(anchor)}),content:text.value
@@ -251,7 +266,14 @@ export function collaboration({editor, config, input, header, clean, write}) {
         }
         function comments() {
             const notices = state.notifications || [];
-            notices.forEach(id=>seen.add(id));
+            for (const id of notices) {
+                if (seen.has(id)) continue;
+                seen.add(id);
+                request({action:'read',id}).catch(error=>{
+                    seen.delete(id);
+                    ui.notice.textContent = editor.t(error.message);
+                });
+            }
             alerts.textContent = '';
             if (state.permissions.comment) {
                 if (anchor && anchor.length <= 1000) {
@@ -301,13 +323,13 @@ export function collaboration({editor, config, input, header, clean, write}) {
                 const card = element('section','le-team-card');
                 const source = state.revisions.find(item=>item.id===entry.parent_id);
                 const latest = Number(entry.version) === state.version;
-                card.append(element('strong','',editor.t('Revision') + ' ' + entry.version + (source ? ' · Restored from ' + source.version :
-                    entry.parent_id ? ' · Accepted change' : '')),byline(entry));
+                card.append(element('strong','',editor.t('Revision') + ' ' + entry.version + (source ? ' · ' + editor.t('Restored from') + ' ' + source.version :
+                    entry.parent_id ? ' · ' + editor.t('Accepted change') : '')),byline(entry));
                 card.append(control('Compare',History,async()=>{
                     const html = await content(entry.id);
                     body.replaceChildren();
                     comparison(editor,body,editor.getHTML(),html,clean,['Your draft',editor.t('Revision') + ' ' + entry.version]);
-                    body.append(element('p','','Loading replaces the current editor contents. Restoring also creates a new shared revision.'));
+                    body.append(element('p','',editor.t('Loading replaces the current editor contents. Restoring also creates a new shared revision.')));
                     body.append(control('Load into editor',null,()=>{
                         load(html,Number(entry.version),!latest);
                         ui.dialog.close();
@@ -332,11 +354,11 @@ export function collaboration({editor, config, input, header, clean, write}) {
             const latest = state.revisions[0];
             if (state.permissions.suggest) {
                 if (!latest || baseline !== state.version) {
-                    body.append(element('p','',latest ? 'Compare the latest revision before submitting changes.' :
-                        'An editor must save the first shared revision before you can track edits.'));
+                    body.append(element('p','',latest ? editor.t('Compare the latest revision before submitting changes.') :
+                        editor.t('An editor must save the first shared revision before you can track edits.')));
                     body.append(control('Open shared draft',History,()=>{ active='history'; render(); }));
                 } else if (!tracking) {
-                    body.append(element('p','','Track edits against revision ' + state.version + '. Your edits stay local until submitted for review.'));
+                    body.append(element('p','',editor.t('Track edits against revision') + ' ' + state.version + '. ' + editor.t('Your edits stay local until submitted for review.')));
                     body.append(control('Start tracking',GitPullRequest,()=>{
                         track(true);
                         ui.dialog.close();
@@ -371,7 +393,22 @@ export function collaboration({editor, config, input, header, clean, write}) {
                     comparison(editor,body,before,after,clean,[editor.t('Revision') + ' ' + change.version,'Proposed edits']);
                     if (!change.decision && state.permissions.review) {
                         if (!stale) {
-                            body.append(element('p','','Accepting saves a new shared revision and replaces your open draft.'));
+                            body.append(element('p','',editor.t('Accepting saves a new shared revision and replaces your open draft.')));
+                            body.append(control('Review characters',GitPullRequest,async()=>{
+                                const {characters} = await request({id:change.id,blocks:'characters'});
+                                body.replaceChildren();
+                                const choices = characters.map(({before,after,context})=>{
+                                    const line = element('label','le-character'), check = element('input');
+                                    check.type = 'checkbox';
+                                    check.checked = true;
+                                    line.append(check,context,element('del','',before),element('ins','',after));
+                                    body.append(line);
+                                    return check;
+                                });
+                                body.append(control('Apply decisions',Check,()=>post('accept',{
+                                    id:change.id,mode:'characters',choices:choices.map(c=>Number(c.checked)).join('')
+                                },'Changes accepted.')),control('Back',null,render));
+                            }));
                             body.append(control('Review individual blocks',GitPullRequest,async()=>{
                                 const {blocks} = await request({id:change.id,blocks:1});
                                 body.replaceChildren();
@@ -392,7 +429,7 @@ export function collaboration({editor, config, input, header, clean, write}) {
                                 },'Changes accepted.')),control('Back',null,render));
                             }));
                             body.append(control('Accept changes',Check,()=>post('accept',{id:change.id},'Changes accepted.')));
-                        } else body.append(element('p','','A newer revision exists. This proposal cannot be accepted.'));
+                        } else body.append(element('p','',editor.t('A newer revision exists. This proposal cannot be accepted.')));
                         body.append(control('Reject changes',X,()=>post('reject',{id:change.id},'Changes rejected.')));
                     }
                     body.append(control('Back',null,render));

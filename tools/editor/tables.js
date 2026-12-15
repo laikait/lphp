@@ -96,7 +96,6 @@ export function tableDialog(editor) {
     };
     modal.onclose = () => {
         modal.remove();
-        if (!editor.isDestroyed) editor.commands.focus();
     };
     document.body.append(modal);
     editor.localize(modal);
@@ -114,7 +113,7 @@ export function tableToolbar(editor, bar) {
             else if (value === 'border') cellBorder(editor);
             else if (value === 'layout') tableLayout(editor);
             else if (value === 'style') tableStyle(editor);
-            else if (['asc','desc','csv'].includes(value)) arrange(editor,value).catch(report);
+            else if (['asc','desc','csv'].includes(value)) arrange(editor,value).catch(error=>report(editor,error));
             else if (value) editor.chain().focus()[value]().run();
             select.value = '';
         });
@@ -242,7 +241,7 @@ function rectangular(node) {
 
 function reorder(editor, byRow) {
     const {node, pos} = tableInfo(editor);
-    if (!rectangular(node)) return report(Error('Split merged cells before reordering.'));
+    if (!rectangular(node)) return report(editor,Error('Split merged cells before reordering.'));
     const rows = node.content.content;
     const order = Array.from({length:byRow ? rows.length : rows[0].childCount}, (_, i) => i);
     const ui = panel(editor, byRow ? 'Reorder rows' : 'Reorder columns',
@@ -252,9 +251,9 @@ function reorder(editor, byRow) {
             editor.view.dispatch(editor.state.tr.replaceWith(pos, pos + node.nodeSize, node.type.create(node.attrs, items)));
             editor.view.focus();
         });
-    orderList(ui.get('div'), order, i => {
+    orderList(editor,ui.get('div'), order, i => {
         const sample = byRow ? rows[i].content.content.map(c => c.textContent).filter(Boolean).join(' · ') : rows[0].child(i).textContent;
-        return sample.slice(0,100) || (byRow ? 'Row ' : 'Column ') + (i + 1);
+        return sample.slice(0,100) || editor.t(byRow ? 'Row' : 'Column') + ' ' + (i + 1);
     });
 }
 

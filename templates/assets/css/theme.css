@@ -1,41 +1,44 @@
-/* The site's stylesheet: templates/assets/css/theme.css, served as /assets/template/css/theme.css */
-:root {
-    --muted: #6b6b78;
-    --line: #e7e7ee;
-    --accent: #5b3df5;
+* { box-sizing:border-box }
+body { color-scheme:light; max-width:none; padding:0; margin:0; background:#f5f7f9; color:#162b34; font:16px/1.5 system-ui,sans-serif; --green:#126657; --line:#dce3e8 }
+.wrap,body > main,.site-footer { width:min(1100px,92%); margin:auto }
+.site-header { background:white; border-bottom:1px solid var(--line) }
+.bar,.brand,.heading,.gallery > nav a { display:flex; align-items:center; gap:.65rem }
+.bar { min-height:4.25rem; font-size:.9rem }
+.bar span { border-left:1px solid var(--line); padding-left:1rem; margin-left:.5rem; color:#556776 }
+a { color:var(--green); text-decoration:none; font-weight:600 }
+a:hover { text-decoration:underline }
+.brand { font-size:1.26rem; letter-spacing:-.04em; color:#162b34 }
+.bar a:last-child,.heading code { margin-left:auto }
+.intro { padding:2.5rem 0 2rem }
+h1,h2,p { margin:0 }
+h1 { font-size:clamp(2rem,5vw,3.2rem); line-height:1.16; letter-spacing:-.055em }
+p { color:#536674; margin-top:.45rem }
+.gallery { display:grid; grid-template-columns:15rem minmax(0,1fr); align-items:start; gap:2.5rem; padding-bottom:1rem }
+.gallery > nav { position:sticky; top:1.5rem }
+.gallery > nav a { color:#415461; padding:.75rem; border-radius:.55rem; font-size:.94rem; gap:.9rem }
+.gallery > nav span { font:500 .81rem monospace; color:#637686 }
+.gallery > nav a:hover, .gallery > nav a[aria-current] { color:#074e43; background:#deeee8; text-decoration:none }
+.gallery > nav a[aria-current] span { color:inherit }
+.examples > section,.error-page { scroll-margin-top:1.5rem; margin-bottom:1.5rem; padding:clamp(1rem,3vw,2rem); border:1px solid var(--line); background:white; border-radius:1rem; box-shadow:0 3px 8px #20374305 }
+h2 { font-size:1.45rem; letter-spacing:-.035em; line-height:1.25 }
+code { font:600 .78rem ui-monospace,monospace; padding:.27rem .55rem; border-radius:.35rem; background:#e7f5ef; color:#126657 }
+.examples > section > p { margin-bottom:1.5rem; font-size:.94rem }
+:focus-visible { outline:3px solid #339888; outline-offset:2px }
+@media (max-width: 850px) {
+    .gallery { display:block }
+    .gallery > nav { position:static; display:flex; gap:.2rem; flex-wrap:wrap; margin-bottom:1rem }
+    .gallery > nav a { padding:.45rem .65rem; font-size:.85rem }
+    .gallery > nav span { display:none }
+    .intro { padding:1.5rem 0 1rem }
 }
-
-@media (prefers-color-scheme: dark) {
-    :root {
-        --ink: #ececf1;
-        --paper: #131316;
-        --muted: #9a9aa8;
-        --line: #2a2a31;
-        --accent: #9d8bff;
-    }
+@media (max-width: 440px) {
+    .bar span { display:none }
 }
-
-a { color: var(--accent); }
-code { font-size: .9em; padding: .1em .3em; border: 1px solid var(--line); border-radius: 4px; }
-
-.site-header { padding-bottom: 1rem; margin-bottom: 2.5rem; border-bottom: 1px solid var(--line); }
-.site-header .brand { color: var(--ink); font-weight: 600; text-decoration: none; }
-.site-footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .875rem; }
-
-.hero h1, .error-page h1 { font-size: 2rem; line-height: 1.2; margin: .25rem 0 .75rem; }
-.eyebrow, .status { color: var(--accent); font-weight: 600; letter-spacing: .04em; margin: 0; }
-.status { font-size: 3rem; line-height: 1; }
-
-.next { margin-top: 2.5rem; }
-.steps { padding-left: 1.25rem; }
-.steps li { margin-bottom: .9rem; }
-
-.button {
-    display: inline-block;
-    margin-top: .5rem;
-    padding: .5rem 1rem;
-    border-radius: 6px;
-    background: var(--accent);
-    color: #fff;
-    text-decoration: none;
-}
+.site-footer { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding:1.5rem 0; color:#536674; font-size:.9rem }
+.welcome pre { margin:0; padding:.9rem 1rem; border-radius:.55rem; background:#f2f6f7; white-space:pre-wrap; overflow-wrap:anywhere }
+.welcome pre code { background:none; padding:0; font-size:.9rem; line-height:1.7; color:#124f45 }
+.error-page { margin:3rem auto; max-width:42rem }
+.status { color:var(--green); font-weight:600; margin-bottom:.75rem }
+.button { display:inline-block; background:var(--green); color:white; border-radius:.45rem; margin-top:1.5rem; padding:.75rem 1rem }
+.demo-links { display:flex; gap:1rem; margin-inline-start:auto }
+.examples .is-archived td[data-col=name] { text-decoration:line-through }
