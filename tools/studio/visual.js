@@ -850,6 +850,7 @@ async function visualBuilder(owner) {
             button('Add workflow', () => add('create')),
             button('Add action button', () => add('button'))
         );
+        flowDiagram(logic, rules, drawRules);
     }
     function draw() {
         drawRules();
@@ -1275,7 +1276,7 @@ async function visualBuilder(owner) {
         if (navigation.children.length > 1) navigation.firstChild.click();
         else navigation.hidden = true;
         const simulation = bar(preview);
-        const outcome = node('p');
+        const outcome = node('div');
         outcome.setAttribute('aria-live', 'polite');
         preview.append(outcome);
         const getControl = (name) => controls.get(fields.find((f) => f.name === name));
@@ -1289,10 +1290,30 @@ async function visualBuilder(owner) {
             return value === rule.equals;
         }
         function tryRules(set) {
-            const changes = [];
+            const changes = [],
+                steps = [];
             for (const rule of set) {
                 const el = getControl(rule.target);
-                const next = matches(rule) ? rule.value : rule.otherwise;
+                const pass = matches(rule),
+                    next = pass ? rule.value : rule.otherwise;
+                steps.push({
+                    step: rules.indexOf(rule) + 1,
+                    test: rule.when ? [rule.when, rule.comparison || 'is', rule.equals].join(' ') : 'Always',
+                    branch: pass ? 'Match' : 'Otherwise',
+                    field: rule.target,
+                    before: el?.type === 'checkbox' ? Number(el.checked) : el?.value,
+                    after: !el || el.disabled || !next ? 'Skipped' : next,
+                    effects: pass
+                        ? [
+                              rule.hook && 'Event',
+                              rule.webhook && 'Webhook',
+                              rule.email && 'Email',
+                              rule.recipient && 'Inbox',
+                          ]
+                              .filter(Boolean)
+                              .join(', ')
+                        : '',
+                });
                 if (!el || el.disabled || !next) continue;
                 if (el.type === 'checkbox') el.checked = next === '1';
                 else el.value = next;
@@ -1301,6 +1322,7 @@ async function visualBuilder(owner) {
             outcome.textContent = changes.length
                 ? 'Preview only · ' + changes.join(', ')
                 : 'No rule matched.';
+            grid(outcome, steps, false);
             sync();
         }
         refreshSimulation = () => {

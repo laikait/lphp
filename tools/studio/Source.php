@@ -266,6 +266,34 @@ final class Source
             }
         }
         if ($kind === 'permission') {
+            if (isset($input['grants'])) {
+                $role = new Role($input['role'], array_values(array_unique($input['grants'])));
+                if (!empty($input['editRole'])) {
+                    $calls = (new NodeFinder())->findInstanceOf(self::parse($entry), Node\Expr\MethodCall::class);
+                    $matches = [];
+                    foreach ($calls as $call) {
+                        if (!$call->var instanceof Node\Expr\Variable || $call->var->name !== 'access'
+                            || !$call->name instanceof Node\Identifier || $call->name->name !== 'role'
+                            || !(($call->args[0]->value ?? null) instanceof Node\Scalar\String_)
+                            || $call->args[0]->value->value !== $role->name) continue;
+                        $values = $call->args[1]->value ?? null;
+                        if (!$values instanceof Node\Expr\Array_ || $call->args[1]->name !== null) continue;
+                        $literal = [];
+                        foreach ($values->items as $item) {
+                            if (!$item || $item->unpack || !$item->value instanceof Node\Scalar\String_) continue 2;
+                            if ($item->key && (!$item->key instanceof Node\Scalar\Int_ || $item->key->value !== count($literal))) continue 2;
+                            $literal[] = $item->value->value;
+                        }
+                        if ($literal === $input['previous']) $matches[] = $values;
+                    }
+                    if (count($matches) !== 1) throw new RuntimeException('Edit computed or ambiguous role declarations in module.php.');
+                    $values = $matches[0];
+                    return ['module.php'=>substr_replace($entry, var_export($role->capabilities, true), $values->getStartFilePos(), $values->getEndFilePos()-$values->getStartFilePos()+1)];
+                }
+                $line = "        \$access->role('$role->name', " . var_export($role->capabilities, true) . ');';
+                $block = '    $module->access(static function (\App\Engine\Auth\AccessCollector $access): void {' . "\n$line\n    });";
+                return ['module.php' => self::append($entry, $block)];
+            }
             $cap = $input['permission'];
             Capability::of($cap);
             $lines = [];

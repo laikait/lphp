@@ -631,6 +631,79 @@ CODE;
         self::assertSame(str_replace('->requires("Order")', '', $source), Source::dependency($source, 'Order', '*', true));
     }
 
+    public function test_regeneration_updates_only_assets_matching_saved_fingerprints(): void
+    {
+        $fields = [['name'=>'label','type'=>'string','size'=>60]];
+        $this->generate(['table'=>'examples','crud'=>true,'fields'=>$fields,'parts'=>['database','templates','http']]);
+        $dir = "$this->root/modules/StudioExample";
+        $path = 'assets/js/records.js';
+        $original = file_get_contents("$dir/$path");
+        $config = json_decode(file_get_contents("$dir/builder.json"), true);
+        self::assertSame(hash('sha256',$original), $config['generated'][$path]);
+        file_put_contents("$dir/$path", '// earlier');
+        $config['generated'][$path] = hash('sha256','// earlier');
+        file_put_contents("$dir/builder.json",json_encode($config));
+        $this->generate(['kind'=>'regenerate','fields'=>$fields,'blueprintHash'=>hash_file('sha256',"$dir/builder.json")]);
+        self::assertSame($original,file_get_contents("$dir/$path"));
+        file_put_contents("$dir/$path",'// custom');
+        $fields[0]['label']='Product name';
+        $this->generate(['kind'=>'regenerate','fields'=>$fields,'blueprintHash'=>hash_file('sha256',"$dir/builder.json")]);
+        self::assertSame('// custom',file_get_contents("$dir/$path"));
+        self::assertContains($path,$this->studio->handle(['action'=>'index'])['catalog']['StudioExample']['customized']);
+    }
+
+    public function test_queue_worker_delivers_webhook_to_local_test_receiver(): void
+    {
+        $port = stream_socket_server('tcp://127.0.0.1:0');
+        $address = stream_socket_get_name($port, false);
+        fclose($port);
+        $receiver = "$this->root/receiver.php";
+        file_put_contents($receiver, <<<'PHP'
+<?php
+file_put_contents(__DIR__.'/received.json', json_encode([$_SERVER['HTTP_IDEMPOTENCY_KEY'],json_decode(file_get_contents('php://input'),true)]));
+http_response_code(202);
+PHP);
+        $process = proc_open([PHP_BINARY,'-S',$address,$receiver],[['pipe','r'],['file',"$this->root/server.log",'a'],['redirect',1]],$pipes,$this->root);
+        try {
+            for ($i=0;$i<100;$i++) {
+                if ($socket = @stream_socket_client("tcp://$address",timeout:0.2)) {
+                    fclose($socket);
+                    break;
+                }
+                usleep(20000);
+            }
+            $file = "$this->root/Job.php";
+            file_put_contents($file,str_replace('{{ns}}','StudioReceiver',file_get_contents(__DIR__.'/webhook.stub')));
+            require $file;
+            $app = $this->application(['queue'=>['store'=>'memory'],'security'=>['key'=>Signer::generate()]])->boot();
+            $container=$app->container();
+            $queue=$container->get(App\Engine\Queue\Queue::class);
+            $transport = new class($address) implements App\Engine\Http\Client\Transport {
+                public function __construct(private string $address) {}
+                public function send(App\Engine\Http\Client\ClientRequest $request): App\Engine\Http\Client\ClientResponse
+                {
+                    if ($request->url!=='https://example.org/events') throw new RuntimeException('Unexpected destination.');
+                    $local = new App\Engine\Http\Client\ClientRequest($request->method,"http://$this->address/events",$request->headers,$request->body);
+                    return (new App\Engine\Http\Client\StreamTransport())->send($local);
+                }
+            };
+            $container->instance(App\Engine\Http\Client\Client::class,new App\Engine\Http\Client\Client(transport:$transport,resolve:static fn()=>['93.184.216.34']));
+            mkdir("$this->root/system",0700,true);
+            $container->instance(App\Engine\Core\Application::class,new App\Engine\Core\Application($container,$app->context(),$this->root));
+            $event=['id'=>42,'field'=>'status','value'=>'Done','table'=>'tasks'];
+            $queue->push(new StudioReceiver\Jobs\StudioWebhook('https://example.org/events',$event,'demo-delivery'));
+            $worker=$container->get(App\Engine\Queue\Worker::class);
+            self::assertSame(App\Engine\Queue\JobOutcome::Completed,$worker->runOnce(App\Engine\Queue\WorkerOptions::once()));
+            self::assertSame(['demo-delivery',$event],json_decode(file_get_contents("$this->root/received.json"),true));
+            self::assertSame(0,$queue->pending());
+            self::assertFileExists("$this->root/system/Logs/studio-workflows.jsonl");
+        } finally {
+            fclose($pipes[0]);
+            proc_terminate($process);
+            proc_close($process);
+        }
+    }
+
     private function generate(array $options): array
     {
         $request = $options + ['action' => 'generate', 'module' => 'StudioExample', 'kind' => 'module', 'parts' => []];
@@ -843,12 +916,12 @@ CODE;
             self::assertSame(403,$request('PUT','?id=1',['_studio_action'=>$match[1]])->status());
             $mapping = array_combine(array_column($fields,'name'),array_column($fields,'name'));
             $mapping['title']='subject';
-            $code = MappedApi::handler($namespace, ['method'=>'POST','handler'=>'ReceiveApi'], $mapping);
+            $code = MappedApi::handler($namespace, ['method'=>'POST','handler'=>'ReceiveApi','responseKey'=>'ticketId'], $mapping);
             file_put_contents("$folder/Http/ReceiveApi.php", $code);
             require "$folder/Http/ReceiveApi.php";
             $receive = $app->container()->make($namespace . '\\Http\\ReceiveApi');
             $payload = json_encode(['subject'=>'Request','status'=>'New','lines'=>[['item'=>'Pen','quantity'=>1]]]);
-            self::assertSame(['id'=>2],$receive(Request::create('POST','/api/items',['body'=>$payload]))->data());
+            self::assertSame(['ticketId'=>2],$receive(Request::create('POST','/api/items',['body'=>$payload]))->data());
             self::assertSame('Request',$db->table("tickets_$engine")->where('id',2)->first()['title']);
             $queue = $app->container()->get(App\Engine\Queue\Queue::class);
             $pending = $queue->pending();

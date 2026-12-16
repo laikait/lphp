@@ -262,6 +262,7 @@ function schemaTools(parent, db, module, table) {
     );
     if (!['mysql', 'pgsql'].includes(db.driver)) fk.hidden = true;
     if (['pgsql', 'mysql'].includes(db.driver)) {
+        connectColumns(box, db, table, key, target);
         const types = { int: 'bigint', 'character varying': 'text', integer: 'bigint', smallint: 'integer' };
         const columns = db.tables[table.value].filter(
             (c) =>
@@ -349,6 +350,7 @@ function runtimePanel(box, path) {
                     response.body;
                 output.append(frame);
             } else output.append(node('pre', response.body));
+            if (response.peak) profile(output, response);
             grid(output, response.queries, false);
         } finally {
             busy = false;
@@ -413,6 +415,8 @@ async function integrationBuilder() {
     box.append(mapping);
     let inputs;
     const preview = node('pre');
+    const responseKey = field(box, 'Returned ID key', 'id');
+    const responsePreview = node('pre');
     const getMap = () =>
         Object.fromEntries(inputs.filter((x) => x.include.checked).map((x) => [x.name, x.alias.value]));
     const refresh = () => {
@@ -420,6 +424,10 @@ async function integrationBuilder() {
             Object.entries(getMap()).map(([key, name]) => [name, key === 'id' ? 1 : 'Example ' + key])
         );
         preview.textContent = JSON.stringify(verb.value === 'GET' ? [example] : example, null, 2);
+        const read = verb.value === 'GET';
+        responseKey.parentElement.hidden = responsePreview.hidden = read;
+        responsePreview.textContent =
+            'Success response\n' + JSON.stringify({ [responseKey.value]: 1 }, null, 2);
     };
     const render = () => {
         const src = sources[module.value];
@@ -436,11 +444,12 @@ async function integrationBuilder() {
         refresh();
     };
     module.onchange = verb.onchange = render;
-    mapping.oninput = refresh;
+    responseKey.oninput = mapping.oninput = refresh;
     render();
     box.append(
         node('h3', 'Example JSON'),
         preview,
+        responsePreview,
         button('Review endpoint', () =>
             generate({
                 module: module.value,
@@ -450,9 +459,16 @@ async function integrationBuilder() {
                 rate: rate.value,
                 handler: handler.value,
                 mapping: getMap(),
+                responseKey: responseKey.value,
             })
         ),
-        button('Test in API client', () => tool('API client', { path: path.value, method: verb.value }))
+        button('Test in API client', () =>
+            tool('API client', {
+                path: path.value + (verb.value === 'PUT' ? '?id=1' : ''),
+                method: verb.value,
+                body: verb.value === 'GET' ? '{}' : preview.textContent,
+            })
+        )
     );
 }
 

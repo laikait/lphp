@@ -129,7 +129,25 @@ function layerInspector(parent, b, remember, preview, device) {
     refresh();
 }
 
-function canvasEditing(el, b, selected, remember, commit) {
+function canvasEditing(el, b, selected, remember, commit, device, columns) {
+    const style = () => (device.value === 'Desktop' ? b : ((b.variants ??= {})[device.value] ??= {}));
+    const current = () =>
+        Number(
+            (device.value === 'Desktop' ? null : b.variants?.[device.value]?.span) ||
+                (device.value === 'Mobile' ? b.variants?.Tablet?.span : null) ||
+                b.span ||
+                100
+        );
+    function setWidth(value) {
+        const n = columns();
+        const width = Math.min(
+            100,
+            Math.max(5, Math.round(n ? (100 * Math.max(1, Math.round((value * n) / 100))) / n : value))
+        );
+        style().span = String(width);
+        el.style.setProperty('width', width + '%', 'important');
+        resize.title = width + '%';
+    }
     if (!selected) return;
     const resize = node('button');
     resize.className = 'layerResize';
@@ -144,14 +162,10 @@ function canvasEditing(el, b, selected, remember, commit) {
         remember();
         const start = e.clientX,
             w = el.getBoundingClientRect().width,
-            base = w / (Number(b.span || 100) / 100);
+            base = w / (current() / 100);
         resize.setPointerCapture(e.pointerId);
         resize.onpointermove = (move) => {
-            b.span = String(
-                Math.max(5, Math.min(100, Math.round((100 * (w + move.clientX - start)) / base)))
-            );
-            el.style.width = b.span + '%';
-            resize.title = b.span + '%';
+            setWidth((100 * (w + move.clientX - start)) / base);
         };
         resize.onpointerup = resize.onpointercancel = () => {
             resize.onpointermove = null;
@@ -162,9 +176,7 @@ function canvasEditing(el, b, selected, remember, commit) {
         if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
             e.preventDefault();
             remember();
-            b.span = String(
-                Math.max(5, Math.min(100, Number(b.span || 100) + (e.key === 'ArrowLeft' ? -5 : 5)))
-            );
+            setWidth(current() + (e.key === 'ArrowLeft' ? -1 : 1) * (columns() ? 100 / columns() : 5));
             commit();
         }
     };
@@ -181,24 +193,28 @@ function canvasEditing(el, b, selected, remember, commit) {
         text.textContent = b.text || '';
         text.focus();
         const original = b.text;
-        text.onkeydown = (key) => {
-            key.stopPropagation();
-            if (key.key === 'Escape') {
-                text.textContent = original;
-                text.blur();
-            }
-            if (key.key === 'Enter' && !key.shiftKey) {
-                key.preventDefault();
-                text.blur();
-            }
-        };
-        text.onblur = () => {
+        function finish() {
+            if (!text.onblur) return;
+            text.onblur = null;
             const value = text.innerText;
+            text.removeAttribute('contenteditable');
             if (value !== original) {
                 remember();
                 b.text = value;
             }
             commit();
+        }
+        text.onblur = finish;
+        text.onkeydown = (key) => {
+            key.stopPropagation();
+            if (key.key === 'Escape') {
+                text.textContent = original;
+                finish();
+            }
+            if (key.key === 'Enter' && !key.shiftKey) {
+                key.preventDefault();
+                finish();
+            }
         };
     };
 }

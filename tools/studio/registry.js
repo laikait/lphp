@@ -8,9 +8,15 @@ function builderSchema(data) {
     return data;
 }
 function registryFields(entry) {
+    const used = new Set(['id', 'created_at', 'updated_at', 'deleted_at']);
     return entry.items.map((item) => {
         if (!Object.hasOwn(screenTypes, item.type)) throw Error('Unknown Studio control ' + item.type);
-        return screenField(item.label, item.type, item.choices || '', !!item.required);
+        const result = screenField(item.label, item.type, item.choices || '', !!item.required);
+        const base = /^[a-z]/.test(result.name) ? result.name.slice(0, 54) : 'field';
+        result.name = base;
+        for (let i = 2; used.has(result.name); i++) result.name = base + '_' + i;
+        used.add(result.name);
+        return result;
     });
 }
 function registryBlocks(items, depth = 0) {

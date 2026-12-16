@@ -277,6 +277,7 @@ async function viewDesigner(option) {
     rail.append(list);
     const controls = bar(sheet);
     const size = field(controls, 'Preview', 'Desktop', ['Desktop', 'Tablet', 'Mobile']);
+    const snap = field(controls, 'Resize grid', 'Free', ['Free', '4 columns', '8 columns', '12 columns']);
     const density = field(controls, 'Spacing', 'Comfortable', ['Comfortable', 'Compact']);
     const color = field(controls, 'Accent', '#3455cf', null, 'color');
     const themePanel = node('details');
@@ -877,10 +878,18 @@ async function viewDesigner(option) {
                             draw();
                             journal.schedule();
                         });
-                    canvasEditing(el, layer, el.classList.contains('chosen'), remember, () => {
-                        draw();
-                        journal.schedule();
-                    });
+                    canvasEditing(
+                        el,
+                        layer,
+                        el.classList.contains('chosen'),
+                        remember,
+                        () => {
+                            draw();
+                            journal.schedule();
+                        },
+                        size,
+                        () => parseInt(snap.value) || 0
+                    );
                 }
                 await showMedia(root);
                 if (ticket !== seq) return;

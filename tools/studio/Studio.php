@@ -345,8 +345,23 @@ final class Studio
         } elseif ($kind === 'regenerate') {
             $files = Schema::regenerate($input, $stamp, $ns, $changes);
             $blueprint = json_decode($files['builder.json'] ?? '{}', true);
-            $replace = ['module.php', 'builder.json', 'Http/Records.php', 'Templates/index.php', 'Templates/index.twig', 'Templates/navigation.php', 'Templates/navigation.twig', 'Model/' . ($blueprint['modelClass'] ?? $input['moduleId']) . '.php'];
+            $replace = array_filter(array_keys($files), Schema::managedAsset(...));
+            $replace = array_merge($replace, ['module.php', 'builder.json', 'Http/Records.php', 'Templates/index.php', 'Templates/index.twig', 'Templates/navigation.php', 'Templates/navigation.twig', 'Model/' . ($blueprint['modelClass'] ?? $input['moduleId']) . '.php']);
         } elseif (in_array($kind, ['route','permission','translation','test'], true)) {
+            if ($kind === 'permission' && isset($input['grants'])) {
+                $access = (new Development($this->root))->run(['action' => 'inspect'], $modules);
+                $declaration = $access['declarations'][$input['role']] ?? null;
+                if (!empty($input['editRole'])) {
+                    if (($declaration['module'] ?? null) !== $input['moduleId'] || $declaration['direct'] !== $input['previous']) {
+                        throw new RuntimeException('Refresh Permissions and select the declaring module.');
+                    }
+                } elseif ($declaration || !$input['grants']) {
+                    throw new InvalidArgumentException('Choose a new role and select at least one grant.');
+                }
+                if (array_diff($input['grants'], array_merge($access['capabilities'], ...array_values($access['grants'])))) {
+                    throw new InvalidArgumentException('Select known grants.');
+                }
+            }
             if ($kind === 'route') {
                 $runtime = (new Development($this->root))->run(['action' => 'inspect'], $modules);
                 if (empty($input['remove']) && $input['permission'] !== '' && !in_array($input['permission'], $runtime['capabilities'], true)) {

@@ -33,8 +33,11 @@ final class {{handler}}
         $response = ($this->records)(Request::create($method, '/?' . http_build_query($query), [
             'headers'=>['Accept'=>'application/json'], 'body'=>$body,
         ]));
-        if ($method !== 'GET' || $response->status() !== 200 || !$response instanceof JsonResponse) {
+        if ($response->status() !== 200 || !$response instanceof JsonResponse) {
             return $response;
+        }
+        if ($method !== 'GET') {
+            return new JsonResponse(['{{responseKey}}' => $response->data()['id']]);
         }
         return new JsonResponse(array_map(static function (array $record): array {
             $out = [];

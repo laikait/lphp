@@ -1,4 +1,4 @@
-import { chromium } from '../editor/node_modules/playwright/index.mjs';
+import { chromium, firefox, webkit } from '../editor/node_modules/playwright/index.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 
 import { existsSync, cpSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
@@ -58,9 +58,10 @@ try {
     }
     rmSync(root + '/modules/Broken', { recursive: true });
     const url = line.toString().match(/http:\/\/\S+/)[0];
-    browser = await chromium.launch();
+    const engine = process.argv[2] || 'chromium';
+    browser = await { chromium, firefox, webkit }[engine].launch();
     page = await browser.newPage({ viewport: { width: 1400, height: 940 } });
-    page.setDefaultTimeout(7000);
+    page.setDefaultTimeout(15000);
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('response', async (res) => {
@@ -147,6 +148,37 @@ try {
         const result = await (await finished).json();
         assert.equal(result.exit, 0, result.output || result.error);
     }
+    if (engine === 'chromium') {
+        const issues = [];
+        for (const name of await page
+            .locator('[data-tool]')
+            .evaluateAll((items) => items.map((el) => el.dataset.tool))) {
+            await page.evaluate((name) => tool(name), name);
+            for (const width of [390, 820, 1400]) {
+                await page.setViewportSize({ width, height: 940 });
+                const problems = await page.locator('#panel').evaluate((panel) => {
+                    const result = [];
+                    if (panel.scrollWidth > panel.clientWidth + 2)
+                        result.push('Overflow ' + panel.scrollWidth + ' / ' + panel.clientWidth);
+                    for (const input of panel.querySelectorAll('input,select,textarea,button')) {
+                        if (
+                            !input.getClientRects().length ||
+                            input.getAttribute('aria-label') ||
+                            input.labels?.length ||
+                            input.title ||
+                            input.getAttribute('aria-labelledby') ||
+                            (input.tagName === 'BUTTON' && input.textContent.trim())
+                        )
+                            continue;
+                        result.push(input.outerHTML.slice(0, 100));
+                    }
+                    return [...new Set(result)];
+                });
+                if (problems.length) issues.push({ name, width, problems });
+            }
+        }
+        assert.deepEqual(issues, []);
+    }
     await page.click('[data-tool="Database"]');
     await page.getByLabel('sqlite · table').selectOption('products');
     await page.getByRole('button', { name: 'Browse records' }).click();
@@ -156,6 +188,33 @@ try {
     const start = (await header.boundingBox()).x;
     await header.press('ArrowRight');
     assert.equal((await header.boundingBox()).x, start + 15);
+    // Exercise the MySQL relationship controls without mutating the SQLite fixture.
+    await page.evaluate(() => {
+        const host = document.createElement('section');
+        host.id = 'mysql-demo';
+        document.querySelector('#panel').prepend(host);
+        const id = { name: 'id', sql: 'bigint' };
+        schemaTools(
+            host,
+            {
+                driver: 'mysql',
+                tables: {
+                    orders: [id, { name: 'number', sql: 'int' }, { name: 'customer_id', sql: 'bigint' }],
+                    customers: [id],
+                },
+            },
+            { value: 'Example' },
+            { value: 'orders' }
+        );
+    });
+    const fk = page.locator('#mysql-demo');
+    await fk.locator('summary').click();
+    await fk
+        .getByText('orders.customer_id', { exact: true })
+        .dragTo(fk.getByText('customers.id', { exact: true }));
+    assert.equal(await fk.getByLabel('Foreign key column').inputValue(), 'customer_id');
+    assert.equal(await fk.getByLabel('References table').inputValue(), 'customers');
+    await fk.evaluate((el) => el.remove());
     await page.getByRole('button', { name: 'Alter table', exact: true }).click();
     await page.fill('#oldColumn', 'name');
     await page.fill('#target', 'title');
@@ -495,7 +554,9 @@ try {
     await page.locator('.blockList').getByText('2 · Table', { exact: true }).waitFor();
     await page.click('[data-tool="Visual builder"]');
     await builder.getByLabel('Start with').selectOption('Orders');
+    await builder.getByText('Execution order', { exact: true }).waitFor();
     await preview.getByText('Try create', { exact: true }).click();
+    await preview.getByRole('cell', { name: 'Match', exact: true }).first().waitFor();
     assert.equal(await preview.getByLabel('Status').inputValue(), 'Pending');
     await preview.getByText('Fulfill order', { exact: true }).click();
     assert.equal(await preview.getByLabel('Status').inputValue(), 'Fulfilled');
@@ -613,8 +674,11 @@ try {
     await addBlock('Text');
     const textBlock = page.locator('.viewCanvas [data-block="0"] p');
     await textBlock.dblclick();
-    await page.locator('.viewCanvas [contenteditable]').fill('Inline heading');
-    await page.keyboard.press('Enter');
+    const editable = page.locator('.viewCanvas [contenteditable]');
+    await editable.press('Control+a');
+    await page.keyboard.insertText('Inline heading');
+    assert.equal(await editable.innerText(), 'Inline heading');
+    await page.locator('.viewCanvas [contenteditable]').press('Enter');
     await page.getByLabel('Content', { exact: true }).filter({ visible: true }).first().waitFor();
     assert.equal(
         await page.locator('.viewStudio').getByLabel('Content', { exact: true }).inputValue(),
@@ -627,7 +691,14 @@ try {
     await page.getByText('Layer styling', { exact: true }).click();
     assert.equal(await page.getByLabel('Width %', { exact: true }).inputValue(), '95');
     await page.getByLabel('Preview', { exact: true }).selectOption('Mobile');
+    await page.getByLabel('Resize grid').selectOption('4 columns');
+    await page
+        .locator('.viewCanvas')
+        .getByRole('button', { name: 'Resize selected layer' })
+        .press('ArrowLeft');
+    await page.getByText('Layer styling', { exact: true }).click();
     await page.getByLabel('Style scope').selectOption('Mobile');
+    assert.equal(await page.getByLabel('Width %', { exact: true }).inputValue(), '75');
     await page.getByLabel('Font size', { exact: true }).fill('22');
     await page.waitForFunction(
         () =>
@@ -815,6 +886,32 @@ try {
         await builder.getByText('Open starter', { exact: true }).waitFor();
         assert.equal(await builder.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
     }
+    await page.click('[data-tool="Documentation"]');
+    await builder.getByText('Download Markdown', { exact: true }).waitFor();
+    await builder.getByLabel('Module', { exact: true }).selectOption('Service/SupportTickets');
+    await builder.locator('pre').filter({ hasText: 'internal_note' }).waitFor();
+    await page.click('[data-tool="Permissions"]');
+    await builder.getByLabel('New role name').fill('studio.reviewer');
+    await builder.locator('table input[type=checkbox]').first().check();
+    await builder.getByLabel('Module', { exact: true }).selectOption('Inventory');
+    await builder.getByText('Review role grants', { exact: true }).click();
+    await page.click('#apply');
+    await builder
+        .getByLabel('Source role')
+        .locator('option[value="studio.reviewer"]')
+        .waitFor({ state: 'attached' });
+    await builder.getByLabel('Edit existing role').check();
+    await builder.getByLabel('Source role').selectOption('studio.reviewer');
+    await builder.locator('table input[type=checkbox]').first().uncheck();
+    await builder.locator('table input[type=checkbox]').nth(1).check();
+    await builder.getByText('Review role grants', { exact: true }).click();
+    await page.waitForSelector('#apply');
+    await page.keyboard.press('Escape');
+    await page.click('[data-tool="Dependencies"]');
+    await builder.getByText(/^Impact of changing/).waitFor();
+    await page.click('[data-tool="API client"]');
+    await builder.getByText('Send request', { exact: true }).click();
+    await builder.getByText(/Peak memory/).waitFor();
     assert.deepEqual(errors, []);
     console.log('Browser checks passed');
 } catch (error) {

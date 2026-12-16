@@ -12,6 +12,7 @@ const tools = {
     Database: '▤',
     Routes: '⇄',
     'Workflow runs': '↻',
+    Documentation: '☷',
     Integrations: '⇆',
     'API client': '↗',
     Permissions: '◇',
@@ -188,13 +189,14 @@ async function tool(name, option) {
     if (name === 'Dashboard') return dashboard();
     if (name === 'Visual builder') return visualBuilder(option);
     if (name === 'Workflow runs') return workflowRuns();
+    if (name === 'Documentation') return moduleManual();
     if (name === 'Integrations') return integrationBuilder();
     if (name === 'Media') return mediaManager();
     if (name === 'Templates') return viewDesigner(option);
     if (name === 'Git' || name === 'Backups') return moduleHistory(name === 'Git');
     if (name === 'Dependencies') {
         await updateIndex();
-        return dependencyManager();
+        return dependencyManager((await api('viewLibrary')).views);
     }
     if (name === 'Search') {
         const box = article('Search application modules');
@@ -275,6 +277,7 @@ async function tool(name, option) {
             button('New capability or role', () => component(module.value, 'permission')),
             button('Edit module.php', () => openModule(module.value))
         );
+        roleMatrix(box, module, await api('inspect'));
         const result = await api('command', { command: 'auth:access' });
         box.append(node('pre', result.output));
         return;
@@ -569,7 +572,7 @@ function client(route) {
     const method = field(box, 'Method', route?.method || 'GET', ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
     const path = field(box, 'Path', route?.path || '/health');
     const body = node('textarea');
-    body.value = '{}';
+    body.value = route?.body || '{}';
     body.setAttribute('aria-label', 'JSON body');
     const result = article('Response');
     runtimePanel(box, path);
@@ -599,6 +602,7 @@ function client(route) {
                 node('pre', text),
                 node('h2', res.queries.length + ' queries')
             );
+            profile(result, res);
             grid(result, res.queries, false);
         })
     );
@@ -1057,7 +1061,7 @@ function moduleTree(modules, selected, handler) {
         branches.get(group).append(leafButton);
     }
 }
-function dependencyManager() {
+function dependencyManager(views) {
     const box = article('Module dependencies');
     const controls = bar(box);
     const owner = chooseModule(controls),
@@ -1070,6 +1074,7 @@ function dependencyManager() {
             edges = [];
         options.replaceChildren();
         chart.replaceChildren();
+        dependencyImpact(chart, source, index.catalog, views);
         const existing = index.catalog[module]?.dependencies || {};
         const ids = Object.values(project.ids).filter((id) => id !== source);
         const targets = [...new Set([...Object.keys(existing), ...ids])];

@@ -524,6 +524,11 @@ PHP : '';
         return $files;
     }
 
+    public static function managedAsset(string $path): bool
+    {
+        return in_array($path, ['Jobs/StudioWebhook.php','assets/js/records.js','assets/js/calculations.js','assets/js/table-tools.js','assets/js/reports.js','assets/js/field-options.js','assets/css/switch.css'], true);
+    }
+
     public static function blueprint(array $input, array $files): string
     {
         $data = array_intersect_key($input, array_flip(['pivotLink','methods','readerRole','engine','screen','module','moduleId','modelClass','table','fields','timestamps','parts','crud','apiOnly','slug','existing','soft','pivot','composite','unique','test','split','role','sample','layout','version','description','requires']));
@@ -531,7 +536,7 @@ PHP : '';
         $data['schemaVersion'] = Registry::VERSION;
         $data['generated'] = array_map(
             static fn($body) => hash('sha256', $body),
-            array_intersect_key($files, array_flip(['Http/Records.php','Templates/index.php','Templates/index.twig','module.php','Model/' . ($input['modelClass'] ?? $input['moduleId']) . '.php'])),
+            array_filter($files, self::managedAsset(...), ARRAY_FILTER_USE_KEY) + array_intersect_key($files, array_flip(['Http/Records.php','Templates/index.php','Templates/index.twig','module.php','Model/' . ($input['modelClass'] ?? $input['moduleId']) . '.php'])),
         );
         return json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
     }
@@ -607,7 +612,13 @@ PHP : '';
             $files[$model] = Source::updateConstructor($text, $previous[$model], $fresh[$model]);
         }
         foreach ($fresh as $target => $body) {
-            if ((in_array($target, ['Jobs/StudioWebhook.php','assets/js/calculations.js', 'assets/js/table-tools.js', 'assets/js/reports.js', 'assets/js/field-options.js', 'assets/css/switch.css'], true) || str_starts_with($target, 'Templates/Fields/')) && $changes->read($target) === null) {
+            if (self::managedAsset($target)) {
+                $current = $changes->read($target);
+                if ($current === null || ($current !== $body && ($old['generated'][$target] ?? null) === hash('sha256', $current))) {
+                    $files[$target] = $body;
+                }
+            }
+            if (str_starts_with($target, 'Templates/Fields/') && $changes->read($target) === null) {
                 if (str_starts_with($target, 'Templates/Fields/') && $changes->read(substr($target, 0, strrpos($target, '.')) . (str_ends_with($target, '.php') ? '.twig' : '.php')) !== null) {
                     continue;
                 }
@@ -618,6 +629,11 @@ PHP : '';
         $to = $next['engine'] ?? 'php';
         $nextData = json_decode(self::blueprint($next, $fresh), true, 32, JSON_THROW_ON_ERROR);
         $nextData['generated'] = array_replace($old['generated'], [$path => hash('sha256', $fresh[$path])]);
+        foreach ($fresh as $target => $body) {
+            if (self::managedAsset($target) && (isset($files[$target]) || $changes->read($target) === $body)) {
+                $nextData['generated'][$target] = hash('sha256', $body);
+            }
+        }
         if ($previous['module.php'] !== $fresh['module.php']) {
             // Keep the manifest, metadata and unrelated registrations as written on disk.
             $registration = static function (string $entry): string {

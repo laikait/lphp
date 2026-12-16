@@ -40,7 +40,34 @@ try {
     mkdir("$dir/modules");
     foreach (['install','upgrade'] as $step) {
         if ($step === 'upgrade') {
-            file_put_contents("$dir/tools/studio/index.html", 'previous version');
+            if (isset($argv[2])) {
+                $old = realpath($argv[2]);
+                if (!$old || !is_file("$old/Studio.php")) {
+                    throw new RuntimeException('Choose a previous Studio source directory.');
+                }
+                foreach (glob("$old/*") as $source) {
+                    if (is_file($source)) {
+                        copy($source, "$dir/tools/studio/" . basename($source));
+                    }
+                }
+                $build = <<<'PHP'
+require $argv[1];
+require $argv[2];
+$studio = new Studio($argv[3]);
+$request = ['action'=>'generate','kind'=>'module','module'=>'Older','crud'=>true,'table'=>'legacy_items',
+    'parts'=>['database','templates','http'],'fields'=>[['name'=>'label','type'=>'string','size'=>60]]];
+$studio->handle($request + $studio->handle($request));
+PHP;
+                $proc = proc_open([PHP_BINARY,'-r',$build,dirname(__DIR__, 2) . '/vendor/autoload.php',"$dir/tools/studio/Studio.php",$dir], [STDIN,STDOUT,STDERR], $pipes);
+                if (proc_close($proc) !== 0) {
+                    throw new RuntimeException('Previous generator failed.');
+                }
+                $module = "$dir/modules/Older";
+                file_put_contents("$module/Http/Records.php", "\n// Custom logic\n", FILE_APPEND);
+                $custom = hash_file('sha256', "$module/Http/Records.php");
+            } else {
+                file_put_contents("$dir/tools/studio/index.html", 'previous version');
+            }
         }
         if (!$zip->extractTo($dir)) {
             throw new RuntimeException("Studio $step failed.");
@@ -65,7 +92,17 @@ try {
         echo "Studio $step passed\n";
     }
     $studio = new Studio($dir);
-    $design = ['blocks' => array_fill(0, 60, ['type' => 'Text','text' => 'Example {{name}}'])];
+    if (isset($custom)) {
+        $config = json_decode(file_get_contents("$module/builder.json"), true, 32, JSON_THROW_ON_ERROR);
+        $request = ['action' => 'generate','kind' => 'regenerate','module' => 'Older','fields' => $config['fields'],
+            'blueprintHash' => hash_file('sha256', "$module/builder.json")];
+        $studio->handle($request + $studio->handle($request));
+        if (hash_file('sha256', "$module/Http/Records.php") !== $custom) {
+            throw new RuntimeException('Customized source changed.');
+        }
+        echo "Earlier module upgrade passed\n";
+    }
+    $design = ['blocks'  => array_fill(0, 60, ['type' => 'Text','text' => 'Example {{name}}'])];
     $times = [];
     for ($i = 0;$i < 40;$i++) {
         $start = hrtime(true);
@@ -74,6 +111,19 @@ try {
     }
     sort($times);
     printf("60-layer preview median %.2f ms, p95 %.2f ms, %d files\n", $times[19], $times[37], count($hashes));
+    mkdir("$dir/templates/client", 0700, true);
+    for ($i = 0;$i < 300;$i++) {
+        mkdir("$dir/modules/Example$i");
+        file_put_contents("$dir/modules/Example$i/module.php", "<?php return static function () {};\n");
+        file_put_contents("$dir/templates/client/page$i.twig", '<p>Example</p>');
+    }
+    $start = hrtime(true);
+    $index = $studio->handle(['action' => 'index']);
+    $catalog = $studio->handle(['action' => 'viewLibrary']);
+    if (count($index['catalog']) < 300 || count($catalog['views']) < 300) {
+        throw new RuntimeException('Incomplete project index.');
+    }
+    printf("300 modules and templates indexed in %.1f ms, peak %.1f MB\n", (hrtime(true) - $start) / 1e6, memory_get_peak_usage(true) / 1048576);
 } finally {
     $zip->close();
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $file) {

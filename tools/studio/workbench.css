@@ -777,3 +777,22 @@ dialog.designPreview {
 .mediaGrid button {
     overflow-wrap: anywhere;
 }
+
+.studioFlow {
+    display: grid;
+    gap: .75rem;
+    padding: 1rem;
+    margin-block: 1rem;
+    border: 1px solid var(--line, #8493ad);
+    border-radius: .75rem;
+    min-width: 0;
+}
+.studioFlow .bar { align-items: center; flex-wrap: wrap; margin: 0; }
+.studioFlow [draggable=true] { cursor: grab; }
+.studioFlow [aria-pressed=true] { color: white; background: #2549b1; }
+.studioFlow button, #panel pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+.studioFlow button { max-width: 100%; height: auto; min-height: 38px; }
+:where(button, input, select, textarea, summary, a):focus-visible {
+    outline: 3px solid #608bfa;
+    outline-offset: 3px;
+}

@@ -46,6 +46,12 @@ try {
             $access = $container->get(\App\Engine\Auth\AccessRegistry::class);
             $data['capabilities'] = array_keys($access->permissions());
             $data['roles'] = array_keys($access->roles());
+            $data['grants'] = [];
+            $data['declarations'] = [];
+            foreach ($access->roles() as $name => $role) {
+                $data['grants'][$name] = $access->grantsFor([$name]);
+                $data['declarations'][$name] = ['module'=>$role->module,'direct'=>$role->capabilities,'inherits'=>$role->inherits];
+            }
             foreach ($container->get(Router::class)->routes() as $route) {
                 $handler = $route->handler();
                 $data['routes'][] = ['handler' => is_string($handler) ? basename(str_replace('\\', '/', $handler)) : 'callable', 'module' => $route->module(), 'method' => $route->method(), 'path' => $route->path(),
@@ -91,6 +97,7 @@ try {
         default:
             throw new InvalidArgumentException('Unknown tool.');
     }
+    if ($input['action']==='request') $data['peak'] = memory_get_peak_usage(true);
 } catch (Throwable $error) {
     $data = !empty($input['html']) && isset($start) ? [
         'exception'=>get_class($error) . ' · ' . $error->getMessage() . ' in ' . basename($error->getFile()) . ':' . $error->getLine(),

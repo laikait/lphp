@@ -228,6 +228,12 @@ in the preview. **Try create** changes Draft to Pending. **Fulfill order**
 then sets Fulfilled. These controls simulate field changes in the browser
 without writing records or running application code.
 
+**Execution order** connects each trigger, condition, assignment and effect.
+Select a node to focus its form control. Drag a row or use **Earlier** and
+**Later** to change which values the next rule sees. Run a preview action
+to inspect the branch, before and after values and proposed effects. The
+trace describes the preview and does not dispatch messages or jobs.
+
 - **Related record** links a field to one record in another Studio form.
   Select its module and a listed field to display. On a new module Studio
   adds the dependency and foreign key. Migrate the related table first.
@@ -395,6 +401,12 @@ composition and review the generated PHP or Twig before saving.
 
 ### Responsive design and interactive preview
 
+Choose **Resize grid** to snap widths to four, eight or twelve columns of
+the available space. Select a layer and drag its resize handle or use Left
+and Right on the handle. Desktop changes the base width. Tablet and Mobile
+write overrides for the selected device. Free mode uses percentage widths.
+The existing page breakpoints determine when a saved override applies.
+
 Double-click a selected text layer to edit it. Enter commits and Escape
 cancels. Drag the resize handle or focus it and use the arrow keys.
 For a **Container**, choose Grid for fixed columns or automatic sizing,
@@ -524,6 +536,12 @@ Studio checks local versions and cycles in the detected graph. Check generated
 changes and run `php laika module:list` after editing. Use the source editor
 for computed declarations, optional dependencies and external modules.
 
+In **Dependencies**, select a module to see which modules depend on it
+directly and through other modules. The impact list shows one path per
+dependent and flags cycles involving the selection. A separate list traces
+the use of its views through saved template design metadata. Computed PHP
+dependencies and hand-written includes require a source review.
+
 **Git** reads status and staged and unstaged diffs for the selected module
 using the installed Git CLI. Untracked files appear in status. Create a
 local branch from HEAD or switch to an existing local branch. Switching
@@ -550,6 +568,8 @@ not stage, commit, push or discard changes.
   Verify the generated types, defaults, constraints and id generation. SQLite
   often stores different logical types using the same underlying type.
 - **Compare schemas and connect tables** compares columns between two tables.
+  Drag a child column onto a parent ID, or select both endpoints using the
+  keyboard. Check the SQL types and choose an on-delete policy.
   Review a foreign key migration for an existing column and its inverse on
   MySQL or PostgreSQL. Check the types and existing values first. On SQLite
   define the relationship during creation. **Widen column**
@@ -703,6 +723,11 @@ Word completion and symbol search work without PHPActor.
 
 ### Regenerate without rewriting custom methods
 
+Studio tracks hashes for generated form scripts, switch styles and webhook
+jobs. When regenerating, review upgrades of files matching their saved hashes.
+Customized files and older assets without a recorded hash are preserved.
+Check them against fresh output when adopting a feature that needs newer assets.
+
 For a Studio 2 CRUD module choose **Edit blueprint**. Reorder fields, change
 form settings or add columns. New columns on an existing table must be
 nullable or have a default. Apply the preview to update `builder.json`,
@@ -731,8 +756,11 @@ declarations in the source editor.
   the handler. Use **Source** for handwritten or customized registrations.
   A standalone HTTP or CLI starter still needs registration in `module.php`.
 - **Permissions** lists declarations and adds capabilities or new roles.
-  Edit existing role definitions in source. Automatic registration needs a
-  returned closure with a `$module` parameter.
+  Use **Source role** to copy effective grants into a new role. Choose
+  **Edit existing role** to change its direct grants while preserving
+  inherited roles. Review the generated change to the declaring module.
+  Computed or ambiguous declarations need the source editor. Editing a
+  generated role customizes the access block and can limit regeneration.
 - **Translations** compares flat PHP string arrays across locales. Empty
   entries show missing translations. Review before switching locales. Use the
   source editor for nested arrays and computed translations.
@@ -743,7 +771,9 @@ Under **Integrations**, select a records module and enabled operation.
 Map stored field names to JSON keys. Review the new route and handler.
 GET returns the selected fields. POST accepts incoming JSON and PUT accepts
 a full update with `?id=`. Map all editable fields for writes. Both use
-the records handler and return the saved ID. These endpoints require
+the records handler and return the saved ID under **Returned ID key**.
+**Test in API client** copies the sample body. Replace example values and
+the record ID before sending. These endpoints require
 the application's usual authentication, capability and CSRF checks.
 Incoming webhook clients need a compatible authentication flow. For
 outgoing notifications, set **Outgoing HTTPS webhook** on a visual workflow
@@ -766,6 +796,15 @@ scripts, external assets and form submissions. **Reload on module changes**
 checks the chosen module's file metadata and repeats GET on changes.
 Use only routes suitable for repeated requests. A missing or protected
 route will show the application's actual guest response.
+
+## Documentation and profiling
+
+Open **Documentation** and choose a module to generate Markdown covering
+its requirements, fields, workflows, runtime routes and files. Filter the
+route list and choose **Open request** to prepare a local API call. Replace
+path placeholders before dispatch. Studio boots the application to inspect
+runtime declarations. The profiler groups repeated SQL by connection and
+statement and shows query time, remaining request time and worker peak memory.
 
 ## Inspect and run
 
@@ -863,7 +902,9 @@ memory. Review the changes before saving.
 
 To enable suggestions, start a local chat completions service and make
 sure PHP CLI has cURL. The bundled adapter connects to the loopback
-address at the selected port. Set the model name to one the service offers.
+address at the selected port. Choose a service supporting JSON Schema
+structured output. The bundled adapter requests up to eight fields or layers
+per starter. Review names, field types and repeated suggestions before saving.
 
 ```sh
 chmod +x tools/studio/assistant-local.php
@@ -883,19 +924,24 @@ Review suggestions in the builder or download the text.
 From a source checkout, run `php tools/studio/release-check.php /tmp/studio-dev.zip`
 with a new output path. This builds a development ZIP, verifies the manifest
 and routed assets, checks a clean extraction and a simulated upgrade, and
-times a 60-layer preview.
+times a 60-layer preview. It also indexes 300 modules and 300 templates.
+Pass a trusted previous Studio source directory as the second argument
+to run its generator, upgrade a sample module and check that a customized
+handler survives. This executes PHP from that directory.
 
-
-From the project root, run the Studio PHP tests and the Chromium smoke test.
-The latter uses Playwright from `tools/editor/node_modules` and a temporary
+From the project root, run the Studio PHP tests and browser checks.
+Each browser run uses Playwright from `tools/editor/node_modules` and a temporary
 project with its own SQLite database.
 
 ```sh
 vendor/bin/phpunit tools/studio/StudioTest.php
 php tools/studio/database-test.php
 npm ci --prefix tools/editor
-tools/editor/node_modules/.bin/playwright install chromium
-node tools/studio/browser-test.mjs
+tools/editor/node_modules/.bin/playwright install chromium firefox webkit
+for browser in chromium firefox webkit
+do
+    node tools/studio/browser-test.mjs "$browser" || exit 1
+done
 ```
 
 The database check uses in-memory SQLite by default. To run against an
