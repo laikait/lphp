@@ -64,6 +64,8 @@ formatter and test runner come from the Composer development installation.
 
 ## Visual template builder
 
+<!-- {% raw %} -->
+
 Open **Templates** in the sidebar or **Design view** from a module's editor.
 Choose a module, give the view a filename such as `invoice`, and start from
 **Invoice layout**, **Simple page** or **Blank page**.
@@ -105,6 +107,8 @@ form settings and fields in browser storage for this Studio origin. Choose it
 under **Start from** and set the new module name, table and route. Export the
 JSON for use with **Blueprint** in another browser or on another port.
 Do not include secrets or private records in saved presets.
+
+<!-- {% endraw %} -->
 
 ## Working across modules
 
