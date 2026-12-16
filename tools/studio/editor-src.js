@@ -1,6 +1,6 @@
 import { basicSetup } from 'codemirror';
-import { EditorView, keymap } from '@codemirror/view';
-import { EditorState, Compartment } from '@codemirror/state';
+import { EditorView, keymap, Decoration } from '@codemirror/view';
+import { EditorState, Compartment, StateField } from '@codemirror/state';
 import { indentWithTab } from '@codemirror/commands';
 import { snippetCompletion } from '@codemirror/autocomplete';
 import { php, phpLanguage } from '@codemirror/lang-php';
@@ -40,8 +40,27 @@ function complete(context) {
         options: [...snippets, ...[...words, ...(window.studioSymbols || [])].map((label) => ({ label }))],
     };
 }
-const language = (path) =>
-    ({ php, json, css, js: javascript, html, twig: html })[path.split('.').pop()]?.() || [];
+// Keep HTML completion and indentation while marking Twig expressions, tags and comments.
+function twigMarks(doc) {
+    const ranges = [];
+    for (const match of doc.toString().matchAll(/\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\{#[\s\S]*?#\}/g)) {
+        const kind = { '{': 'output', '%': 'tag', '#': 'comment' }[match[0][1]];
+        ranges.push(
+            Decoration.mark({ class: 'studio-twig-' + kind }).range(
+                match.index,
+                match.index + match[0].length
+            )
+        );
+    }
+    return Decoration.set(ranges);
+}
+const twigHighlight = StateField.define({
+    create: (state) => twigMarks(state.doc),
+    update: (marks, tr) => (tr.docChanged ? twigMarks(tr.newDoc) : marks),
+    provide: (field) => EditorView.decorations.from(field),
+});
+const twig = () => [html(), twigHighlight];
+const language = (path) => ({ php, json, css, js: javascript, html, twig })[path.split('.').pop()]?.() || [];
 const theme = () => (document.documentElement.dataset.theme === 'dark' ? oneDark : []);
 const mode = new Compartment(),
     colors = new Compartment();

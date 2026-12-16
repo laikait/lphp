@@ -1,0 +1,6 @@
+                if (!empty($settings['writeRole']) && !$this->auth->identity()->hasRole($settings['writeRole'])) {
+                    if ($request->input($name) !== null || $request->file($name)) {
+                        return new JsonResponse(['error' => 'Field access denied'], 403);
+                    }
+                    continue;
+                }

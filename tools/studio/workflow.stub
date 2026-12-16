@@ -1,0 +1,26 @@
+            foreach (self::CALCULATIONS as $name => $formula) {
+                $left = $data[$formula['left']] ?? null;
+                $right = is_numeric($formula['right']) ? $formula['right'] : ($data[$formula['right']] ?? null);
+                if ($left === null || $right === null) {
+                    $data[$name] = null;
+                    continue;
+                }
+                try {
+                    $result = self::calculate((string) $left, $formula['op'], (string) $right);
+                } catch (\DomainException $error) {
+                    return new JsonResponse(['error' => "$name: " . $error->getMessage()], 422);
+                }
+                [, , $size, $scale] = self::FIELDS[$name];
+                if (!self::valid('decimal', $result, $size, $scale)) {
+                    return new JsonResponse(['error' => "Calculated amount exceeds $name precision."], 422);
+                }
+                $data[$name] = $result;
+            }
+{{effectInit}}            foreach (self::WORKFLOWS as $rule) {
+                if ($rule['event'] !== 'save' && $rule['event'] !== ($id ? 'update' : 'create')) {
+                    continue;
+                }
+                $when = $rule['when'] ?? '';
+{{comparison}}                    $data[$rule['target']] = $rule['value'];
+{{effectMatch}}                }{{otherwise}}
+            }

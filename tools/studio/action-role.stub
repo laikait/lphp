@@ -1,0 +1,3 @@
+            if (!empty($rule['role']) && !$this->auth->identity()->hasRole($rule['role'])) {
+                return new JsonResponse(['error' => 'Action access denied'], 403);
+            }

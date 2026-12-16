@@ -1,0 +1,9 @@
+                if (isset(self::LINKS[$name])) {
+                    $source = $this->related(self::LINKS[$name]);
+                    if (!$source) {
+                        return new JsonResponse(['error' => 'Related records require read access.'], 403);
+                    }
+                    if (!$source->where('id', $value)->exists()) {
+                        return new JsonResponse(['error' => "Unknown related record for $name"], 422);
+                    }
+                }

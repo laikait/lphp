@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+final class WorkflowEffects
+{
+    public static function report(array $input, Changes $changes, string $ns): array
+    {
+        $config = json_decode($changes->read('builder.json') ?? '{}', true, 32, JSON_THROW_ON_ERROR);
+        $job = $input['job'];
+        $email = trim($input['email']);
+        $table = $config['table'] ?? '';
+        if (empty($config['crud']) || !preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $table)
+            || !preg_match('/^[A-Z][A-Za-z0-9]{0,55}Report$/D', $job)
+            || ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL))) {
+            throw new InvalidArgumentException('Choose a records module, a class ending in Report and an optional valid email.');
+        }
+        $cron = new \App\Engine\Scheduler\CronExpression(trim($input['cron']));
+        if (!in_array($input['zone'], timezone_identifiers_list(), true)) {
+            throw new InvalidArgumentException('Choose an IANA time zone such as Asia/Dhaka.');
+        }
+        $zone = new DateTimeZone($input['zone']);
+        $key = $input['column'] ?? '';
+        $filter = empty($config['soft']) ? '' : '        $query = $query->whereNull(\'deleted_at\');' . "\n";
+        if ($key !== '') {
+            if (!in_array($key, array_column($config['fields'], 'name'), true) || !is_string($input['value'])) {
+                throw new InvalidArgumentException('Choose an existing column for the report.');
+            }
+            $filter .= '        $query = $query->where(' . var_export($key, true) . ', ' . var_export($input['value'], true) . ');' . "\n";
+        }
+        $tokens = ['{{class}}'=>$job,'{{ns}}'=>$ns,'{{table}}'=>var_export($table, true),
+            '{{event}}'=>var_export("studio.$table.$job", true), '{{email}}'=>var_export($email,true),
+            '{{title}}'=>var_export("$job totals",true),'{{filter}}'=>$filter,
+            '{{cron}}'=>var_export((string) $cron,true),'{{zone}}'=>var_export($zone->getName(),true)];
+        $schedule = strtr(file_get_contents(__DIR__ . '/schedule.stub'), $tokens);
+        return ['module.php'=>Source::append($changes->read('module.php'), $schedule),
+            "Jobs/$job.php"=>strtr(file_get_contents(__DIR__ . '/report.stub'), $tokens)];
+    }
+
+    public static function tokens(array $rules): array
+    {
+        $hook = $email = $notice = $webhook = false;
+        foreach ($rules as $rule) {
+            if (($rule['webhook'] ?? '') !== '') {
+                $url = $rule['webhook'];
+                if (strlen($url)>512 || !filter_var($url,FILTER_VALIDATE_URL) || !preg_match('~^https://[a-zA-Z0-9.-]+(?:/[a-zA-Z0-9_./%-]*)?$~D',$url)) {
+                    throw new InvalidArgumentException('Use a public HTTPS webhook URL without credentials, query or fragment.');
+                }
+                $webhook = true;
+            }
+            if (($rule['hook'] ?? '') !== '') {
+                if (!preg_match('/^[a-z][a-z0-9_.-]{0,63}$/D', $rule['hook'])) {
+                    throw new InvalidArgumentException('Choose a lowercase workflow event name.');
+                }
+                $hook = true;
+            }
+            if (($rule['recipient'] ?? '') !== '') {
+                if (strlen($rule['recipient']) > 191 || trim($rule['subject'] ?? '') === '' || mb_strlen($rule['subject']) > 200) {
+                    throw new InvalidArgumentException('Choose an inbox recipient ID and a title up to 200 characters.');
+                }
+                $notice = true;
+            }
+            if (($rule['email'] ?? '') !== '') {
+                if (!filter_var($rule['email'], FILTER_VALIDATE_EMAIL) || !preg_match('/^[^\r\n]{1,160}$/D', $rule['subject'] ?? '')
+                    || !is_numeric($rule['delay'] ?? 0) || (int) ($rule['delay'] ?? 0) < 0 || (int) ($rule['delay'] ?? 0) > 604800) {
+                    throw new InvalidArgumentException('Choose a recipient, single-line subject and delay of up to one week.');
+                }
+                $email = true;
+            }
+        }
+        $deps = $after = '';
+        if ($webhook) {
+            $deps .= '        private readonly \App\Engine\Queue\Queue $queue,' . "\n";
+            $after .= <<<'CODE'
+                if (!empty($effect['webhook'])) {
+                    $event = ['table'=>'{{table}}','id'=>$id,'field'=>$effect['target'],'value'=>$effect['value']];
+                    $this->queue->push(new \{{ns}}\Jobs\StudioWebhook($effect['webhook'], $event, bin2hex(random_bytes(16))));
+                }
+
+CODE;
+        }
+        if ($hook) {
+            $deps .= '        private readonly \App\Engine\Hook\HookEngine $hooks,' . "\n";
+            $after .= <<<'CODE'
+                if (!empty($effect['hook'])) {
+                    $this->hooks->do('studio.{{table}}.' . $effect['hook'], $id, $effect['target'], $effect['value']);
+                }
+
+CODE;
+        }
+        if ($notice) {
+            $deps .= '        private readonly \App\Engine\Notifications\Notifications $notifications,' . "\n";
+            $after .= <<<'CODE'
+                if (($effect['recipient'] ?? '') !== '') {
+                    $this->notifications->send($effect['recipient'], $effect['subject'], "Record #$id was saved.");
+                }
+
+CODE;
+        }
+        if ($email) {
+            $deps .= '        private readonly \App\Engine\Mail\Mailer $mailer,' . "\n";
+            $after .= <<<'CODE'
+                if (!empty($effect['email'])) {
+                    $message = \App\Engine\Mail\Message::create()->to($effect['email'])->subject($effect['subject'])
+                        ->text("Record #$id was saved. " . $effect['target'] . ' changed to ' . $effect['value']);
+                    $this->mailer->queue($message, null, (int) ($effect['delay'] ?? 0));
+                }
+
+CODE;
+        }
+        return [
+            '{{effectDeps}}'=>$deps,
+            '{{effectInit}}'=>$after ? '            $effects = [];' . "\n" : '',
+            '{{effectMatch}}'=>$after ? '                    $effects[] = $rule;' . "\n" : '',
+            '{{effectAfter}}'=>$after ? '            foreach ($effects as $effect) {' . "\n" . $after . "            }\n" : '',
+        ];
+    }
+}

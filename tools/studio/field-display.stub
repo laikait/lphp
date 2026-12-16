@@ -1,0 +1,7 @@
+            $visibleFields = self::FIELDS;
+            foreach ($visibleFields as $name => $definition) {
+                $settings = $definition[4];
+                if (!empty($settings['writeRole']) && !$this->auth->identity()->hasRole($settings['writeRole'])) {
+                    $visibleFields[$name][4]['editable'] = false;
+                }
+            }

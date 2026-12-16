@@ -27,7 +27,8 @@ final class Explorer
                 'mysql' => 'DATABASE()', 'pgsql' => 'current_schema()', 'sqlsrv' => 'SCHEMA_NAME()',
                 default => throw new RuntimeException('Unsupported database driver.'),
             };
-            foreach ($db->select("SELECT table_name, column_name, data_type, is_nullable, column_default, character_maximum_length, numeric_precision, numeric_scale FROM information_schema.columns WHERE table_schema = $schema ORDER BY table_name, ordinal_position") as $col) {
+            $extras = $driver==='mysql' ? ', column_type, column_comment, extra, column_key' : '';
+            foreach ($db->select("SELECT table_name, column_name, data_type, is_nullable, column_default, character_maximum_length, numeric_precision, numeric_scale$extras FROM information_schema.columns WHERE table_schema = $schema ORDER BY table_name, ordinal_position") as $col) {
                 $col = array_change_key_case($col);
                 $tables[$col['table_name']][] = self::column(
                     $col['column_name'],
@@ -38,6 +39,15 @@ final class Explorer
                     $col['character_maximum_length'] ?: $col['numeric_precision'],
                     $col['numeric_scale'],
                 );
+                if ($driver==='mysql' && $col['column_default']===null && $col['column_comment']==='' && $col['extra']===''
+                    && $col['column_key']==='' && preg_match('/^(?:smallint|int)(?:\(\d+\))?$/D',$col['column_type'])) {
+                    $tables[$col['table_name']][array_key_last($tables[$col['table_name']])]['plainInteger'] = true;
+                }
+                if ($driver === 'pgsql' && $col['data_type'] === 'character varying' && $col['character_maximum_length'] === null) {
+                    $list = &$tables[$col['table_name']];
+                    $list[array_key_last($list)]['unbounded'] = true;
+                    unset($list);
+                }
             }
             $keys = $driver === 'mysql'
                 ? 'SELECT table_name, column_name, referenced_table_name, referenced_column_name FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND referenced_table_name IS NOT NULL'

@@ -27,6 +27,20 @@ try {
             require_once __DIR__ . '/RefactorHistory.php';
             $data = RefactorHistory::run($app, $input);
             break;
+        case 'workflowRuns':
+            $queue = $container->get(\App\Engine\Queue\Queue::class);
+            $failed = [];
+            $retried = false;
+            foreach ($queue->failed() as $job) {
+                if (!defined($job->class . '::STUDIO_JOB') || constant($job->class . '::STUDIO_JOB') !== true) continue;
+                if (($input['retry'] ?? '') === $job->id && ($input['confirm'] ?? '') === $job->id) {
+                    $retried = $queue->retry($job->id);
+                    continue;
+                }
+                $failed[] = ['id'=>$job->id,'job'=>$job->class,'attempts'=>$job->attempts,'queue'=>$job->queue];
+            }
+            $data = compact('failed','retried');
+            break;
         case 'inspect':
             $data = ['php' => PHP_VERSION, 'connections' => $db->names(), 'routes' => [], 'hooks' => [], 'filters' => []];
             $access = $container->get(\App\Engine\Auth\AccessRegistry::class);
@@ -35,7 +49,7 @@ try {
             foreach ($container->get(Router::class)->routes() as $route) {
                 $handler = $route->handler();
                 $data['routes'][] = ['handler' => is_string($handler) ? basename(str_replace('\\', '/', $handler)) : 'callable', 'module' => $route->module(), 'method' => $route->method(), 'path' => $route->path(),
-                    'name' => $route->routeName(), 'permission' => $route->metaValue('can'), 'auth' => (bool) $route->metaValue('auth'),
+                    'name' => $route->routeName(), 'metadata'=>implode(', ',array_keys($route->metadata())), 'permission' => $route->metaValue('can'), 'auth' => (bool) $route->metaValue('auth'),
                     'rate' => $route->metaValue('rate_limit'), 'openapi' => (bool) $route->metaValue('openapi')];
             }
             foreach (['hooks' => HookEngine::class, 'filters' => FilterEngine::class] as $key => $class) {
@@ -69,7 +83,7 @@ try {
                 $queries[] = ['connection' => $connection, 'sql' => $sql, 'ms' => round($ns / 1e6, 3), 'rows' => $rows];
             });
             $start = hrtime(true);
-            $response = $app->handle(Request::create($method, $path, ['headers' => ['Accept' => 'application/json', 'Content-Type' => 'application/json'],
+            $response = $app->handle(Request::create($method, $path, ['headers' => ['Accept' => !empty($input['html']) ? 'text/html' : 'application/json', 'Content-Type' => 'application/json'],
                 'body' => $input['body'] ?? '', 'server' => ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost']]));
             $data = ['status' => $response->status(), 'ms' => round((hrtime(true) - $start) / 1e6, 2),
                 'type' => $response->header('Content-Type'), 'body' => substr($response->body(), 0, 200000), 'queries' => $queries];
@@ -78,7 +92,10 @@ try {
             throw new InvalidArgumentException('Unknown tool.');
     }
 } catch (Throwable $error) {
-    $data = ['error' => $error->getMessage()];
+    $data = !empty($input['html']) && isset($start) ? [
+        'exception'=>get_class($error) . ' · ' . $error->getMessage() . ' in ' . basename($error->getFile()) . ':' . $error->getLine(),
+        'status'=>500, 'type'=>'text/plain', 'body'=>'', 'ms'=>round((hrtime(true) - $start) / 1e6, 2), 'queries'=>$queries,
+    ] : ['error' => $error->getMessage()];
 }
 ob_end_clean();
 echo json_encode($data, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);

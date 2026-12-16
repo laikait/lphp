@@ -129,7 +129,7 @@ final class Refactor
     {
         $ns = 'App\\Modules\\' . str_replace('/', '\\', $from);
         $nextNs = 'App\\Modules\\' . str_replace('/', '\\', $to);
-        foreach (['modules','config','app','routes','tests','resources','src'] as $root) {
+        foreach (['modules','config','app','routes','tests','resources','src','templates'] as $root) {
             $folder = "$this->root/$root";
             if (!is_dir($folder) || is_link($folder)) {
                 continue;
@@ -144,6 +144,10 @@ final class Refactor
                     continue;
                 }
                 if (!$file->isFile() || !preg_match('/\.(php|twig|html|js|css)$/iD', $path)) {
+                    continue;
+                }
+                $managed = preg_match('/\.(php|twig)$/D', $path) && is_file(substr($file->getPathname(), 0, -strlen($file->getExtension())) . 'studio.json');
+                if ($root === 'templates' && !$managed) {
                     continue;
                 }
                 $body = $this->read($path);
@@ -170,6 +174,9 @@ final class Refactor
                         $this->warnings[$path] = true;
                     }
                 }
+                if ($managed) {
+                    $this->syncDesign($path, $body, $next, $from, $to, $old, $new);
+                }
                 if ($body !== $next) {
                     if ($file->getFilename() === 'module.php') {
                         $next = Source::refreshRegistrations($body, $next);
@@ -177,6 +184,57 @@ final class Refactor
                     $this->change($path, $next);
                 }
             }
+        }
+    }
+
+    private function syncDesign(string $path, string $body, string $next, string $from, string $to, string $old, string $new): void
+    {
+        $layout = substr($path, 0, strrpos($path, '.')) . '.studio.json';
+        $raw = $this->read($layout);
+        if ($raw === null) {
+            return;
+        }
+        $meta = json_decode($raw, true, 32);
+        if (($meta['hash'] ?? null) !== hash('sha256', $body) || !is_array($meta['design'] ?? null)) {
+            return;
+        }
+        $before = $meta;
+        $meta['hash'] = hash('sha256', $next);
+        foreach (['extends', 'header', 'footer'] as $key) {
+            $ref = $meta['design'][$key] ?? '';
+            if (str_starts_with($ref, "@$old/")) {
+                $meta['design'][$key] = "@$new/" . substr($ref, strlen($old) + 2);
+            }
+        }
+        $update = static function (array &$blocks) use (&$update, $old, $new): void {
+            foreach ($blocks as &$block) {
+                $ref = $block['reference'] ?? '';
+                if (str_starts_with($ref, "@$old/")) {
+                    $block['reference'] = "@$new/" . substr($ref, strlen($old) + 2);
+                }
+                foreach ($block['slots'] ?? [] as $key=>$slot) {
+                    if (str_starts_with($slot, "@$old/")) $block['slots'][$key] = "@$new/" . substr($slot, strlen($old)+2);
+                }
+                if (isset($block['children'])) {
+                    $update($block['children']);
+                }
+                if (str_starts_with($block['url'] ?? '', "/assets/module/$old/")) {
+                    $block['url'] = str_replace("/assets/module/$old/", "/assets/module/$new/", $block['url']);
+                }
+            }
+        };
+        if (isset($meta['design']['blocks'])) {
+            $update($meta['design']['blocks']);
+        }
+        if (($meta['design']['sourceModule'] ?? null) === $from) {
+            $meta['design']['sourceModule'] = $to;
+        }
+        $model = $meta['design']['model'] ?? '';
+        if (str_starts_with($model, "$from/")) {
+            $meta['design']['model'] = $to . substr($model, strlen($from));
+        }
+        if ($before !== $meta) {
+            $this->change($layout, json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
         }
     }
 
@@ -197,6 +255,24 @@ final class Refactor
                 $data['module'] = $to;
                 $data['moduleId'] = $new;
                 $data['modelClass'] ??= $old;
+            }
+            foreach ($data['fields'] ?? [] as $i => $field) {
+                if (($field['relation']['id'] ?? '') === $old) {
+                    $data['fields'][$i]['relation']['id'] = $new;
+                }
+            }
+            if (($data['pivotLink']['id'] ?? '') === $old) {
+                $data['pivotLink']['id'] = $new;
+            }
+            foreach ($data['screen']['pages'] ?? [] as $key => $page) {
+                if (str_starts_with($page['view'] ?? '', "@$old/")) {
+                    $data['screen']['pages'][$key]['view'] = "@$new/" . substr($page['view'], strlen($old) + 2);
+                }
+            }
+            foreach (['view', 'pageLayout'] as $key) {
+                if (str_starts_with($data['screen'][$key] ?? '', "@$old/")) {
+                    $data['screen'][$key] = "@$new/" . substr($data['screen'][$key], strlen($old) + 2);
+                }
             }
             if (isset($data['requires'])) {
                 $data['requires'] = preg_replace('/^' . $old . '(?=\s|$)/m', $new, $data['requires']);

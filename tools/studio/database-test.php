@@ -27,6 +27,8 @@ $first = $build(['table' => $parent,'fields' => [['name' => 'title','type' => 's
 $second = $build(['table' => $child,'fields' => [
     ['name' => 'team_id','type' => 'bigInteger','references' => $parent,'index' => 'index'],
     ['name' => 'label','type' => 'string','size' => 60],
+    ['name'=>'priority','type'=>'integer','nullable'=>true],
+    ['name' => 'manager_id','type' => 'bigInteger','nullable'=>true],
 ]]);
 $done = [];
 try {
@@ -41,6 +43,39 @@ try {
         $migration = $build($edit + $options);
         $migration->up($db->tables());
         $migration->down($db->tables());
+    }
+    if ($db->driver()==='mysql') {
+        $read = static fn()=>array_column(Explorer::browse($db, [])['tables'][$child], null, 'name')['priority'];
+        $column = $read();
+        $wide = $build(['operation'=>'widen','driver'=>'mysql','column'=>'priority','fromType'=>$column['sql']]+$column+$options);
+        $wide->up($db->tables());
+        if ($read()['sql']!=='bigint' || !$read()['nullable']) throw new RuntimeException('Unexpected MySQL widened column.');
+        $wide->down($db->tables());
+        if ($read()['sql']!=='int') throw new RuntimeException('MySQL rollback failed.');
+    }
+    if ($db->driver() === 'pgsql') {
+        $wide = $build(['operation'=>'widen','driver'=>'pgsql','fromType'=>'character varying','size'=>60] + $options);
+        $wide->up($db->tables());
+        $check = static fn()=>array_column(Explorer::browse($db, [])['tables'][$child], null, 'name')['label'];
+        if ($check()['sql'] !== 'text') {
+            throw new RuntimeException('Unexpected widened column type.');
+        }
+        $wide->down($db->tables());
+        if ((int) $check()['size'] !== 60) {
+            throw new RuntimeException('Could not restore original column length.');
+        }
+    }
+    if (in_array($db->driver(), ['mysql','pgsql'], true)) {
+        $foreign = $build(['operation'=>'foreign','target'=>$parent,'column'=>'manager_id','onDelete'=>'set null'] + $options);
+        $foreign->up($db->tables());
+        $edge = ['from'=>"$child.manager_id",'to'=>"$parent.id"];
+        if (!in_array($edge, Explorer::browse($db, [])['relations'], true)) {
+            throw new RuntimeException('New relationship is missing.');
+        }
+        $foreign->down($db->tables());
+        if (in_array($edge, Explorer::browse($db, [])['relations'], true)) {
+            throw new RuntimeException('Relationship rollback failed.');
+        }
     }
     $schema = Explorer::browse($db, ['table' => $child]);
     if (($schema['rows'][0]['label'] ?? '') !== 'Owner' || !in_array(['from' => "$child.team_id",'to' => "$parent.id"], $schema['relations'], true)) {

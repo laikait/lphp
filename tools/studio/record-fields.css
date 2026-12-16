@@ -1,0 +1,18 @@
+.record-fields:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.record-fields > div {
+    min-width: 0;
+    flex: 1 1 100%;
+}
+.record-fields > .record-Half {
+    flex-basis: max(min(100%, 220px), calc(50% - 6px));
+}
+.record-fields > .record-Third {
+    flex-basis: max(min(100%, 180px), calc(33.333% - 8px));
+}
+.record-fields :is(input, select, textarea) {
+    max-width: 100%;
+}

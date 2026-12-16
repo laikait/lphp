@@ -108,6 +108,50 @@ final class Development
         return $data;
     }
 
+    public function assist(array $input): array
+    {
+        $provider = getenv('STUDIO_ASSISTANT');
+        $prompt = trim($input['prompt']);
+        if (!$provider || !str_starts_with($provider,'/') || !is_executable($provider) || !is_file($provider)) {
+            throw new RuntimeException('Set STUDIO_ASSISTANT to the absolute path of a trusted provider executable before starting Studio.');
+        }
+        if (!$prompt || strlen($prompt)>16000 || !in_array($input['task'],['module','template','relationships','explain','tests','documentation'],true)) {
+            throw new InvalidArgumentException('Choose a task and enter a description up to 16 KB.');
+        }
+        $result = $this->process([],json_encode(['version'=>2,'task'=>$input['task'],'prompt'=>$prompt],JSON_THROW_ON_ERROR),$provider);
+        if ($result['exit'] || strlen($result['output'])>200000) throw new RuntimeException('Provider failed or returned more than 200 KB.');
+        $entry = Registry::upgrade(json_decode($result['output'],true,24,JSON_THROW_ON_ERROR));
+        if ($entry['type']!== (in_array($input['task'],['module','template'],true)?$input['task']:'answer')) {
+            throw new RuntimeException('The provider returned the wrong result type.');
+        }
+        return $entry;
+    }
+
+    public function branches(array $input): array
+    {
+        $git = function (array $args): string {
+            $result = $this->process(['--no-pager',...$args], '', 'git');
+            if ($result['exit']) throw new RuntimeException($result['output'] ?: 'Git command failed.');
+            return trim($result['output']);
+        };
+        $active = $git(['branch','--show-current']);
+        $names = array_values(array_filter(explode("\n",$git(['branch','--format=%(refname:short)']))));
+        if (!empty($input['operation'])) {
+            $branch = $input['branch'];
+            if ($active!==$input['base'] || ($input['confirm'] ?? '')!==$branch || !preg_match('~^[A-Za-z0-9][A-Za-z0-9/_-]{0,99}$~D',$branch)) {
+                throw new RuntimeException('Refresh Git and confirm a simple local branch name.');
+            }
+            if ($input['operation']==='create') {
+                $git(['branch',$branch,'HEAD']);
+            } elseif ($input['operation']==='switch' && in_array($branch,$names,true)) {
+                if ($git(['status','--porcelain'])!=='') throw new RuntimeException('Commit or stash working tree changes before switching.');
+                $git(['switch','--no-guess',$branch]);
+            } else throw new RuntimeException('Choose a local branch.');
+            return $this->branches([]);
+        }
+        return compact('active','names');
+    }
+
     public function git(string $module): array
     {
         $scope = 'modules/' . $module;

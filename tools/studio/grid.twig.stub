@@ -1,0 +1,21 @@
+<div style="overflow:auto">
+<table style="width:100%;text-align:left;border-spacing:0 8px">
+    <thead><tr><th>ID</th>
+    {% for name, field in fields %}
+        {% if field[4].list ?? true %}<th>{{ field[4].label|default(name) }}</th>{% endif %}
+    {% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for record in rows %}
+        <tr><td>{{ record.id }}</td>
+        {% for name, field in fields %}
+            {% if field[4].list ?? true %}
+                <td><span{% if field[4].badge ?? false %} style="border-radius:12px;padding:2px 8px;background:#e8efff;color:#203c89"{% endif %}>{{ (record[name] ?? '')|striptags|slice(0,120) }}</span></td>
+            {% endif %}
+        {% endfor %}
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% if not rows %}<p>No records found.</p>{% endif %}
+</div>

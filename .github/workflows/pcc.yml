@@ -30,7 +30,7 @@ jobs:
           php-version: ${{ matrix.php }}
           # pcntl and posix: the system tests that send and ignore signals run
           # only with them, and would otherwise skip without anybody noticing.
-          extensions: intl, json, mbstring, pdo, pdo_sqlite, zip, fileinfo, pcntl, posix
+          extensions: intl, json, mbstring, pdo, pdo_sqlite, zip, fileinfo, pcntl, posix, simplexml, gd
           coverage: none
           tools: composer:v2
 
@@ -56,6 +56,7 @@ jobs:
         run: |
           vendor/bin/phpunit tools/studio/StudioTest.php
           php tools/studio/database-test.php
+          php tools/studio/release-check.php "$RUNNER_TEMP/studio-dev.zip"
 
       # Informational, on one version, and never a failure. A shared runner's
       # timings move by a third between runs, so a threshold here would fail

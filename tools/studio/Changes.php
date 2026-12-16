@@ -5,7 +5,7 @@ declare(strict_types=1);
 /** Every preview binds the selected module, source versions, outputs and deletions. */
 final class Changes
 {
-    public const SOURCE = '~^(?:[A-Z][A-Za-z0-9_]*/)*module\.qualified$|^(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_][\w.-]*\.(?:php|twig|css|js|json|md|html|txt)$~D';
+    public const SOURCE = '~^(?:[A-Z][A-Za-z0-9_]*/)*module\.qualified$|^(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_][\w.-]*\.(?:php|phtml|twig|css|js|json|md|html|txt)$~D';
 
     public function __construct(private string $root, private string $module) {}
 
@@ -14,7 +14,7 @@ final class Changes
         if (!preg_match(self::SOURCE, $relative)) {
             throw new InvalidArgumentException("Unsupported source path $relative.");
         }
-        $path = "$this->root/modules/$this->module/$relative";
+        $path = $this->module === ViewLibrary::PROJECT ? "$this->root/templates/$relative" : "$this->root/modules/$this->module/$relative";
         for ($p = $path; $p !== $this->root; $p = dirname($p)) {
             if (dirname($p) === $p || is_link($p)) {
                 throw new RuntimeException("Cannot follow links for $relative.");
@@ -229,12 +229,24 @@ final class Changes
             }
         }
     }
+    public static function validateTwig(string $file, string $body): void
+    {
+        if (strlen($body) > 512000) {
+            throw new RuntimeException('File exceeds 500 KiB.');
+        }
+        // Accept project helpers without booting or rendering project code.
+        $twig = new \Twig\Environment(new \Twig\Loader\ArrayLoader());
+        $twig->registerUndefinedFunctionCallback(static fn($name) => new \Twig\TwigFunction($name, null));
+        $twig->registerUndefinedFilterCallback(static fn($name) => new \Twig\TwigFilter($name, null));
+        $twig->parse($twig->tokenize(new \Twig\Source($body, $file)));
+    }
+
     private function validate(string $file, string $body): void
     {
         if (strlen($body) > 512000) {
             throw new RuntimeException('File exceeds 500 KiB.');
         }
-        if (str_ends_with($file, '.php')) {
+        if (str_ends_with($file, '.php') || str_ends_with($file, '.phtml')) {
             $source = tmpfile();
             if (!$source || fwrite($source, $body) !== strlen($body) || !rewind($source)) {
                 throw new RuntimeException('Cannot prepare PHP syntax check.');
@@ -246,6 +258,8 @@ final class Changes
             if (proc_close($proc) !== 0) {
                 throw new RuntimeException("$file — $output");
             }
+        } elseif (str_ends_with($file, '.twig')) {
+            self::validateTwig($file, $body);
         } elseif (str_ends_with($file, '.json')) {
             json_decode($body, true, 512, JSON_THROW_ON_ERROR);
         }

@@ -1,0 +1,50 @@
+    private static function workbook(string $path): array
+    {
+        $archive = new \ZipArchive();
+        if ($archive->open($path, \ZipArchive::RDONLY) !== true) {
+            throw new \InvalidArgumentException('Choose an XLSX file.');
+        }
+        try {
+            $read = static function (string $name) use ($archive): \SimpleXMLElement {
+                $xml = $archive->getFromName($name, 3000001);
+                if (!$xml || strlen($xml) > 3000000 || stripos($xml, '<!DOCTYPE') !== false
+                    || !($doc = @simplexml_load_string($xml, options: LIBXML_NONET))) {
+                    throw new \InvalidArgumentException('Use a small workbook with a standard first worksheet.');
+                }
+                return $doc;
+            };
+            $strings = [];
+            if ($archive->locateName('xl/sharedStrings.xml') !== false) {
+                foreach ($read('xl/sharedStrings.xml')->si as $item) {
+                    $strings[] = implode('', array_map('strval', $item->xpath('.//*[local-name()="t"]')));
+                }
+            }
+            $rows = [];
+            foreach ($read('xl/worksheets/sheet1.xml')->sheetData->row as $row) {
+                if (count($rows)>=101) throw new \InvalidArgumentException('Limit imports to 100 records.');
+                $cells = [];
+                foreach ($row->c as $cell) {
+                    if (isset($cell->f) || (string) $cell['t']==='e') throw new \InvalidArgumentException('Replace formulas and errors with values.');
+                    $index = count($cells);
+                    if (isset($cell['r'])) {
+                        if (!preg_match('/^([A-Z]{1,2})[0-9]+$/D', (string) $cell['r'], $match)) throw new \InvalidArgumentException('Invalid cell reference.');
+                        $index = 0;
+                        foreach (str_split($match[1]) as $letter) $index = $index * 26 + ord($letter) - 64;
+                        --$index;
+                    }
+                    if ($index >= 200 || $index < count($cells)) throw new \InvalidArgumentException('Use up to 200 columns in order.');
+                    while (count($cells)<$index) $cells[] = '';
+                    $cells[] = match ((string) $cell['t']) {
+                        'inlineStr'=>implode('', array_map('strval', $cell->xpath('.//*[local-name()="t"]'))),
+                        's'=>$strings[(int) $cell->v] ?? throw new \InvalidArgumentException('Missing shared string.'),
+                        default=>(string) $cell->v,
+                    };
+                }
+                if ($cells) $rows[] = array_pad($cells, count($rows[0] ?? []), '');
+            }
+            return $rows;
+        } finally {
+            $archive->close();
+        }
+    }
+

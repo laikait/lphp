@@ -1,0 +1,13 @@
+<?php if ($row && $linkOptions): ?>
+<form method="post" action="<?= $e($url) ?>?id=<?= (int) $row['id'] ?>">
+    <input type="hidden" name="_token" value="<?= $e($token) ?>">
+    <input type="hidden" name="_method" value="PUT">
+    <label>Related records <select name="_related">
+        <?php foreach ($linkOptions as $key => $caption): ?>
+            <option value="<?= (int) $key ?>"><?= isset($linked[$row['id']][$key]) ? '✓ ' : '' ?><?= $e((string) $caption) ?></option>
+        <?php endforeach ?>
+    </select></label>
+    <button name="_link" value="attach">Attach</button>
+    <button name="_link" value="detach">Detach</button>
+</form>
+<?php endif ?>

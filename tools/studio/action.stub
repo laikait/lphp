@@ -1,0 +1,18 @@
+        $action = $request->input('_studio_action');
+        if ($action !== null) {
+            $rule = is_string($action) ? (self::ACTIONS[$action] ?? null) : null;
+            if (!$id || !$request->isMethod('PUT') || !$rule) {
+                return new JsonResponse(['error' => 'Invalid record action.'], 422);
+            }
+{{actionRole}}            if (!empty($rule['when'])) {
+                $query = $query->where($rule['when'], $rule['equals']);
+            }
+            $changes = [$rule['target'] => $rule['value']];
+            if ({{timestamps}}) {
+                $changes['updated_at'] = gmdate('Y-m-d H:i:s');
+            }
+            if (!$query->update($changes)) {
+                return new JsonResponse(['error' => 'Record unchanged. Refresh before trying again.'], 409);
+            }
+            return $json ? new JsonResponse(['id' => $id]) : new RedirectResponse($url, 303);
+        }

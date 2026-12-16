@@ -1,0 +1,2 @@
+<script type="module" src="<?= $e($view->asset()->module('{{id}}', 'js/table-tools.js')) ?>"></script>
+<div data-table-tools data-url="<?= $e($url) ?>" data-token="<?= $e($token) ?>" data-methods="@METHODS@"></div>

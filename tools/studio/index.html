@@ -5,9 +5,19 @@
     <title>LPHP Studio</title>
     <link rel="stylesheet" href="/studio.css" />
     <link rel="stylesheet" href="/workbench.css" />
+    <link rel="stylesheet" href="/switch.css" />
+    <link rel="stylesheet" href="/record-fields.css" />
     <script defer src="/editor.bundle.js"></script>
+    <script defer src="/registry.js"></script>
+    <script defer src="/workspace.js"></script>
+    <script defer src="/builder-tools.js"></script>
     <script defer src="/studio.js"></script>
+    <script defer src="/field-options.js"></script>
+    <script defer src="/advanced.js"></script>
+    <script defer src="/canvas-tools.js"></script>
     <script defer src="/designer.js"></script>
+    <script defer src="/amount.js"></script>
+    <script defer src="/visual.js"></script>
     <script defer src="/workbench.js"></script>
     <body>
         <aside>
@@ -23,7 +33,7 @@
         <main>
             <div class="top">
                 <button id="quick">⌕ &nbsp; Find files or actions &nbsp; Ctrl K</button
-                ><button id="theme">◐ Theme</button>
+                ><button id="studioSettings">Settings</button><button id="theme">◐ Theme</button>
             </div>
             <small id="crumb">MODULES / NEW</small>
             <h1 id="title">Create a module</h1>
@@ -36,6 +46,10 @@
                     <button data-to="schema">3 · Fields</button><button data-to="preview">4 · Review</button>
                 </div>
                 <div id="creation">
+                    <div class="bar">
+                        <strong>Build a working form without writing code</strong>
+                        <button id="startVisual">Visual builder</button>
+                    </div>
                     <label for="preset">Start from</label>
                     <div class="bar preset-row">
                         <select id="preset">
@@ -129,6 +143,12 @@
                     <div id="registration"></div>
                     <p id="hint"></p>
                 </div>
+                <label id="engineRow"
+                    >Template engine<select id="templateEngine">
+                        <option value="twig">Twig</option>
+                        <option value="php">PHP</option>
+                    </select></label
+                >
                 <div id="schema" hidden>
                     <h2>Database table</h2>
                     <label>Table name<input id="table" placeholder="products" /></label>
@@ -193,8 +213,11 @@
                             <tbody id="fields"></tbody>
                         </table>
                     </div>
-                    <button id="addField">＋ Add column</button>
-                    <button id="viewForm">Preview layout</button><button id="saveBlue">Save blueprint</button>
+                    <div class="bar">
+                        <button id="addField">＋ Add column</button>
+                        <button id="viewForm">Preview layout</button
+                        ><button id="saveBlue">Save blueprint</button>
+                    </div>
                     <div id="layout"></div>
                 </div>
                 <footer>
@@ -209,7 +232,8 @@
                     ><button class="primary" id="save" disabled>Review edits</button>
                 </div>
                 <div class="bar" id="editActions">
-                    <button id="designView">Design view</button><button id="format">Format</button
+                    <button id="editVisual">Edit visually</button><button id="designView">Design view</button
+                    ><button id="validateTwig" hidden>Check Twig</button><button id="format">Format</button
                     ><button id="hover">Type info</button><button id="definition">Definition · F12</button
                     ><button id="versions">History</button><button id="regenerate">Edit blueprint</button
                     ><button id="export">Export ZIP</button><button id="reload">Reload file</button>
@@ -227,7 +251,9 @@
         </dialog>
         <dialog id="preferences">
             <div id="settings"></div>
-            <button class="primary" id="done">Done</button>
+            <div id="settingsActions">
+                <button class="primary" id="done">Done</button>
+            </div>
         </dialog>
         <dialog id="review">
             <div class="bar">

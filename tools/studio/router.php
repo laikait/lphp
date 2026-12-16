@@ -9,11 +9,11 @@ if (PHP_SAPI !== 'cli-server' || !$key || !$host || ($_SERVER['HTTP_HOST'] ?? ''
     http_response_code(404);
     exit;
 }
-header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'");
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'");
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 $path = $_SERVER['REQUEST_URI'];
-$assets = ['/designer.js' => 'text/javascript','/editor.bundle.js' => 'text/javascript', '/workbench.js' => 'text/javascript', '/workbench.css' => 'text/css', '/' => 'text/html', '/studio.js' => 'text/javascript', '/studio.css' => 'text/css'];
+$assets = ['/registry.js'=>'text/javascript', '/workspace.js'=>'text/javascript', '/field-options.js'=>'text/javascript', '/advanced.js'=>'text/javascript', '/canvas-tools.js' => 'text/javascript', '/record-fields.css' => 'text/css', '/builder-tools.js' => 'text/javascript', '/switch.css' => 'text/css', '/amount.js' => 'text/javascript','/visual.js' => 'text/javascript','/designer.js' => 'text/javascript','/editor.bundle.js' => 'text/javascript', '/workbench.js' => 'text/javascript', '/workbench.css' => 'text/css', '/' => 'text/html', '/studio.js' => 'text/javascript', '/studio.css' => 'text/css'];
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($assets[$path])) {
     header("Content-Type: $assets[$path]; charset=utf-8");
     readfile(__DIR__ . ($path === '/' ? '/index.html' : $path));

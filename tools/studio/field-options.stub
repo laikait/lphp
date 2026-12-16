@@ -1,0 +1,21 @@
+                $config = self::OPTIONS[$name] ?? [];
+                if (isset($config['parent']) && $value !== null && $value !== '') {
+                    $parent = $request->input($config['parent']);
+                    if (!is_string($value) || !is_string($parent) || ($config['values'][$value] ?? null) !== $parent) {
+                        return new JsonResponse(['error' => $settings['errorText'] ?? "Invalid dependent choice for $name"], 422);
+                    }
+                }
+                if (isset($config['columns']) && $value !== null && $value !== '') {
+                    $items = is_string($value) ? json_decode($value, true, 4) : $value;
+                    if (!is_array($items) || !array_is_list($items) || count($items) > 100) {
+                        return new JsonResponse(['error' => "Provide up to 100 rows for $name"], 422);
+                    }
+                    foreach ($items as $item) {
+                        if (!is_array($item) || array_diff(array_keys($item), $config['columns'])
+                            || array_diff($config['columns'], array_keys($item))
+                            || array_filter($item, static fn($v) => !is_scalar($v) || strlen((string) $v) > 1000)) {
+                            return new JsonResponse(['error' => "Invalid row for $name"], 422);
+                        }
+                    }
+                    $value = $items ? json_encode($items, JSON_THROW_ON_ERROR) : '';
+                }

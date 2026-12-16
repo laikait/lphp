@@ -1,0 +1,10 @@
+            $pages = {{pages}};
+            $pageMode = $request->query('screen', $id ? 'detail' : 'list');
+            if (!is_string($pageMode) || !isset($pages[$pageMode]) || ($pageMode === 'edit' || $pageMode === 'detail') !== (bool) $id) {
+                return new JsonResponse(['error' => 'Invalid record page'], 422);
+            }
+            $pageTitle = $pages[$pageMode]['title'];
+            $pageView = $pages[$pageMode]['view'];
+            if ($pageMode === 'create') {
+                $rows = [];
+            }

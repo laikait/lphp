@@ -223,13 +223,75 @@ small {
     border: 1px solid var(--line);
     border-radius: 12px;
 }
-.bar label {
-    flex: 1;
-    min-width: 145px;
+.bar:has(> label) {
+    align-items: flex-end;
 }
-.bar label select,
-.bar label input {
-    margin: 4px 0;
+.bar > label {
+    flex: 1 1 145px;
+    min-width: 0;
+}
+.bar > label > :is(select, input:not([type='checkbox'])) {
+    margin: 6px 0 0;
+    height: 42px;
+    padding-block: 6px;
+}
+.bar > button,
+footer > button,
+#settingsActions > button {
+    min-height: 40px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+.bar:has(> label) > button {
+    min-height: 42px;
+}
+.bar > label.option {
+    min-height: 42px;
+    padding-block: 7px;
+    margin: 0;
+}
+footer {
+    flex-wrap: wrap;
+}
+td .bar {
+    margin: 0;
+    gap: 6px;
+}
+#settings > button {
+    margin: 0 8px 8px 0;
+}
+#panel details > summary {
+    margin-bottom: 12px;
+}
+#panel textarea {
+    display: block;
+    margin: 6px 0 14px;
+}
+#panel .viewStudio textarea {
+    height: auto;
+    min-height: 42px;
+    padding: 9px;
+}
+.viewStudio .bar > label {
+    flex-basis: 130px;
+}
+.viewStudio .bar > label:has(input[type='color']) {
+    flex: 0 1 84px;
+}
+.viewStudio .bar > label > input[type='color'] {
+    width: 100%;
+    padding: 4px;
+}
+.viewStudio details label.option {
+    padding: 8px;
+    margin: 6px 0;
+}
+.viewStudio pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.viewStudio article:first-child > button {
+    width: 100%;
 }
 #creation {
     container-type: inline-size;
@@ -287,6 +349,15 @@ small {
 #results {
     max-height: 55vh;
     overflow: auto;
+}
+#settingsActions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
 }
 #preferences .option {
     display: inline-flex;
@@ -492,6 +563,32 @@ small {
 #modules button {
     overflow-wrap: anywhere;
 }
+.designHeader {
+    container-type: inline-size;
+}
+.designHeader > .bar:first-of-type {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) repeat(3, minmax(0, 1fr)) 105px auto;
+}
+.designPresets {
+    margin-bottom: 0;
+}
+@container (max-width: 910px) {
+    .designHeader > .bar:first-of-type,
+    .designPresets {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .designHeader > .bar:first-of-type button,
+    .designPresets button:last-child {
+        grid-column: 1 / -1;
+    }
+}
+@container (max-width: 430px) {
+    .designHeader > .bar:first-of-type label:nth-child(-n + 2) {
+        grid-column: 1 / -1;
+    }
+}
 .viewStudio {
     display: grid;
     grid-template-columns: minmax(146px, 0.72fr) minmax(260px, 2.6fr) minmax(210px, 1fr);
@@ -513,11 +610,6 @@ small {
 }
 .viewStudio button {
     padding: 7px 9px;
-}
-.viewStudio input[type='color'] {
-    width: 56px;
-    height: 38px;
-    padding: 4px;
 }
 .viewStudio label {
     min-width: 0;
@@ -572,4 +664,116 @@ small {
         display: flex;
         flex-wrap: wrap;
     }
+}
+.screenBuilder {
+    align-items: start;
+}
+.screenFields {
+    margin: 20px 0;
+    padding-block: 14px;
+    border-block: 1px solid var(--line);
+}
+.screenFields .bar {
+    margin: 0 0 6px;
+    gap: 6px;
+}
+.screenFields .bar:last-child {
+    margin: 0;
+}
+.screenFields button {
+    padding-inline: 10px;
+}
+.screenFields button:first-child {
+    flex: 1;
+    min-width: 80px;
+    text-align: left;
+    cursor: grab;
+}
+.screenPreview {
+    padding: 16px;
+    border-radius: 10px;
+    background: var(--page);
+    overflow-wrap: anywhere;
+}
+.screenPreview fieldset {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    min-width: 0;
+    margin: 12px 0;
+    background: var(--paper);
+}
+.screenPreview legend {
+    font-weight: 600;
+    padding: 0 6px;
+}
+.screenBuilder {
+    margin-bottom: 16px;
+}
+.recordRule {
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+}
+.studio-twig-output {
+    color: var(--accent);
+    background: #6588ff1f;
+}
+.studio-twig-tag {
+    color: #9747b8;
+    font-weight: 600;
+}
+:root[data-theme='dark'] .studio-twig-tag {
+    color: #deb0ff;
+}
+.studio-twig-comment {
+    color: var(--muted);
+    font-style: italic;
+}
+dialog.designPreview {
+    width: min(1680px, 96vw);
+    max-height: 94vh;
+    background: var(--page);
+}
+.designPreview .bar {
+    justify-content: space-between;
+    align-items: end;
+}
+.designPreview .viewCanvas {
+    overflow: auto;
+    max-height: 72vh;
+}
+.recordBadge {
+    background: #e8efff;
+    color: #203c89;
+    padding: 2px 8px;
+    border-radius: 12px;
+}
+.screenPreview .record-fields > label {
+    min-width: 0;
+    margin: 0;
+}
+.viewStudio .blockList button {
+    overflow-wrap: anywhere;
+}
+.viewStudio [draggable] {
+    cursor: grab;
+}
+.mediaGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(175px, 100%), 1fr));
+    gap: 14px;
+    margin-top: 16px;
+}
+.mediaGrid > div {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+}
+.mediaGrid img {
+    width: 100%;
+    height: 110px;
+    object-fit: contain;
+}
+.mediaGrid button {
+    overflow-wrap: anywhere;
 }

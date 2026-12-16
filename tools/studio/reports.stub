@@ -1,0 +1,22 @@
+            $format = $request->query('_download');
+            if (in_array($format, ['xlsx','pdf'], true)) {
+                $keys = ['id'];
+                foreach (self::FIELDS as $name => $definition) {
+                    if ($definition[4]['list'] ?? true) $keys[] = $name;
+                }
+                $ids = array_filter(explode(',', (string) $request->query('_selected','')));
+                $matrix = [$keys];
+                foreach ($rows as $record) {
+                    if (!$ids || in_array((string) $record['id'], $ids, true)) {
+                        $matrix[] = array_map(static fn ($key) => (string) ($record[$key] ?? ''), $keys);
+                    }
+                }
+                if ($format === 'pdf') {
+                    return (new \App\Engine\Presentation\Pdf())->report('Records', $matrix, 'records.pdf');
+                }
+                return new Response(\App\Engine\Presentation\Spreadsheet::encode($matrix), headers: [
+                    'Content-Type'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    'Content-Disposition'=>'attachment; filename="records.xlsx"',
+                    'Cache-Control'=>'private, no-store',
+                ]);
+            }

@@ -3,9 +3,10 @@
 declare(strict_types=1);
 
 ?>
-<link rel="stylesheet" href="<?= $e($view->asset()->core('css/laika-editor.css')) ?>">
+@FIELD_CSS@<link rel="stylesheet" href="<?= $e($view->asset()->core('css/laika-editor.css')) ?>">
+<link rel="stylesheet" href="<?= $e($view->asset()->module('{{id}}', 'css/switch.css')) ?>">
 <script type="module" src="<?= $e($view->asset()->module('{{id}}', 'js/records.js')) ?>"></script>
-<h1>{{id}}</h1>
+{{formulaScript}}<h1>{{screenTitle}}</h1>{{summary}}
 <form method="get" action="<?= $e($url) ?>">
     <?php if (array_filter($fields, static fn($f) => !empty($f[4]['search']))): ?>
         <input type="search" name="q" placeholder="Search" value="<?= $e((string) ($filters['q'] ?? '')) ?>">
@@ -15,14 +16,14 @@ declare(strict_types=1);
     <?php endforeach ?>
     <button>Filter</button> <a href="<?= $e($url) ?>">Reset</a>
 </form>
-<?php foreach (array_merge([[]], $rows) as $row): ?>
-<details <?= !$row ? 'open' : '' ?>>
+@GRID@<?php foreach (@RECORDS@ as $row): ?>
+<details @OPEN@>
 <summary><?= $row ? '#' . (int) $row['id'] : 'New record' ?>
 <?php foreach ($fields as $name => $field): if (!$row || !($field[4]['list'] ?? true)) continue; ?>
     · <?= $e(mb_substr(strip_tags((string) $row[$name]), 0, 60)) ?>
 <?php endforeach ?>
 </summary>
-<form data-record data-layout="{{layout}}" enctype="multipart/form-data" method="post" action="<?= $e($url) ?><?= $row ? '?id=' . (int) $row['id'] : '' ?>">
+<form data-record{{formulaData}} data-layout="{{layout}}" enctype="multipart/form-data" method="post" action="<?= $e($url) ?><?= $row ? '?id=' . (int) $row['id'] : '' ?>">
     <input type="hidden" name="_token" value="<?= $e($token) ?>">
     <?php $section = null; foreach ($fields as $name => [$type, $nullable, , , $settings]):
         $value = (string) ($row ? ($row[$name] ?? '') : ($settings['default'] ?? ''));
@@ -41,12 +42,12 @@ declare(strict_types=1);
         if ($section !== ($settings['section'] ?? 'General')):
             if ($section !== null) echo '</fieldset>';
             $section = $settings['section'] ?? 'General'; ?>
-            <fieldset><legend><?= $e($section) ?></legend>
+            <fieldset@FIELDSET@><legend><?= $e($section) ?></legend>
         <?php endif ?>
-        <div data-condition="<?= $e($settings['condition'] ?? '') ?>">
+        <div@WIDTH@ data-condition="<?= $e($settings['condition'] ?? '') ?>">
         <label><?= $e(($settings['label'] ?? '') ?: $name) ?>
         <?php if (!($settings['editable'] ?? true)): ?>
-            <output><?= $e($value) ?></output>
+            <output{{resultName}}><?= $e($value) ?></output>
         <?php elseif ($widget === "custom"): ?>
             <?= $view->render("@{{id}}/Fields/$name", compact("name", "value", "required")) ?>
         <?php elseif ($widget === 'repeat'): ?>
@@ -56,7 +57,7 @@ declare(strict_types=1);
             <button type="button" data-repeat>Add value</button>
         <?php elseif (in_array($widget, ['rich','textarea'], true)): ?>
             <textarea name="<?= $e($name) ?>" <?= $widget === 'rich' ? 'data-rich' : '' ?> <?= $required ?>><?= $e($value) ?></textarea>
-        <?php elseif (isset($options[$name]) || $widget === 'select'): ?>
+{{choices}}        <?php elseif (isset($options[$name]) || $widget === 'select'): ?>
             <select name="<?= $e($name) ?>" <?= $required ?>><option value="">Select</option>
             <?php foreach ($choices as $choice): ?>
                 <option <?= $value === (string) $choice ? 'selected' : '' ?> value="<?= $e((string) $choice) ?>"><?= $e((string) $choice) ?></option>
@@ -66,9 +67,9 @@ declare(strict_types=1);
             <?php foreach ($choices as $choice): ?>
                 <input type="radio" name="<?= $e($name) ?>" value="<?= $e($choice) ?>" <?= $required ?> <?= $choice === $value ? 'checked' : '' ?>><?= $e($choice) ?>
             <?php endforeach ?>
-        <?php elseif ($widget === 'toggle'): ?>
+        <?php elseif (in_array($widget, ['toggle', 'checkbox'], true)): ?>
             <input type="hidden" name="<?= $e($name) ?>" value="0">
-            <input type="checkbox" name="<?= $e($name) ?>" value="1" <?= $value === '1' ? 'checked' : '' ?>>
+            <input type="checkbox" <?= $widget === 'toggle' ? 'role="switch"' : '' ?> name="<?= $e($name) ?>" value="1" <?= $value === '1' ? 'checked' : '' ?>>
         <?php elseif (in_array($widget, ['image', 'file'], true)): ?>
             <input type="file" name="<?= $e($name) ?>" <?= $row ? '' : $required ?>><?= $e($value) ?>
         <?php else: ?>
@@ -78,13 +79,10 @@ declare(strict_types=1);
     <?php endforeach ?>
     </fieldset>
     <?php if ($row): ?>
-        <button name="_method" value="PUT">Update</button>
-        <button name="_method" value="DELETE" formnovalidate>Delete</button>
-    <?php else: ?>
-        <button>Create</button>
-    <?php endif ?>
+@put@@delete@    <?php else: ?>
+@post@    <?php endif ?>
 </form>
-</details>
+{{buttons}}@PIVOT@</details>
 <?php endforeach ?>
 <?php if ($page > 1): ?><a href="?<?= $e(http_build_query(['page' => $page - 1] + $filters)) ?>">Previous</a><?php endif ?>
-<?php if (count($rows) === 25): ?><a href="?<?= $e(http_build_query(['page' => $page + 1] + $filters)) ?>">Next</a><?php endif ?>
+<?php if (count($rows) === {{pageSize}}): ?><a href="?<?= $e(http_build_query(['page' => $page + 1] + $filters)) ?>">Next</a><?php endif ?>

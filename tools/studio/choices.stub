@@ -1,0 +1,9 @@
+        <?php elseif (isset($settings['relation'])): ?>
+            <select name="<?= $e($name) ?>" <?= $required ?>><option value="">Select</option>
+            <?php if ($value !== '' && !array_key_exists($value, $choices)): ?>
+                <option selected value="<?= $e($value) ?>">#<?= $e($value) ?></option>
+            <?php endif ?>
+            <?php foreach ($choices as $key => $label): ?>
+                <option <?= $value === (string) $key ? 'selected' : '' ?> value="<?= $e((string) $key) ?>"><?= $e((string) $label) ?></option>
+            <?php endforeach ?>
+            </select>

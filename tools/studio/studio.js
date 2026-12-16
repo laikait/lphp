@@ -65,6 +65,7 @@ async function api(action, data = {}) {
 let project,
     index,
     regeneration = false;
+let importedScreen = {};
 const tabs = new Map();
 const code = createEditor($('code'), () => {
     $('save').disabled = code.value === original;
@@ -75,7 +76,13 @@ function dirty() {
 }
 function cacheTab() {
     if (!$('editor').hidden && current && file)
-        tabs.set(current + '/' + file, { module: current, file, hash, original, state: code.state });
+        tabs.set(current + '/' + file, {
+            module: current,
+            file,
+            hash,
+            original,
+            state: code.state,
+        });
 }
 window.onbeforeunload = (event) => {
     cacheTab();
@@ -108,6 +115,7 @@ function paintTabs() {
     }
 }
 function show(id, title, crumb) {
+    flushBuilderDraft();
     for (const section of ['editor', 'builder', 'panel']) $(section).hidden = section !== id;
     $('title').textContent = title;
     $('crumb').textContent = crumb;
@@ -135,6 +143,12 @@ function field(parent, label, value = '', options = null, type = 'text') {
         box.append(input);
     }
     parent.append(box);
+    return input;
+}
+function booleanControl(parent, label, item) {
+    const checked = [true, 1, '1'].includes(item.default);
+    const input = field(parent, label, checked, null, 'checkbox');
+    if (item.widget !== 'checkbox') input.setAttribute('role', 'switch');
     return input;
 }
 function download(name, blob) {
@@ -189,7 +203,8 @@ async function openModule(name, first, line = 0, reload = false) {
     original = cached ? cached.original : code.value;
     $('save').disabled = !dirty();
     $('renameModule').hidden = project.ids[name] === 'Shared' || project.reserved.includes(project.ids[name]);
-    $('regenerate').hidden = !files.includes('builder.json');
+    $('editVisual').hidden = $('regenerate').hidden = !files.includes('builder.json');
+    $('validateTwig').hidden = !file.endsWith('.twig');
     $('format').disabled = !file.endsWith('.php') && !file.endsWith('.json');
     menu('files', files, file, (value) => openModule(current, value));
     menu('modules', project.modules, current, (value) => openModule(value));
@@ -230,12 +245,16 @@ $('versions').onclick = run(async () => {
     for (const revision of versions)
         panel.append(
             button(revision, async () => {
-                const result = await api('history', { module, file: target, revision });
+                const result = await api('history', {
+                    module,
+                    file: target,
+                    revision,
+                });
                 $('preferences').close();
                 code.value = result.content;
             })
         );
-    $('preferences').showModal();
+    showSettings();
 });
 $('hover').onclick = run(async () => {
     const point = code.state.selection.main.head,
@@ -251,11 +270,45 @@ $('hover').onclick = run(async () => {
         node('h2', 'PHPActor'),
         node('pre', typeof result.info === 'string' ? result.info : JSON.stringify(result.info, null, 2))
     );
-    $('preferences').showModal();
+    showSettings();
 });
 $('definition').onclick = () => palette('symbols', code.word());
+function showSettings(...actions) {
+    $('settingsActions').replaceChildren(...actions, $('done'));
+    $('preferences').showModal();
+}
 $('done').onclick = () => $('preferences').close();
+const defaultEngine = () => (localStorage.getItem('studio.engine') === 'php' ? 'php' : 'twig');
+function engineField(parent, label, engine = defaultEngine()) {
+    const input = field(parent, label, engine, ['twig', 'php']);
+    input.options[0].textContent = 'Twig';
+    input.options[1].textContent = 'PHP';
+    return input;
+}
+$('studioSettings').onclick = () => {
+    const box = $('settings');
+    box.replaceChildren(
+        node('h2', 'Studio settings'),
+        node('p', 'Applies to new views and forms in this browser. Saved designs keep their current engine.')
+    );
+    const engine = engineField(box, 'Default template engine');
+    showSettings(
+        button('Save settings', () => {
+            localStorage.setItem('studio.engine', engine.value);
+            $('preferences').close();
+            message('Default template engine saved for new designs.');
+        })
+    );
+};
+$('validateTwig').onclick = run(async () => {
+    const path = file,
+        content = code.value;
+    await api('validateTwig', { file: path, content });
+    if (file === path && code.value === content) message('Twig syntax is valid · ' + path);
+});
 function build(create) {
+    importedScreen = {};
+    $('templateEngine').value = defaultEngine();
     cacheTab();
     regeneration = false;
     if (create) current = '';
@@ -292,6 +345,7 @@ function build(create) {
     else sync();
 }
 function preset() {
+    importedScreen = {};
     const value = $('preset').value;
     if (value.startsWith('saved:')) return useModuleTemplate(value);
     $('table').value = '';
@@ -327,9 +381,12 @@ function preset() {
     sync();
 }
 function blueprint(data, edit = false) {
+    data = builderSchema(data);
     if (!data.fields?.length) throw new Error('Choose a CRUD blueprint with fields.');
     build(!edit);
     regeneration = edit;
+    importedScreen = { methods: data.methods, readerRole: data.readerRole, screen: data.screen };
+    $('templateEngine').value = data.engine || 'php';
     $('module').value = data.module || '';
     $('crud').checked = edit || data.crud !== false;
     for (const id of ['table', 'pivot', 'slug', 'composite']) $(id).value = data[id] || '';
@@ -394,6 +451,9 @@ function sync() {
         $(part).disabled = crud || (part === 'database' && $('seeder').checked);
         if ($(part).disabled) $(part).checked = !(part === 'templates' && $('apiOnly').checked);
     }
+    $('engineRow').hidden =
+        regeneration ||
+        (create ? !$('templates').checked || $('preset').value === 'Duplicate' : kind !== 'template');
     $('schemaHint').textContent =
         op === 'drop'
             ? 'Back up your database first. This migration permanently deletes column data and has no rollback.'
@@ -487,6 +547,7 @@ function addField(data = {}, locked = false) {
             'select',
             'radio',
             'toggle',
+            'checkbox',
             'rich',
             'repeat',
             'file',
@@ -534,7 +595,7 @@ function addField(data = {}, locked = false) {
                 settings[key] = input.type === 'checkbox' ? input.checked : input.value;
             $('preferences').onclose = null;
         };
-        $('preferences').showModal();
+        showSettings();
     });
     editField.disabled = !!current && !regeneration;
     row.insertCell().append(editField);
@@ -576,6 +637,7 @@ function draft() {
     for (const [key, el] of Object.entries(registration))
         values[key] = el.type === 'checkbox' ? el.checked : el.value.trim();
     return {
+        ...(!regeneration && !current && $('crud').checked ? importedScreen : {}),
         module: current || $('module').value.trim(),
         qualified: !current && !$('group').hidden && $('qualified').checked,
         kind: regeneration
@@ -602,6 +664,7 @@ function draft() {
         confirmDrop: $('confirmDrop').value,
         timestamps: $('timestamps').checked,
         fields: [...$('fields').children].map((row) => row.values()),
+        engine: $('templateEngine').value,
         apiOnly: $('apiOnly').checked,
         existing: $('existing').checked,
         soft: $('soft').checked,
@@ -623,19 +686,15 @@ $('viewForm').onclick = () => {
     for (const item of draft().fields) {
         const label = item.label || item.name;
         if (item.editable === false) layout.append(node('p', label + ' · read-only'));
+        else if (item.type === 'boolean' || ['toggle', 'checkbox'].includes(item.widget))
+            booleanControl(layout, label, item);
         else if (['textarea', 'rich'].includes(item.widget) || item.type === 'text')
             layout.append(node('label', label), node('textarea'));
-        else
-            field(
-                layout,
-                label,
-                item.default || '',
-                item.choices?.split(','),
-                item.type === 'boolean' || item.widget === 'toggle' ? 'checkbox' : item.widget || 'text'
-            );
+        else field(layout, label, item.default || '', item.choices?.split(','), item.widget || 'text');
     }
 };
-$('saveBlue').onclick = () => download('builder.json', new Blob([JSON.stringify(draft(), null, 2)]));
+$('saveBlue').onclick = () =>
+    download('builder.json', new Blob([JSON.stringify(builderSchema(draft()), null, 2)]));
 let merges = [];
 $('review').onclose = () => {
     for (const m of merges) m.destroy();
@@ -669,7 +728,7 @@ function review(files, before, apply, label = 'Apply changes') {
     commit = apply;
     $('review').showModal();
 }
-async function generate(data) {
+async function generate(data, afterApply) {
     cacheTab();
     const { files, before, stamp, apply, uuid } = await api('generate', data);
     for (const path in files) {
@@ -681,11 +740,22 @@ async function generate(data) {
         files,
         before,
         async () => {
-            const result = await api('generate', { ...data, stamp, apply, uuid });
+            const result = await api('generate', {
+                ...data,
+                stamp,
+                apply,
+                uuid,
+            });
             $('review').close();
             $('editor').hidden = true;
             for (const path in files) tabs.delete(data.module + '/' + path);
             await refresh();
+            if (afterApply) return afterApply(result);
+            if (data.module === '@templates') {
+                await tool('Templates', { view: data.name });
+                message('Applied project templates change ' + result.revision + '. Restore from Backups.');
+                return;
+            }
             if (!project.modules.includes(data.module)) {
                 await tool('Dashboard');
                 return;
@@ -693,7 +763,7 @@ async function generate(data) {
             await openModule(
                 data.module,
                 data.kind === 'design'
-                    ? 'Templates/' + data.name + '.php'
+                    ? 'Templates/' + data.name + '.' + (data.engine || 'php')
                     : files['module.php']
                       ? 'module.php'
                       : Object.keys(files).find((p) => files[p] !== null)
@@ -716,12 +786,19 @@ async function generate(data) {
             if (!['module', 'install', 'duplicate', 'undo'].includes(data.kind)) {
                 localStorage.setItem(
                     'lastChange',
-                    JSON.stringify({ module: data.module, revision: result.revision })
+                    JSON.stringify({
+                        module: data.module,
+                        revision: result.revision,
+                    })
                 );
                 $('status').append(
                     ' ',
                     button('Review undo', () =>
-                        generate({ kind: 'undo', module: data.module, revision: result.revision })
+                        generate({
+                            kind: 'undo',
+                            module: data.module,
+                            revision: result.revision,
+                        })
                     )
                 );
             }
@@ -730,13 +807,19 @@ async function generate(data) {
     );
 }
 $('preview').onclick = run(() => generate(draft()));
-$('save').onclick = () => {
+$('save').onclick = run(async () => {
+    if (!(await resolveSource())) return;
     const content = code.value;
     review(
         { [file]: content },
         { [file]: original },
         async () => {
-            const result = await api('save', { module: current, file, content, hash });
+            const result = await api('save', {
+                module: current,
+                file,
+                content,
+                hash,
+            });
             hash = result.hash;
             original = content;
             $('save').disabled = true;
@@ -746,7 +829,7 @@ $('save').onclick = () => {
         },
         'Save with backup'
     );
-};
+});
 $('apply').onclick = run(async () => {
     $('apply').disabled = true;
     $('cancel').disabled = true;
@@ -779,6 +862,7 @@ $('properties').onclick = run(async () => {
             'Only literal declarations in module.php are editable here. Edit computed values in the source editor.'
         )
     );
+    const actions = [];
     const target = module.replaceAll('/', '_');
     if (
         module.includes('/') &&
@@ -790,7 +874,9 @@ $('properties').onclick = run(async () => {
             node(
                 'p',
                 'Duplicate module ID. Only qualify the new handwritten module. Existing dependencies, templates, configuration and migration history will not be rewritten.'
-            ),
+            )
+        );
+        actions.push(
             button('Review ID change to ' + target, async () => {
                 $('preferences').close();
                 await generate({ module, kind: 'qualify', target });
@@ -799,14 +885,14 @@ $('properties').onclick = run(async () => {
     }
     const inputs = Object.entries(properties).map(([key, value]) => [key, field(box, key, value)]);
     if (inputs.length)
-        box.append(
+        actions.push(
             button('Review changes', async () => {
                 const values = Object.fromEntries(inputs.map(([key, input]) => [key, input.value]));
                 $('preferences').close();
                 await generate({ module, kind: 'properties', values, digest });
             })
         );
-    $('preferences').showModal();
+    showSettings(...actions);
 });
 $('new').onclick = () => build(true);
 $('add').onclick = () => build(false);
@@ -846,9 +932,20 @@ $('sample').onchange =
         sync;
 
 for (const step of $('steps').children)
-    step.onclick = () => $(step.dataset.to).scrollIntoView({ behavior: 'smooth', block: 'center' });
+    step.onclick = () =>
+        $(step.dataset.to).scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+        });
 
-$('designView').onclick = run(() => tool('Templates', { view: file.replace(/\.php$/, '.studio.json') }));
+$('startVisual').onclick = run(() => tool('Visual builder'));
+$('editVisual').onclick = run(() => tool('Visual builder', current));
+$('designView').onclick = run(() =>
+    tool('Templates', {
+        module: current,
+        view: file.replace(/^Templates\//, '').replace(/\.(php|twig|studio\.json)$/, ''),
+    })
+);
 $('savePreset').onclick = run(() => moduleTemplate());
 $('renameModule').onclick = run(() => renameDialog(current, current));
 function renameDialog(module, path, previousId) {
@@ -872,77 +969,80 @@ function renameDialog(module, path, previousId) {
         node(
             'p',
             'Use a development checkout with no other writers. Preview boots the application and reads the default migration table.'
-        ),
-        button('Preview rename', async () => {
-            const request = { module, destination: destination.value.trim(), newId: newId.value.trim() };
-            $('preferences').close();
-            const plan = await api('rename', request);
-            let confirmId;
-            review(
-                plan.files,
-                plan.before,
-                async () => {
-                    if (confirmId.value !== request.newId)
-                        throw new Error('Type the new runtime ID to confirm.');
-                    const result = await api('rename', {
-                        ...request,
-                        uuid: plan.uuid,
-                        apply: plan.apply,
-                        confirm: confirmId.value,
-                    });
-                    $('review').close();
-                    $('editor').hidden = true;
-                    tabs.clear();
-                    current = '';
-                    sessionStorage.removeItem('lastChange');
-                    await refresh();
-                    await updateIndex();
-                    await openModule(request.destination, 'module.php', 0, true);
-                    message('Verified ' + result.id + ' · Backup in ' + result.backup);
-                },
-                'Apply rename'
-            );
-            const summary = node('section');
-            summary.append(
-                node('h3', plan.source + ' → ' + plan.target),
-                node('p', old + ' → ' + request.newId + ' · UUID ' + plan.uuid),
-                node(
-                    'p',
-                    'Backup includes changed sources and affected migration rows. Studio invalidates configuration, module and template caches, then checks application boot and module activation.'
-                )
-            );
-            const rows = plan.state.rows;
-            summary.append(
-                node(
-                    'p',
-                    rows.length +
-                        ' migration record(s) to update on ' +
-                        (plan.state.connection || 'no configured database') +
-                        '. No migrations will run.'
-                )
-            );
-            if (rows.length)
-                summary.append(
-                    node('pre', rows.map((row) => row.before.migration + ' → ' + row.after).join('\n'))
-                );
-            if (plan.warnings.length) {
-                const details = node('details');
-                details.append(
-                    node('summary', 'Review remaining text matches · ' + plan.warnings.length),
-                    node('pre', plan.warnings.join('\n'))
-                );
-                summary.append(details);
-            }
-            summary.append(
-                node(
-                    'p',
-                    'Check dynamic references and any code outside the scanned folders manually. File paths below refer to their original location.'
-                )
-            );
-            confirmId = field(summary, 'Type ' + request.newId + ' to confirm');
-            $('diff').prepend(summary);
-            $('review').scrollTop = 0;
-        })
+        )
     );
-    $('preferences').showModal();
+    const preview = button('Preview rename', async () => {
+        const request = {
+            module,
+            destination: destination.value.trim(),
+            newId: newId.value.trim(),
+        };
+        $('preferences').close();
+        const plan = await api('rename', request);
+        let confirmId;
+        review(
+            plan.files,
+            plan.before,
+            async () => {
+                if (confirmId.value !== request.newId) throw new Error('Type the new runtime ID to confirm.');
+                const result = await api('rename', {
+                    ...request,
+                    uuid: plan.uuid,
+                    apply: plan.apply,
+                    confirm: confirmId.value,
+                });
+                $('review').close();
+                $('editor').hidden = true;
+                tabs.clear();
+                current = '';
+                sessionStorage.removeItem('lastChange');
+                await refresh();
+                await updateIndex();
+                await openModule(request.destination, 'module.php', 0, true);
+                message('Verified ' + result.id + ' · Backup in ' + result.backup);
+            },
+            'Apply rename'
+        );
+        const summary = node('section');
+        summary.append(
+            node('h3', plan.source + ' → ' + plan.target),
+            node('p', old + ' → ' + request.newId + ' · UUID ' + plan.uuid),
+            node(
+                'p',
+                'Backup includes changed sources and affected migration rows. Studio invalidates configuration, module and template caches, then checks application boot and module activation.'
+            )
+        );
+        const rows = plan.state.rows;
+        summary.append(
+            node(
+                'p',
+                rows.length +
+                    ' migration record(s) to update on ' +
+                    (plan.state.connection || 'no configured database') +
+                    '. No migrations will run.'
+            )
+        );
+        if (rows.length)
+            summary.append(
+                node('pre', rows.map((row) => row.before.migration + ' → ' + row.after).join('\n'))
+            );
+        if (plan.warnings.length) {
+            const details = node('details');
+            details.append(
+                node('summary', 'Review remaining text matches · ' + plan.warnings.length),
+                node('pre', plan.warnings.join('\n'))
+            );
+            summary.append(details);
+        }
+        summary.append(
+            node(
+                'p',
+                'Check dynamic references and any code outside the scanned folders manually. File paths below refer to their original location.'
+            )
+        );
+        confirmId = field(summary, 'Type ' + request.newId + ' to confirm');
+        $('diff').prepend(summary);
+        $('review').scrollTop = 0;
+    });
+    showSettings(preview);
 }

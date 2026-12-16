@@ -1,0 +1,8 @@
+            $repeatValues = [];
+            foreach ($rows as $row) {
+                foreach (self::FIELDS as $name => $field) {
+                    if (($field[4]['widget'] ?? '') === 'repeat') {
+                        $repeatValues[$row['id']][$name] = json_decode((string) ($row[$name] ?? ''), true) ?: [''];
+                    }
+                }
+            }

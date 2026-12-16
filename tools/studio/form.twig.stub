@@ -1,0 +1,96 @@
+@FIELD_CSS@<link rel="stylesheet" href="{{ view.asset().core('css/laika-editor.css') }}">
+<link rel="stylesheet" href="{{ view.asset().module('@ID@', 'css/switch.css') }}">
+<script type="module" src="{{ view.asset().module('@ID@', 'js/records.js') }}"></script>
+@SCRIPT@<h1>@TITLE@</h1>
+@SUMMARY@<form method="get" action="{{ url }}">
+    {% if fields|filter(f => f[4].search ?? false)|length %}
+        <input type="search" name="q" placeholder="Search" value="{{ filters.q ?? '' }}">
+    {% endif %}
+    {% for name, field in fields %}
+        {% if field[4].filter ?? false %}
+            <label>{{ name }}<input name="filter_{{ name }}" value="{{ filters['filter_' ~ name] ?? '' }}"></label>
+        {% endif %}
+    {% endfor %}
+    <button>Filter</button> <a href="{{ url }}">Reset</a>
+</form>
+@GRID@{% for row in @RECORDS@ %}
+<details @OPEN@>
+<summary>{{ row ? '#' ~ row.id : 'New record' }}
+    {% for name, field in fields %}
+        {% if row and (field[4].list ?? true) %} · {{ (row[name] ?? '')|striptags|slice(0, 60) }}{% endif %}
+    {% endfor %}
+</summary>
+<form data-record@CALCULATIONS@ data-layout="@LAYOUT@" enctype="multipart/form-data" method="post" action="{{ url }}{{ row ? '?id=' ~ row.id : '' }}">
+    <input type="hidden" name="_token" value="{{ token }}">
+    {% set section = null %}
+    {% for name, field in fields %}
+        {% set settings = field[4] %}
+        {% set value = row ? (row[name] ?? '') : (settings.default ?? '') %}
+        {% set numeric = field[0] in ['integer','bigInteger','decimal'] %}
+        {% set types = {text:'textarea',date:'date',dateTime:'datetime-local',boolean:'toggle'} %}
+        {% set widget = settings.widget|default(numeric ? 'number' : (types[field[0]] ?? 'text')) %}
+        {% set choices = options[name] ?? (settings.choices|default('')|split(',')|map(c => c|trim)) %}
+        {% set required = (not field[1] or (settings.required ?? false)) ? 'required' : '' %}
+        {% set limits %}{% for key, attr in {minimum:'min',maximum:'max'} %}{% if (settings[key] ?? '') is not same as('') %} {{ attr }}{{ numeric ? '' : 'length' }}="{{ settings[key] }}"{% endif %}{% endfor %}{% endset %}
+        {% if section is not same as(settings.section ?? 'General') %}
+            {% if section is not null %}</fieldset>{% endif %}
+            {% set section = settings.section ?? 'General' %}
+            <fieldset@FIELDSET@><legend>{{ section }}</legend>
+        {% endif %}
+        <div@WIDTH@ data-condition="{{ settings.condition ?? '' }}">
+        <label>{{ settings.label|default(name) }}
+        {% if not (settings.editable ?? true) %}
+            <output data-result="{{ name }}">{{ value }}</output>
+        {% elseif widget == 'custom' %}
+            {{ view.render('@IDREF@/Fields/' ~ name, {name:name, value:value, required:required})|raw }}
+        {% elseif widget == 'repeat' %}
+            {% for item in repeatValues[row.id ?? 0][name]|default(['']) %}
+                <input name="{{ name }}[]" value="{{ item }}">
+            {% endfor %}
+            <button type="button" data-repeat>Add value</button>
+        {% elseif widget in ['rich','textarea'] %}
+            <textarea name="{{ name }}" {% if widget == 'rich' %}data-rich{% endif %} {{ required }}{{ limits }}>{{ value }}</textarea>
+        {% elseif options[name] is defined or widget == 'select' %}
+            <select name="{{ name }}" {{ required }}><option value="">Select</option>
+            {% if (settings.relation ?? false) and value != '' and choices[value] is not defined %}
+                <option selected value="{{ value }}">#{{ value }}</option>
+            {% endif %}
+            {% for key, label in choices %}
+                {% set choice = (settings.relation ?? false) ? key : label %}
+                <option {% if (choice ~ '') is same as(value ~ '') %}selected{% endif %} value="{{ choice }}">{{ label }}</option>
+            {% endfor %}
+            </select>
+        {% elseif widget == 'radio' %}
+            {% for choice in choices %}
+                <input type="radio" name="{{ name }}" value="{{ choice }}" {{ required }} {% if choice is same as(value) %}checked{% endif %}>{{ choice }}
+            {% endfor %}
+        {% elseif widget in ['toggle','checkbox'] %}
+            <input type="hidden" name="{{ name }}" value="0">
+            <input type="checkbox" {% if widget == 'toggle' %}role="switch"{% endif %} name="{{ name }}" value="1" {% if value == '1' %}checked{% endif %}>
+        {% elseif widget in ['image','file'] %}
+            <input type="file" name="{{ name }}" {% if not row %}{{ required }}{% endif %}>{{ value }}
+        {% else %}
+            <input type="{{ widget }}" step="any" name="{{ name }}" value="{{ value }}" {{ required }}{{ limits }}>
+        {% endif %}
+        </label></div>
+    {% endfor %}
+    </fieldset>
+    {% if row %}
+@put@@delete@    {% else %}
+@post@    {% endif %}
+</form>
+{% if row %}
+    {% for key, action in recordActions|default([]) %}
+        {% if not (action.when ?? '') or ((row[action.when] ?? '') ~ '') is same as(action.equals) %}
+            <form method="post" action="{{ url }}?id={{ row.id }}">
+                <input type="hidden" name="_token" value="{{ token }}">
+                <input type="hidden" name="_method" value="PUT">
+                <button name="_studio_action" value="{{ key }}">{{ action.label }}</button>
+            </form>
+        {% endif %}
+    {% endfor %}
+{% endif %}
+@PIVOT@</details>
+{% endfor %}
+{% if page > 1 %}<a href="?{{ filters|merge({page: page - 1})|url_encode }}">Previous</a>{% endif %}
+{% if rows|length == @SIZE@ %}<a href="?{{ filters|merge({page: page + 1})|url_encode }}">Next</a>{% endif %}

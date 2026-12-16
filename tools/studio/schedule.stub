@@ -1,0 +1,3 @@
+    $module->schedules(static function (\App\Engine\Scheduler\ScheduleCollector $schedules): void {
+        $schedules->job(\{{ns}}\Jobs\{{class}}::class)->cron({{cron}})->timezone({{zone}})->withoutOverlapping();
+    });

@@ -1,0 +1,1 @@
+<script type="module" src="<?= $e($view->asset()->module('{{id}}', 'js/calculations.js')) ?>"></script>

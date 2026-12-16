@@ -2,29 +2,102 @@
 
 declare(strict_types=1);
 
-/** Compile structured blocks into an ordinary LPHP PHP view. Never execute project templates for preview. */
+require_once __DIR__ . '/DesignStyle.php';
+require_once __DIR__ . '/Registry.php';
+
+/** Compile structured blocks into an LPHP PHP or Twig view. Never execute project templates for preview. */
 final class ViewDesigner
 {
-    public static function plan(Changes $changes, array $input): array
+    public static function engine(string $engine): string
     {
-        $name = $input['name'];
-        if (!preg_match('~^[a-zA-Z][a-zA-Z0-9_-]{0,63}$~D', $name)) {
-            throw new InvalidArgumentException('Choose a view name such as invoice_summary.');
+        if (!in_array($engine, ['php', 'twig'], true)) {
+            throw new InvalidArgumentException('Select PHP or Twig.');
         }
-        $path = "Templates/$name.php";
-        $layout = "Templates/$name.studio.json";
+        return $engine;
+    }
+
+    public static function plan(Changes $changes, array $input, ViewLibrary $library): array
+    {
+        $name = ViewLibrary::name($input['name']);
+        $base = ($input['module'] === ViewLibrary::PROJECT ? '' : 'Templates/') . $name;
+        $layout = "$base.studio.json";
         $meta = $changes->read($layout);
-        $view = $changes->read($path);
+        $previous = Registry::blueprint(json_decode($meta ?? '{}', true, 32, JSON_THROW_ON_ERROR));
+        $old = self::engine($previous['engine'] ?? 'php');
+        $engine = self::engine($input['engine'] ?? $old);
+        foreach (['php','twig','html.twig','phtml'] as $ext) {
+            if ($ext !== $old && $changes->read("$base.$ext") !== null) {
+                throw new RuntimeException("A view already exists at $base.$ext.");
+            }
+        }
+        $view = $changes->read("$base.$old");
+        $files = [];
         if ($meta !== null || $view !== null) {
-            $previous = json_decode($meta ?? '{}', true, 32, JSON_THROW_ON_ERROR);
             if ($meta === null || $view === null || ($input['revision'] ?? '') !== hash('sha256', $meta)
                 || ($previous['hash'] ?? '') !== hash('sha256', $view)) {
                 throw new RuntimeException('This view exists or changed outside the designer. Reopen its layout or save under another name.');
             }
+            if ($engine !== $old) {
+                $files["$base.$old"] = null;
+            }
+        } elseif (!empty($input['revision'])) {
+            throw new RuntimeException('The original view is missing. Reopen it or use Copy design.');
         }
         $design = $input['design'];
-        $output = "<?php\n\ndeclare(strict_types=1);\n\n?>\n" . self::render($design);
-        return [$path => $output, $layout => json_encode(['format' => 1,'hash' => hash('sha256', $output),'design' => $design], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n"];
+        $output = self::source($design, $library, [$input['module'] . '/' . $base], $engine);
+        $metadata = ['schemaVersion'=>Registry::VERSION,'format' => 1, 'engine' => $engine, 'hash' => hash('sha256', $output), 'design' => $design];
+        return ["$base.$engine" => $output, $layout => json_encode($metadata, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n"] + $files;
+    }
+
+    public static function source(array $design, ViewLibrary $library, array $stack, string $engine): string
+    {
+        $output = $engine === 'php' ? "<?php\n\ndeclare(strict_types=1);\n\n?>\n" : '';
+        $output .= self::render($design, null, $library, $stack, $engine === 'twig');
+        return $output;
+    }
+
+    public static function recordSummary(array $columns): array
+    {
+        if (!$columns || count($columns) > 12) {
+            throw new InvalidArgumentException('Choose between 1 and 12 fields marked Show in list for a summary.');
+        }
+        return ['partial' => true, 'density' => 'Compact', 'accent' => '#3455cf', 'blocks' => [
+            ['type' => 'Badge', 'text' => 'Page {{page}} · {{count}} records'],
+            ['type' => 'Table', 'text' => implode(', ', $columns)],
+        ]];
+    }
+
+    /** Build the entry view and its shared partials as a single reviewed change. */
+    public static function templateSet(Changes $changes, array $input, ViewLibrary $library): array
+    {
+        $folder = ViewLibrary::name($input['folder']);
+        $title = trim($input['title']);
+        if ($title === '' || strlen($title) > 120) {
+            throw new InvalidArgumentException('Enter a site title up to 120 bytes.');
+        }
+        $styles = array_intersect_key($input['design'], array_flip(['accent', 'density', 'background', 'ink', 'width']));
+        $files = [];
+        foreach ([
+            'header' => [['type' => 'Heading', 'text' => $title], ['type' => 'Divider']],
+            'footer' => [['type' => 'Divider'], ['type' => 'Text', 'text' => '© ' . $title, 'align' => 'center']],
+        ] as $key => $blocks) {
+            $name = "$folder/components/$key";
+            $design = $styles + ['kind' => ucfirst($key), 'partial' => true, 'blocks' => $blocks];
+            $files += self::plan($changes, ['module' => ViewLibrary::PROJECT, 'engine' => $input['engine'] ?? 'php', 'name' => $name, 'design' => $design], $library);
+            $library->stagePartial($name, $design);
+        }
+        $name = "$folder/layout";
+        $layout = $styles + ['kind' => 'Layout', 'header' => "$folder/components/header",
+            'footer' => "$folder/components/footer", 'blocks' => [['type' => 'Block', 'name' => 'content']]];
+        $files += self::plan($changes, ['module' => ViewLibrary::PROJECT, 'engine' => $input['engine'] ?? 'php', 'name' => $name, 'design' => $layout], $library);
+        $library->stagePartial($name, $layout);
+        $page = $input['design'];
+        if (($page['kind'] ?? 'Page') !== 'Page' || !empty($page['extends'])) {
+            throw new InvalidArgumentException('Start a template set from a standalone page.');
+        }
+        $page['extends'] = $name;
+        $page['partial'] = true;
+        return $files + self::plan($changes, ['module' => ViewLibrary::PROJECT, 'engine' => $input['engine'] ?? 'php', 'name' => "$folder/home", 'design' => $page], $library);
     }
 
     private static function escape(string $value): string
@@ -32,65 +105,466 @@ final class ViewDesigner
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
-    private static function text(string $text, ?array $sample): string
+    private static function text(string $text, ?array $sample, bool $twig): string
     {
-        return preg_replace_callback('/\{\{\s*([a-z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*)\s*\}\}/', static function ($match) use ($sample) {
-            $keys = explode('.', $match[1]);
-            if ($sample !== null) {
-                $value = $sample;
-                foreach ($keys as $key) {
-                    $value = is_array($value) ? ($value[$key] ?? null) : null;
-                }
-                return self::escape(is_scalar($value) ? (string) $value : $match[0]);
+        if ($twig) {
+            // Only recognized bindings become Twig. All other braces are literal content.
+            $parts = preg_split('/\{\{\s*([a-z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*)\s*\}\}/', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+            $out = '';
+            foreach ($parts as $i => $part) {
+                $out .= $i % 2 ? '{{ ' . self::binding($part, null, true) . " ?? '' }}"
+                    : str_replace('{', '&#123;', self::escape($part));
             }
-            $expr = '$' . array_shift($keys);
-            foreach ($keys as $key) {
-                $expr .= "['$key']";
+            return $out;
+        }
+        return preg_replace_callback('/\{\{\s*([a-z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*)\s*\}\}/', static function ($match) use ($sample) {
+            $expr = self::binding($match[1], $sample);
+            if ($sample !== null) {
+                return self::escape(is_scalar($expr) ? (string) $expr : $match[0]);
             }
             return '<?= $e((string) (' . $expr . ' ?? \'\')) ?>';
         }, self::escape($text));
     }
 
-    public static function render(array $design, ?array $sample = null): string
+    private static function binding(string $key, ?array $sample, bool $twig = false): mixed
+    {
+        if (!preg_match('/^[a-z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*$/D', $key)) {
+            throw new InvalidArgumentException('Use a data key like customer.name.');
+        }
+        $keys = explode('.', $key);
+        if ($sample === null) {
+            $first = array_shift($keys);
+            $expr = $twig ? (in_array($first, ['item','studioItem'], true) ? $first : "view.data()['$first']") : '$' . $first;
+            foreach ($keys as $part) {
+                $expr .= "['$part']";
+            }
+            return $expr;
+        }
+        foreach ($keys as $part) {
+            $sample = is_array($sample) ? ($sample[$part] ?? null) : null;
+        }
+        return $sample;
+    }
+
+    private static function component(array $block, ?array $sample, ViewLibrary $library, array $stack, bool $twig): string
+    {
+        $ref = $block['reference'] ?? '';
+        if ($ref === '') {
+            throw new InvalidArgumentException('Select a template or component.');
+        }
+        $map = trim($block['props'] ?? '');
+        $data = $map === '' ? $sample : [];
+        $args = [];
+        if ($map !== '') {
+            foreach (explode(',', $map) as $pair) {
+                [$key, $source] = array_map('trim', explode('=', $pair, 2)) + [1 => ''];
+                if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_]*$/D', $key)) {
+                    throw new InvalidArgumentException('Map component properties like title=customer.name.');
+                }
+                $value = self::binding($source, $sample, $twig);
+                $data[$key] = $value;
+                if ($sample === null) {
+                    $args[] = $twig ? "'$key': ($value ?? null)" : "'$key' => ($value ?? null)";
+                }
+            }
+        }
+        if (!empty($block['slots'])) {
+            $regions = $bindings = [];
+            foreach ($block['slots'] as $name=>$target) {
+                self::region($name);
+                $regions[$name] = $library->includeView($target,$sample,$stack);
+                $bindings[] = $twig ? "'$name': view.render('$target', view.data())"
+                    : "'$name' => \$view->render('$target', \$view->data())";
+            }
+            $html = $library->includeView($ref,$sample===null ? null : $data,$stack,$regions);
+            if ($sample!==null) return $html;
+            $slots = implode(', ', $bindings);
+            $values = implode(', ', $args);
+            if ($twig) {
+                $owner = $map==='' ? 'view' : "view.withData({ $values })";
+                return "{{ $owner.extend('$ref', { $slots })|raw }}";
+            }
+            $owner = $map==='' ? '$view' : "\$view->withData([$values])";
+            return "<?= {$owner}->extend('$ref', [$slots]) ?>";
+        }
+        $html = $library->includeView($ref, $sample === null ? null : $data, $stack);
+        if ($sample !== null) {
+            return $html;
+        }
+        if ($twig) {
+            $params = $map === '' ? 'view.data()' : '{' . implode(', ', $args) . '}';
+            return "{{ view.render('$ref', $params)|raw }}";
+        }
+        $params = $map === '' ? '$view->data()' : '[' . implode(', ', $args) . ']';
+        return '<?= $view->render(' . var_export($ref, true) . ', ' . $params . ') ?>';
+    }
+
+    private static function listing(array $block, ?array $sample, bool $twig): string
+    {
+        $items = self::binding($block['source'] ?? 'rows', $sample, $twig);
+        if ($twig) {
+            $body = "{% for item in ($items ?? []) %}<li>" . self::text($block['text'], null, true) . '</li>{% endfor %}';
+        } elseif ($sample === null) {
+            $body = '<?php foreach ((' . $items . ' ?? []) as $item): ?><li>' . self::text($block['text'], null, false) . '</li><?php endforeach ?>';
+        } else {
+            $body = '';
+            foreach (array_slice($items ?? [], 0, 20) as $item) {
+                $body .= '<li>' . self::text($block['text'], ['item' => $item] + $sample, false) . '</li>';
+            }
+        }
+        return '<ul style="margin:0">' . $body . '</ul>';
+    }
+
+    private static function region(string $name): string
+    {
+        if (!preg_match('/^[a-z][a-zA-Z0-9_]{0,47}$/D', $name)) {
+            throw new InvalidArgumentException('Name each block with a lowercase initial, letters, digits and underscores.');
+        }
+        return $name;
+    }
+
+    private static function extend(string $layout, array $groups, ?array $sample, ViewLibrary $library, array $stack, bool $twig): string
+    {
+        $preview = $library->includeView($layout, $sample, $stack, $groups);
+        if ($sample !== null) {
+            return $preview;
+        }
+        return self::compose($layout, $groups, $twig);
+    }
+
+    public static function compose(string $layout, array $groups, bool $twig): string
+    {
+        ViewLibrary::name(preg_replace('~^@[a-zA-Z0-9_]+/~', '', $layout));
+        $code = '';
+        $args = [];
+        foreach ($groups as $name => $html) {
+            $var = "__studio_$name";
+            if ($twig) {
+                $code .= "{% set $var %}$html{% endset %}\n";
+                $args[] = "'$name': $var";
+            } else {
+                $code .= "<?php ob_start(); try { ?>$html<?php \$$var = ob_get_contents(); } finally { ob_end_clean(); } ?>\n";
+                $args[] = "'$name' => \$$var";
+            }
+        }
+        $params = implode(', ', $args);
+        return $code . ($twig ? "{{ view.extend('$layout', { $params })|raw }}"
+            : "<?= \$view->extend('$layout', [$params]) ?>");
+    }
+
+    /** Validate the whole tree before generating any nested markup. */
+    private static function countLayers(array $blocks, int $depth = 0): int
+    {
+        if (!array_is_list($blocks) || $depth > 5) {
+            throw new InvalidArgumentException('Use up to five nested containers.');
+        }
+        $total = count($blocks);
+        foreach ($blocks as $b) {
+            if ($depth && $b['type'] === 'Block') {
+                throw new InvalidArgumentException('Place named layout blocks at the top level.');
+            }
+            if ($b['type'] === 'Container') {
+                if (!is_array($b['children'] ?? null)) {
+                    throw new InvalidArgumentException('Containers need a children array.');
+                }
+                $total += self::countLayers($b['children'], $depth + 1);
+            }
+        }
+        return $total;
+    }
+
+    private static function layerStyle(array $block): string
+    {
+        $css = '';
+        foreach (['padding' => 100, 'radius' => 100, 'fontSize' => 96, 'span' => 100] as $key => $max) {
+            $value = $block[$key] ?? '';
+            if ($value === '') {
+                continue;
+            }
+            if ((!is_int($value) && !is_string($value)) || !ctype_digit((string) $value) || (int) $value > $max || (int) $value < ($key === 'fontSize' ? 10 : 0)) {
+                throw new InvalidArgumentException("Choose a valid $key up to $max.");
+            }
+            $css .= match ($key) {
+                'padding' => "padding:{$value}px;",
+                'radius' => "border-radius:{$value}px;",
+                'fontSize' => "font-size:{$value}px;",
+                'span' => "width:{$value}%;box-sizing:border-box;",
+            };
+        }
+        foreach (['fill' => 'background', 'foreground' => 'color'] as $key => $prop) {
+            if (!empty($block[$key])) {
+                if (!preg_match('/^#[0-9a-f]{6}$/iD', $block[$key])) {
+                    throw new InvalidArgumentException('Choose a six-digit layer color.');
+                }
+                $css .= "$prop:{$block[$key]};";
+            }
+        }
+        foreach (['margin' => 'margin', 'tracking' => 'letter-spacing', 'border' => 'border-width'] as $key => $prop) {
+            if (($block[$key] ?? '') !== '') {
+                $value = is_scalar($block[$key]) ? (string) $block[$key] : '';
+                if (!ctype_digit($value) || (int) $value > 100) {
+                    throw new InvalidArgumentException("Choose a $key between 0 and 100.");
+                }
+                $css .= "$prop:{$value}px;" . ($key === 'border' ? 'border-style:solid;' : '');
+            }
+        }
+        foreach (['weight' => ['400','500','600','700','800'], 'leading' => ['1','1.25','1.5','1.75','2'],
+            'shadow' => ['none','0 4px 12px #0002','0 10px 30px #0003']] as $key => $choices) {
+            $value = $block[$key] ?? '';
+            if ($value !== '') {
+                if (!in_array($value, $choices, true)) {
+                    throw new InvalidArgumentException("Invalid $key.");
+                }
+                $prop = ['weight' => 'font-weight', 'leading' => 'line-height', 'shadow' => 'box-shadow'][$key];
+                $css .= "$prop:$value;";
+            }
+        }
+        return $css . DesignStyle::layer($block);
+    }
+
+    private static function variants(array $block, bool $preview, array $points): array
+    {
+        $rules = [];
+        if (!empty($block['animation'])) {
+            $from = match ($block['animation']) {
+                'Fade'=>'opacity:0', 'Rise'=>'opacity:0;translate:0 16px', 'Slide'=>'opacity:0;translate:-24px 0',
+                default=>throw new InvalidArgumentException('Choose an entrance animation.'),
+            };
+            $rules[] = "@keyframes in-%layer% { from { $from } }";
+            $rules[] = '@media (prefers-reduced-motion:no-preference) { .%layer% { animation:in-%layer% 420ms ease-out } }';
+        }
+        if (!empty($block['duration'])) {
+            $rules[] = '@media (prefers-reduced-motion:reduce) { .%layer% { transition:none!important } }';
+        }
+        foreach ($points + ['Hover' => ':hover', 'Focus' => ':focus-within', 'Active' => ':active'] as $state => $target) {
+            $values = $block['variants'][$state] ?? [];
+            $css = self::layerStyle($values);
+            if (!empty($values['hidden'])) {
+                $css .= 'display:none;';
+            }
+            if ($css === '') {
+                continue;
+            }
+            $css = str_replace(';', '!important;', $css);
+            $selector = '.%layer%';
+            if (is_int($target)) {
+                $rules[] = $preview
+                    ? ($state === 'Tablet' ? ':host([data-device="Tablet"]) ' . $selector . ',' : '') . ':host([data-device="Mobile"]) ' . $selector . " { $css }"
+                    : "@media(max-width:{$target}px) { $selector { $css } }";
+            } else {
+                $rules[] = "$selector$target { $css }";
+            }
+        }
+        if (!$rules) {
+            return ['', ''];
+        }
+        $css = implode("\n", $rules);
+        $class = 'layer-' . substr(hash('sha256', $css), 0, 16);
+        return [' class="' . $class . '"', '<style>' . str_replace('%layer%', $class, $css) . '</style>'];
+    }
+
+    private static function menu(array $block, ?array $sample, bool $twig): string
+    {
+        $links = $block['links'] ?? [];
+        if (!$links || count($links) > 32) {
+            throw new InvalidArgumentException('Add one to 32 navigation links.');
+        }
+        $html = '<nav aria-label="' . str_replace('{', '&#123;', self::escape($block['label'] ?? 'Navigation')) . '" style="display:flex;flex-wrap:wrap;gap:16px">';
+        foreach ($links as $link) {
+            if (!preg_match('~^/(?!/)[a-zA-Z0-9./_?&=#%-]*$~D', $link['url']) || trim($link['label']) === '') {
+                throw new InvalidArgumentException('Give each menu link a label and a local path.');
+            }
+            $html .= '<a href="' . self::escape($link['url']) . '">' . self::text($link['label'], $sample, $twig) . '</a>';
+        }
+        return $html . '</nav>';
+    }
+
+    private static function container(array $block, string $color, ?array $sample, ?ViewLibrary $library, array $stack, bool $twig, string $prefix, array $points): string
+    {
+        $inner = ['tablet'=>$points['Tablet'], 'mobile'=>$points['Mobile'], 'blocks' => $block['children'], 'accent' => $color, 'space' => $block['space'] ?? '16', 'flow' => $block['flow'] ?? 'Grid'] + array_intersect_key($block, array_flip(['height','columns','justify','cross']));
+        $render = static fn(?array $data) => self::render($inner, $data, $library, $stack, $twig, [], $prefix);
+        if (($block['repeat'] ?? '') === '') {
+            return $render($sample);
+        }
+        $rows = self::binding($block['repeat'], $sample, $twig);
+        if ($sample !== null) {
+            $out = '';
+            foreach (array_slice(is_array($rows) ? $rows : [], 0, 20) as $item) {
+                $library?->consumeIteration();
+                $out .= $render(['item' => $item] + $sample);
+                if (strlen($out) > 2000000) {
+                    throw new InvalidArgumentException('Repeated preview too large.');
+                }
+            }
+            return $out;
+        }
+        $body = $render(null);
+        if ($twig) {
+            return "{% for item in ($rows ?? []) %}$body{% endfor %}";
+        }
+        $saved = '$__outer' . str_replace('.', '_', $prefix);
+        return '<?php ' . $saved . ' = $item ?? null; foreach ((' . $rows . ' ?? []) as $item): ?>' . $body
+            . '<?php endforeach; $item = ' . $saved . '; ?>';
+    }
+
+    private static function chart(array $block, ?array $sample, bool $twig): string
+    {
+        $value = self::region($block['valueKey'] ?? 'amount');
+        $label = self::region($block['labelKey'] ?? 'description');
+        $max = filter_var($block['max'] ?? 1000, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$max) {
+            throw new InvalidArgumentException('Set a positive chart maximum.');
+        }
+        $items = self::binding($block['source'] ?? 'rows', $sample, $twig);
+        $bar = static function (?array $row) use ($value, $label, $max, $twig): string {
+            $title = self::text('{{item.' . $label . '}}', $row, $twig);
+            $number = self::text('{{item.' . $value . '}}', $row, $twig);
+            return "<label style=\"display:grid;grid-template-columns:1fr 2fr auto;gap:12px;align-items:center\">$title<meter style=\"width:100%\" max=\"$max\" value=\"$number\"></meter>$number</label>";
+        };
+        if ($sample !== null) {
+            return implode('', array_map(static fn($item) => $bar(['item' => $item]), array_slice($items ?? [], 0, 30)));
+        }
+        return $twig ? "{% for item in ($items ?? []) %}" . $bar(null) . '{% endfor %}'
+            : '<?php foreach ((' . $items . ' ?? []) as $item): ?>' . $bar(null) . '<?php endforeach ?>';
+    }
+
+    public static function render(array $design, ?array $sample = null, ?ViewLibrary $library = null, array $stack = [], bool $twig = false, array $regions = [], string $prefix = ''): string
     {
         $color = $design['accent'] ?? '#3455cf';
         $blocks = $design['blocks'] ?? [];
-        if (!preg_match('/^#[0-9a-f]{6}$/iD', $color) || !is_array($blocks) || !array_is_list($blocks) || count($blocks) > 80) {
+        if (!preg_match('/^#[0-9a-f]{6}$/iD', $color) || !is_array($blocks) || ($prefix === '' && self::countLayers($blocks) > 80)) {
             throw new InvalidArgumentException('Choose a six-digit color and up to 80 blocks.');
         }
+        $points = DesignStyle::breakpoints($design);
         $gap = ($design['density'] ?? '') === 'Compact' ? 10 : 22;
-        $html = "<section style=\"max-width:960px;margin:auto;padding:5%;background:#fff;color:#182b45;font:16px/1.55 system-ui;display:grid;gap:{$gap}px;grid-template-columns:minmax(0,1fr)\">\n";
+        $width = $design['width'] ?? 960;
+        $background = $design['background'] ?? '#ffffff';
+        $ink = $design['ink'] ?? '#182b45';
+        if (!in_array($width, [640, 960, 1200, 1600], true) || !preg_match('/^#[0-9a-f]{6}$/iD', $background) || !preg_match('/^#[0-9a-f]{6}$/iD', $ink)) {
+            throw new InvalidArgumentException('Invalid canvas width or color.');
+        }
+        $kind = $design['kind'] ?? 'Page';
+        $layout = $design['extends'] ?? '';
+        if (!in_array($kind, ['Page', 'Layout', 'Header', 'Footer', 'Partial'], true) || ($layout !== '' && !in_array($kind, ['Page', 'Layout'], true))) {
+            throw new InvalidArgumentException('Only a page or layout can extend a layout.');
+        }
+        $tag = match ($kind) {
+            'Header' => 'header', 'Footer' => 'footer', default => 'section',
+        };
+        $padding = !empty($design['partial']) || $layout !== '' || $tag !== 'section' ? '0' : '5%';
+        $start = "<$tag style=\"max-width:{$width}px;margin:auto;padding:$padding;background:$background;color:$ink;font:16px/1.55 system-ui;display:grid;gap:{$gap}px;grid-template-columns:minmax(0,1fr)\">\n";
+        $start = DesignStyle::theme($design, $start);
+        if ($prefix !== '') {
+            $space = $design['space'] ?? '16';
+            if (!in_array((string) $space, ['0','8','16','24','32','48'], true)) {
+                throw new InvalidArgumentException('Choose an available gap.');
+            }
+            $flow = match ($design['flow'] ?? 'Grid') {
+                'Free' => 'position:relative;height:' . DesignStyle::height($design) . 'px',
+                'Grid' => 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))',
+                'Row' => 'display:flex;flex-wrap:wrap;align-items:center',
+                'Stack' => 'display:grid;grid-template-columns:minmax(0,1fr)',
+                default => throw new InvalidArgumentException('Choose a grid, row or stack.'),
+            };
+            $flow = DesignStyle::flow($design, $flow);
+            $start = "<section style=\"$flow;gap:{$space}px;min-height:24px\">";
+        }
+        $parts = $groups = $declared = [];
+        $bytes = 0;
+        foreach (['header', 'footer'] as $key) {
+            if ($kind === 'Layout' && !empty($design[$key])) {
+                $parts[$key] = self::component(['reference' => $design[$key]], $sample, $library, $stack, $twig);
+            }
+        }
         foreach ($blocks as $i => $block) {
             $align = $block['align'] ?? 'left';
             if (!in_array($align, ['left','right','center'], true) || strlen($block['text'] ?? '') > 5000) {
                 throw new InvalidArgumentException('Invalid block alignment or text over 5,000 bytes.');
             }
-            $text = self::text($block['text'] ?? '', $sample);
+            $text = self::text($block['text'] ?? '', $sample, $twig);
             $href = $block['url'] ?? '/';
             $type = $block['type'];
             if (in_array($type, ['Link','Image'], true) && !preg_match('~^/(?!/)[a-zA-Z0-9./_?&=#%-]*$~D', $href)) {
                 throw new InvalidArgumentException('Use a local URL starting with / such as /invoices.');
             }
             $url = self::escape($href);
+            if ($type === 'Block') {
+                $name = self::region($block['name'] ?? '');
+                if ($kind !== 'Layout' || isset($declared[$name])) {
+                    throw new InvalidArgumentException('Named blocks belong to layouts and need unique names.');
+                }
+                $declared[$name] = true;
+                if ($sample !== null) {
+                    $text = $regions[$name] ?? ($stack || $text !== '' ? $text : "<em>Block · $name</em>");
+                } elseif ($twig) {
+                    $text = "{% if view.block('$name') is not null %}{{ view.block('$name')|raw }}{% else %}$text{% endif %}";
+                } else {
+                    $text = "<?php if (\$view->block('$name') !== null): ?><?= \$view->block('$name') ?><?php else: ?>$text<?php endif ?>";
+                }
+            }
             $body = match ($type) {
+                'Block' => $text,
+                'Container' => self::container($block, $color, $sample, $library, $stack, $twig, $prefix . $i . '.', $points),
+                'Menu' => self::menu($block, $sample, $twig),
+                'Chart' => self::chart($block, $sample, $twig),
+                'Metric' => '<strong style="font-size:1.8em">' . $text . '</strong>',
+                'Require', 'Component' => self::component($block, $sample, $library ?? throw new InvalidArgumentException('View library required.'), $stack, $twig),
+                'List' => self::listing($block, $sample, $twig),
+                'Quote' => "<blockquote style=\"margin:0;font-size:1.3em;font-style:italic\">$text</blockquote>",
+                'Badge' => "<span style=\"padding:4px 10px;background:{$color}18;color:$color;border-radius:20px\">$text</span>",
                 'Title' => "<h1 style=\"margin:0;font-size:2em;line-height:1.2\">$text</h1>",
                 'Heading' => "<h2 style=\"margin:0;font-size:1.25em;color:$color\">$text</h2>",
                 'Text' => "<p style=\"margin:0;white-space:pre-line\">$text</p>",
                 'Callout' => "<div style=\"border-left:4px solid $color;background:{$color}10;padding:18px;border-radius:6px\">$text</div>",
                 'Link' => "<a style=\"display:inline-block;text-decoration:none;color:white;background:$color;padding:10px 18px;border-radius:7px\" href=\"$url\">$text</a>",
-                'Image' => $sample === null ? "<img style=\"max-width:100%;height:auto\" src=\"$url\" alt=\"$text\">" : "<div style=\"padding:32px;background:#eef2f7\">Image · $url<br>$text</div>",
+                'Image' => $sample === null ? "<img style=\"max-width:100%;height:auto\" src=\"$url\" alt=\"$text\">" : "<div data-media=\"$url\" style=\"padding:32px;background:#eef2f7\">Image · $url<br>$text</div>",
                 'Divider' => '<hr style="border:0;border-top:1px solid #d6deea;margin:0">',
-                'Columns' => '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:16px"><div>' . $text . '</div><div>' . self::text($block['right'] ?? '', $sample) . '</div></div>',
-                'Table' => self::table($block['text'] ?? '', $sample),
+                'Columns' => '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:16px"><div>' . $text . '</div><div>' . self::text($block['right'] ?? '', $sample, $twig) . '</div></div>',
+                'Table' => self::table($block['text'] ?? '', $sample, $twig),
                 default => throw new InvalidArgumentException('Unknown template block.'),
             };
-            $attr = $sample === null ? '' : " data-block=\"$i\"";
-            $html .= "<div$attr style=\"text-align:$align;overflow-wrap:anywhere\">$body</div>\n";
+            if ($sample === null && !$twig && $prefix !== '' && in_array($type, ['List','Chart'], true)) {
+                $body = '<?php $__studioParent = $item ?? null; ?>' . $body . '<?php $item = $__studioParent; ?>';
+            }
+            $attr = $sample === null || $stack ? '' : " data-block=\"$prefix$i\"";
+            $style = match ($block['style'] ?? 'Plain') {
+                'Plain' => '',
+                'Card' => 'padding:18px;border:1px solid #d6deea;border-radius:12px;',
+                'Tint' => "padding:18px;background:{$color}12;border-radius:12px;",
+                default => throw new InvalidArgumentException('Unknown block style.'),
+            };
+            if (($design['flow'] ?? '') === 'Free') {
+                $block += ['x'=>0, 'y'=>min(95, 10 * $i)];
+            } else {
+                unset($block['x'], $block['y']);
+            }
+            $style .= self::layerStyle($block);
+            [$class, $responsive] = self::variants($block, $sample !== null, $points);
+            $row = "$responsive<div$attr$class style=\"text-align:$align;overflow-wrap:anywhere;$style\">$body</div>\n";
+            if (($block['when'] ?? '') !== '') {
+                $condition = self::binding($block['when'], $sample, $twig);
+                $row = $twig ? "{% if ($condition ?? false) %}" . $row . '{% endif %}'
+                    : ($sample === null ? '<?php if (!empty(' . $condition . ')): ?>' . $row . '<?php endif ?>' : ($condition ? $row : ''));
+            }
+            $target = $layout === '' || $kind === 'Layout' ? 'content' : self::region($block['region'] ?? 'content');
+            $groups[$target] = ($groups[$target] ?? '') . $row;
+            if (($bytes += strlen($row)) > 2000000) {
+                throw new InvalidArgumentException('Preview too large.');
+            }
         }
-        return $html . "</section>\n";
+        if ($kind === 'Layout' && !isset($declared['content'])) {
+            throw new InvalidArgumentException('Add a named block called content to the layout.');
+        }
+        if ($layout !== '') {
+            foreach ($groups as $key => $body) {
+                $groups[$key] = $start . ($parts['header'] ?? '') . $body . ($parts['footer'] ?? '') . "</$tag>\n";
+            }
+            return self::extend($layout, $groups, $sample, $library, $stack, $twig);
+        }
+        return $start . ($parts['header'] ?? '') . ($groups['content'] ?? '') . ($parts['footer'] ?? '') . "</$tag>\n";
     }
 
-    private static function table(string $value, ?array $sample): string
+    private static function table(string $value, ?array $sample, bool $twig): string
     {
         $columns = array_map('trim', explode(',', $value));
         if (count($columns) > 12 || array_filter($columns, static fn($key) => !preg_match('/^[a-zA-Z][a-zA-Z0-9_]*$/D', $key))) {
@@ -100,9 +574,10 @@ final class ViewDesigner
         foreach ($columns as $key) {
             $label = ucfirst(str_replace('_', ' ', $key));
             $head .= "<th style=\"padding:9px;background:#edf2f9\">$label</th>";
-            $cells .= '<td style="padding:9px;border-bottom:1px solid #e0e6f0">' . self::text('{{studioItem.' . $key . '}}', null) . '</td>';
+            $cells .= '<td style="padding:9px;border-bottom:1px solid #e0e6f0">' . self::text('{{studioItem.' . $key . '}}', null, $twig) . '</td>';
         }
-        $body = '<?php foreach (($rows ?? []) as $studioItem): ?><tr>' . $cells . '</tr><?php endforeach ?>';
+        $body = $twig ? '{% for studioItem in (rows ?? []) %}<tr>' . $cells . '</tr>{% endfor %}'
+            : '<?php foreach (($rows ?? []) as $studioItem): ?><tr>' . $cells . '</tr><?php endforeach ?>';
         if ($sample !== null) {
             $body = '';
             foreach (array_slice($sample['rows'] ?? [], 0, 20) as $row) {

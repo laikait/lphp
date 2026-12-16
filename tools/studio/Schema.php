@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/ScreenOptions.php';
+require_once __DIR__ . '/Registry.php';
+require_once __DIR__ . '/WorkflowEffects.php';
+require_once __DIR__ . '/FieldOptions.php';
+
 use App\Engine\Database\Structure\Table;
 use App\Engine\Developer\ModuleScaffold;
 
@@ -18,6 +23,34 @@ final class Schema
     private static function alteration(array $input, string $stamp, string $name, string $operation): array
     {
         $column = self::identifier($input['column']);
+        if ($operation === 'widen') {
+            $size = (int) ($input['size'] ?? 0);
+            $mysql = ($input['driver'] ?? '') === 'mysql';
+            if ($mysql && (empty($input['plainInteger']) || !is_bool($input['nullable'] ?? null) || !in_array($input['fromType'],['int','smallint'],true))) {
+                throw new InvalidArgumentException('Choose a plain signed MySQL integer without default, comment or index.');
+            }
+            if ($column === 'id' || (!$mysql && ($input['driver'] ?? '') !== 'pgsql')) {
+                throw new InvalidArgumentException('Choose an ordinary PostgreSQL column.');
+            }
+            [$from,$to] = match ($input['fromType']) {
+                'int','integer'=>['integer','bigint'],
+                'smallint'=>['smallint','integer'],
+                'character varying'=>$size > 0 && $size <= 10485760 ? ["varchar($size)",'text']
+                    : throw new InvalidArgumentException('Select a bounded character varying column.'),
+                default=>throw new InvalidArgumentException('Select an integer or bounded character varying column.'),
+            };
+            $call = static function (string $type) use ($name, $column, $mysql, $input): string {
+                if ($mysql) {
+                    $sql = sprintf('ALTER TABLE `%s` MODIFY COLUMN `%s` %s %s',$name,$column,$type,$input['nullable']?'NULL':'NOT NULL');
+                    return '$tables->raw(' . var_export($sql,true) . ", 'mysql');";
+                }
+                $sql = sprintf('ALTER TABLE "%s" ALTER COLUMN "%s" TYPE %s', $name, $column, $type);
+                return '$tables->raw(' . var_export($sql,true) . ", 'pgsql');";
+            };
+            return ["Database/Migrations/{$stamp}_widen_{$name}_{$column}.php"=>strtr(file_get_contents(__DIR__ . '/migration.stub'), [
+                '{{up}}'=>$call($to), '{{down}}'=>$call($from),
+            ])];
+        }
         $original = new Table($name, true);
         $undo = new Table($name, true);
         if ($operation === 'rename') {
@@ -29,6 +62,12 @@ final class Schema
             $undo->renameColumn($target, $column);
             $up = "renameColumn('$column', '$target')";
             $down = "renameColumn('$target', '$column')";
+        } elseif ($operation === 'foreign') {
+            $target = self::identifier($input['target']);
+            $foreign = $original->foreign($column)->references($target)->onDelete($input['onDelete']);
+            $undo->dropForeign($column);
+            $up = "foreign('$column')->references('$target')->onDelete('{$foreign->deleteAction()}')";
+            $down = "dropForeign('$column')";
         } elseif ($operation === 'drop') {
             if (($input['confirmDrop'] ?? '') !== "$name.$column") {
                 throw new InvalidArgumentException("Confirm the permanent data loss by typing $name.$column.");
@@ -190,10 +229,17 @@ final class Schema
         $files += ModuleScaffold::files($id, $namespace, $parts, $stamp);
         $table = $input['table'];
         \App\Engine\Auth\Capability::of($table . '.manage');
+        $engine = ViewDesigner::engine($input['engine'] ?? 'php');
         $fields = $properties = $sample = [];
         $custom = [];
         foreach ($input['fields'] as $field) {
-            $settings = array_intersect_key($field, array_flip(['widget','choices','label','list','search','filter','editable','references','section','condition','default','minimum','maximum','format','required']));
+            $settings = array_intersect_key($field, array_flip(['rowKeys','dependsOn','choiceParents','writeRole','errorText','requiredWhen','detail','width','badge','widget','choices','relation','label','list','search','filter','editable','references','section','condition','default','minimum','maximum','format','required']));
+            if (!in_array($settings['width'] ?? 'Full', ['Full','Half','Third'], true)) {
+                throw new InvalidArgumentException('Select a form width.');
+            }
+            if (isset($settings['relation'])) {
+                $settings['relation'] = true;
+            }
             $format = $settings['format'] ?? '';
             if (!in_array($format, ['', 'email', 'url', 'alpha', 'slug'], true)
                 || ($format !== '' && !in_array($field['type'], ['string','text'], true))) {
@@ -233,7 +279,9 @@ final class Schema
             };
             $properties[] = "        private ?$phpType \$$name = null,";
             if (($settings['widget'] ?? '') === 'custom') {
-                $custom["Templates/Fields/$name.php"] = file_get_contents(__DIR__ . '/custom.stub');
+                $custom["Templates/Fields/$name.$engine"] = $engine === 'twig'
+                    ? '<input name="{{ name }}" value="{{ value }}" {{ required }}>' . "\n"
+                    : file_get_contents(__DIR__ . '/custom.stub');
             }
             $sample[$name] = match (true) {
                 !empty($field['nullable']) => null,
@@ -259,16 +307,124 @@ final class Schema
         foreach (['get' => 'view', 'post' => 'create', 'put' => 'update', 'delete' => 'delete'] as $method => $action) {
             $permissions[$method] = $table . '.' . (!empty($input['split']) ? $action : 'manage');
         }
+        $methods = $input['methods'] ?? array_keys($permissions);
+        if (!is_array($methods) || !in_array('get', $methods, true) || array_diff($methods, array_keys($permissions))) {
+            throw new InvalidArgumentException('Choose valid record endpoints including GET.');
+        }
+        $permissions = array_intersect_key($permissions, array_flip($methods));
         $role = '';
         if (!empty($input['role'])) {
             $grant = new \App\Engine\Auth\Role($input['role'], array_values(array_unique($permissions)));
             $role = "        \$access->role('$grant->name', " . var_export($grant->capabilities, true) . ");\n";
         }
+        if (!empty($input['readerRole'])) {
+            if (empty($input['split']) || $input['readerRole'] === ($input['role'] ?? '')) {
+                throw new InvalidArgumentException('Use a distinct reader role with separate capabilities.');
+            }
+            $reader = new \App\Engine\Auth\Role($input['readerRole'], [$permissions['get']]);
+            $role .= "        \$access->role('$reader->name', " . var_export($reader->capabilities, true) . ");\n";
+        }
         $layout = $input['layout'] ?? 'sections';
         if (!in_array($layout, ['sections','tabs','steps'], true)) {
             throw new InvalidArgumentException('Unknown layout.');
         }
-        $tokens = [
+        $screen = $input['screen'] ?? [];
+        $size = $screen['pageSize'] ?? 25;
+        $sort = $screen['sort'] ?? 'id';
+        $direction = $screen['direction'] ?? 'asc';
+        if (!in_array($size, [10,25,50,100], true) || !in_array($direction, ['asc','desc'], true)
+            || ($sort !== 'id' && !isset($fields[$sort]))) {
+            throw new InvalidArgumentException('Choose an existing sort field and a supported page size.');
+        }
+        $order = var_export($sort, true);
+        if ($direction === 'desc') {
+            $order .= ", 'desc'";
+        }
+        if ($sort !== 'id') {
+            $order .= ")->orderBy('id'";
+        }
+        $summary = '';
+        if (($screen['view'] ?? '') !== '') {
+            $reference = var_export($screen['view'], true);
+            $summary = "\n" . '<?= $view->render(' . $reference . ', ["rows" => $rows, "record" => $rows[0] ?? [], "count" => count($rows), "page" => $page]) ?>';
+        }
+        $rules = RecordRules::compile($input);
+        if ($rules['actions'] && !isset($permissions['put'])) {
+            throw new InvalidArgumentException('Enable PUT to use record actions.');
+        }
+        $stub = static fn(string $name) => file_get_contents(__DIR__ . "/$name.stub");
+        $pages = ScreenOptions::pages($screen, $permissions, $fields);
+        [$locked, $actionRoles, $validation] = ScreenOptions::policy($fields, $rules);
+        $ordered = (bool) array_column($pages, 'order');
+        $display = $locked ? $stub('field-display') : '';
+        if ($ordered) {
+            $display .= $locked ? '' : '            $visibleFields = self::FIELDS;' . "\n";
+            $display .= '            $visibleFields = array_replace(array_flip($pages[$pageMode][\'order\'] ?? []), $visibleFields);' . "\n";
+        }
+        $options = FieldOptions::compile($fields);
+        $constants = $options ? '    private const OPTIONS = ' . var_export($options, true) . ";\n" : '';
+        if ($rules['links'] || $rules['actions'] || $rules['calculations'] || $rules['workflows']) {
+            foreach ($rules as $key => $items) {
+                $constants .= '    private const ' . strtoupper($key) . ' = ' . var_export($items, true) . ";\n";
+            }
+        }
+        $pivot = $input['pivotLink'] ?? null;
+        if ($pivot) {
+            if (empty($input['pivot']) || $input['pivot'] !== $pivot['table'] || !isset($permissions['put'])) {
+                throw new InvalidArgumentException('Select a related table and enable PUT for link management.');
+            }
+            self::identifier($pivot['display']);
+            $mapping = ['{{join}}' => $table . '_' . $pivot['table'], '{{owner}}' => $table . '_id', '{{other}}' => $pivot['table'] . '_id'];
+            $constants .= '    private const PIVOT = ' . var_export($pivot, true) . ";\n";
+        }
+        $comparison = array_column($rules['workflows'], 'comparison') ? $stub('comparison') : <<<'PHP'
+                if ($when === '' || (string) ($data[$when] ?? '') === $rule['equals']) {
+PHP;
+        $otherwise = array_column($rules['workflows'], 'otherwise') ? <<<'PHP'
+ elseif (($rule['otherwise'] ?? '') !== '') {
+                    $data[$rule['target']] = $rule['otherwise'];
+                }
+PHP : '';
+        $repeat = $engine === 'twig' && in_array('repeat', array_column($input['fields'], 'widget'), true);
+        $effects = WorkflowEffects::tokens($rules['workflows']);
+        if (array_filter(array_column($rules['workflows'],'webhook'))) {
+            $files['Jobs/StudioWebhook.php'] = str_replace('{{ns}}', $namespace, $stub('webhook'));
+        }
+        $effects['{{effectAfter}}'] = strtr($effects['{{effectAfter}}'], ['{{table}}'=>$table,'{{ns}}'=>$namespace]);
+        $reports = !empty($screen['reports']);
+        $tokens = $effects + [
+            '{{reports}}'=>$reports ? $stub('reports') : '',
+            '{{readSheet}}'=>$reports && isset($permissions['post']) ? $stub('read-sheet') : '',
+            '{{loadPivot}}' => $pivot ? strtr($stub('pivot-load'), $mapping) : '',
+            '{{changePivot}}' => $pivot ? strtr($stub('pivot-change'), $mapping) : '',
+            '{{pivotData}}' => $pivot ? "                'linkOptions' => \$choices, 'linked' => \$linked,\n" : '',
+            '{{pages}}' => $pages ? str_replace('{{pages}}', var_export($pages, true), $stub('page-mode')) : '',
+            '{{pageData}}' => $pages ? "                'pageMode' => \$pageMode, 'pageTitle' => \$pageTitle, 'pageView' => \$pageView,\n" : '',
+            '{{fieldDisplay}}' => $display,
+            '{{visibleFields}}' => ($locked || $ordered) ? '$visibleFields' : 'self::FIELDS',
+            '{{fieldOptions}}' => $options ? $stub('field-options') : '',
+            '{{fieldPolicy}}' => $locked ? $stub('field-policy') : '',
+            '{{validation}}' => $validation ? $stub('validation') : '',
+            '{{error}}' => $validation ? '$message ?: ' : '',
+            '{{repeatValues}}' => $repeat ? $stub('repeat-values') : '',
+            '{{repeatData}}' => $repeat ? "                'repeatValues' => \$repeatValues,\n" : '',
+            '{{constants}}' => $constants,
+            '{{formulaScript}}' => $rules['calculations'] ? str_replace('{{id}}', $id, $stub('formula-tag')) : '',
+            '{{formulaData}}' => $rules['calculations'] ? ' data-calculations="' . htmlspecialchars(json_encode($rules['calculations'], JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8') . '"' : '',
+            '{{resultName}}' => $rules['calculations'] ? ' data-result="<?= $e($name) ?>"' : '',
+            '{{auth}}' => ($rules['links'] || $pivot || $locked || $actionRoles) ? "        private readonly \\App\\Engine\\Auth\\AuthManager \$auth,\n        private readonly \\App\\Engine\\Auth\\Authorizer \$authorizer,\n" : '',
+            '{{lookup}}' => $rules['links'] ? $stub('lookup') : '',
+            '{{checkLink}}' => $rules['links'] ? $stub('check-link') : '',
+            '{{choices}}' => $rules['links'] ? $stub('choices') : '',
+            '{{helpers}}' => ($reports && isset($permissions['post']) ? $stub('workbook') : '') . (($rules['links'] || $pivot) ? $stub('related') : '') . ($rules['calculations'] ? $stub('calculation') : ''),
+            '{{actions}}' => $rules['actions'] ? "                'recordActions' => " . ($actionRoles
+                ? 'array_filter(self::ACTIONS, fn($a) => empty($a["role"]) || $this->auth->identity()->hasRole($a["role"]))'
+                : 'self::ACTIONS') . ",\n" : '',
+            '{{action}}' => $rules['actions'] ? str_replace('{{timestamps}}', !empty($input['timestamps']) ? 'true' : 'false', str_replace('{{actionRole}}', $actionRoles ? $stub('action-role') : '', $stub('action'))) : '',
+            '{{buttons}}' => $rules['actions'] ? $stub('buttons') : '',
+            '{{workflow}}' => $rules['workflows'] || $rules['calculations'] ? strtr($stub('workflow'), $effects + ['{{comparison}}' => rtrim($comparison) . "\n", '{{otherwise}}' => $otherwise]) : '',
+            '{{screenTitle}}' => htmlspecialchars(($screen['title'] ?? '') ?: $id, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+            '{{summary}}' => $summary, '{{pageSize}}' => (string) $size, '{{sort}}' => $order,
             '{{layout}}' => $layout, '{{role}}' => $role, '{{permissions}}' => var_export($permissions, true),
             '{{properties}}' => implode("\n", $properties), '{{sample}}' => var_export($sample, true),
             '{{soft}}' => !empty($input['soft']) ? 'true' : 'false',
@@ -291,9 +447,67 @@ final class Schema
         $files['Http/Records.php'] = strtr(file_get_contents(__DIR__ . '/records.stub'), $tokens);
         if (empty($input['apiOnly'])) {
             $files += $custom;
-            $files['Templates/navigation.php'] = strtr(file_get_contents(__DIR__ . '/navigation.stub'), $tokens);
-            $files['assets/js/records.js'] = file_get_contents(__DIR__ . '/controls.stub');
-            $files['Templates/index.php'] = strtr(file_get_contents(__DIR__ . '/form.stub'), $tokens);
+            if ($rules['calculations']) {
+                $files['assets/js/calculations.js'] = file_get_contents(__DIR__ . '/amount.js') . $stub('live-formula');
+            }
+            $files['assets/css/switch.css'] = file_get_contents(__DIR__ . '/switch.css');
+            $files['assets/js/records.js'] = $stub('controls');
+            $twig = $engine === 'twig';
+            $columns = array_diff(array_column($input['fields'], 'width'), ['Full']);
+            $width = $twig ? "{{ settings.width|default('Full') }}" : "<?= \$settings['width'] ?? 'Full' ?>";
+            $form = strtr($stub($twig ? 'form.twig' : 'form'), ScreenOptions::templates($pages, $twig) + [
+                '@PIVOT@' => $pivot ? $stub($twig ? 'pivot.twig' : 'pivot') : '',
+                '@OPEN@' => $pages ? 'open' : ($twig ? '{% if not row %}open{% endif %}' : "<?= !\$row ? 'open' : '' ?>"),
+                '@post@' => isset($permissions['post']) ? '        <button>Create</button>' . "\n" : '',
+                '@put@' => isset($permissions['put']) ? '        <button name="_method" value="PUT">Update</button>' . "\n" : '',
+                '@delete@' => isset($permissions['delete']) ? '        <button name="_method" value="DELETE" formnovalidate>Delete</button>' . "\n" : '',
+                '@RECORDS@' => $twig ? (isset($permissions['post']) ? '[{}]|merge(rows)' : 'rows')
+                    : (isset($permissions['post']) ? 'array_merge([[]], $rows)' : '$rows'),
+                '@GRID@' => !empty($screen['grid']) ? $stub($twig ? 'grid.twig' : 'grid') : '',
+                '@FIELDSET@' => $columns ? ' class="record-fields"' : '',
+                '@WIDTH@' => $columns ? ' class="record-' . $width . '"' : '',
+                '@FIELD_CSS@' => $columns ? '<style>' . file_get_contents(__DIR__ . '/record-fields.css') . "</style>\n" : '',
+            ]);
+            if ($options) {
+                $files['assets/js/field-options.js'] = file_get_contents(__DIR__ . '/field-options.js');
+                $script = $twig ? "{{ view.asset().module('@ID@', 'js/field-options.js') }}" : "<?= \$e(\$view->asset()->module('{{id}}', 'js/field-options.js')) ?>";
+                $encoded = str_replace('{', '&#123;', htmlspecialchars(json_encode($options, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8'));
+                $form = str_replace('<form data-record', '<form data-record data-options="' . $encoded . '"', $form)
+                    . '<script type="module" src="' . $script . '"></script>' . "\n";
+            }
+            if (!empty($screen['tableTools']) || $reports) {
+                $toolFile = $reports ? 'reports.js' : 'table-tools.js';
+                $files['assets/js/' . $toolFile] = file_get_contents(__DIR__ . '/table-tools.js');
+                $tools = str_replace('@METHODS@', implode(',', array_keys($permissions)), $stub($twig ? 'table-tools.twig' : 'table-tools'));
+                if ($reports) $tools = str_replace(['table-tools.js','data-table-tools '], ['reports.js','data-table-tools data-reports '], $tools);
+                $key = $twig ? '{{ name }}' : '<?= $e($name) ?>';
+                $cell = $twig ? "{{ record[name] ?? '' }}" : '<?= $e((string) ($record[$name] ?? \'\')) ?>';
+                $form = strtr($form, [
+                    '<div style="overflow:auto">' => $tools . '<div style="overflow:auto">',
+                    '<th>' => '<th data-key="' . $key . '">',
+                    '<td><span' => '<td data-cell="' . $cell . '"><span',
+                ]);
+                $form = str_replace('<th data-key="' . $key . '">ID</th>', '<th>ID</th>', $form);
+            }
+            if ($engine === 'twig') {
+                $files['Templates/navigation.twig'] = "<a href=\"{{ view.call('route', '$table.get') }}\">$id</a>\n";
+                $files['Templates/index.twig'] = strtr($form, [
+                    '@ID@' => $id, '@IDREF@' => "@$id", '@LAYOUT@' => $layout, '@SIZE@' => (string) $size,
+                    '@TITLE@' => str_replace('{', '&#123;', $tokens['{{screenTitle}}']),
+                    '@CALCULATIONS@' => $tokens['{{formulaData}}'] !== '' ? ' data-calculations="' . str_replace('{', '&#123;', htmlspecialchars(json_encode($rules['calculations'], JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8')) . '"' : '',
+                    '@SCRIPT@' => $rules['calculations'] ? "<script type=\"module\" src=\"{{ view.asset().module('$id', 'js/calculations.js') }}\"></script>\n" : '',
+                    '@SUMMARY@' => $summary === '' ? '' : "{{ view.render($reference, {rows:rows, record:rows[0] ?? {}, count:rows|length, page:page})|raw }}\n",
+                ]);
+            } else {
+                $files['Templates/navigation.php'] = strtr($stub('navigation'), $tokens);
+                $files['Templates/index.php'] = strtr($form, $tokens);
+            }
+            if (!empty($screen['pageLayout'])) {
+                $file = "Templates/index.$engine";
+                $prefix = $twig ? '' : substr($files[$file], 0, strpos($files[$file], '?>') + 2);
+                $body = substr($files[$file], strlen($prefix));
+                $files[$file] = $prefix . ViewDesigner::compose($screen['pageLayout'], ['content' => $body], $twig);
+            }
         }
         if (in_array('seeder', $input['parts'], true)) {
             [$file, $body] = ModuleScaffold::starter('seeder', $table, $id, $namespace);
@@ -312,11 +526,12 @@ final class Schema
 
     public static function blueprint(array $input, array $files): string
     {
-        $data = array_intersect_key($input, array_flip(['module','moduleId','modelClass','table','fields','timestamps','parts','crud','apiOnly','slug','existing','soft','pivot','composite','unique','test','split','role','sample','layout','version','description','requires']));
+        $data = array_intersect_key($input, array_flip(['pivotLink','methods','readerRole','engine','screen','module','moduleId','modelClass','table','fields','timestamps','parts','crud','apiOnly','slug','existing','soft','pivot','composite','unique','test','split','role','sample','layout','version','description','requires']));
         $data['format'] = 2;
+        $data['schemaVersion'] = Registry::VERSION;
         $data['generated'] = array_map(
             static fn($body) => hash('sha256', $body),
-            array_intersect_key($files, array_flip(['Http/Records.php','Templates/index.php','module.php','Model/' . ($input['modelClass'] ?? $input['moduleId']) . '.php'])),
+            array_intersect_key($files, array_flip(['Http/Records.php','Templates/index.php','Templates/index.twig','module.php','Model/' . ($input['modelClass'] ?? $input['moduleId']) . '.php'])),
         );
         return json_encode($data, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
     }
@@ -327,6 +542,7 @@ final class Schema
         if (($old['format'] ?? null) !== 2 || $old['module'] !== $input['module'] || !is_array($old['generated'] ?? null)) {
             throw new RuntimeException('Regeneration needs a Studio 2 blueprint. Import older blueprints as a new module.');
         }
+        Registry::blueprint($old);
         $old['moduleId'] = $input['moduleId'];
         $before = array_column($old['fields'], null, 'name');
         $after = array_column($input['fields'], null, 'name');
@@ -338,7 +554,19 @@ final class Schema
             }
         }
         $next = $old;
+        if (isset($input['engine'])) {
+            $next['engine'] = ViewDesigner::engine($input['engine']);
+        }
         $next['fields'] = $input['fields'];
+        if (isset($input['screen'])) {
+            $next['screen'] = $input['screen'];
+            foreach (['methods','readerRole'] as $key) {
+                if (isset($input[$key])) {
+                    $next[$key] = $input[$key];
+                }
+            }
+            $next['layout'] = $input['layout'] ?? $old['layout'] ?? 'sections';
+        }
         $previous = self::crud($old, $stamp, $ns);
         $fresh = self::crud($next, $stamp, $ns);
         $files = [];
@@ -349,12 +577,26 @@ final class Schema
         $path = 'Http/Records.php';
         $actual = $changes->read($path) ?? throw new RuntimeException('Missing generated handler.');
         if ($actual !== $previous[$path]) {
+            if (($old['engine'] ?? 'php') !== ($next['engine'] ?? 'php') && $previous[$path] !== $fresh[$path]) {
+                throw new RuntimeException('The customized handler cannot be converted automatically.');
+            }
+            if (RecordRules::compile($old) !== RecordRules::compile($next)) {
+                throw new RuntimeException('Cannot change record rules in a customized handler.');
+            }
+            foreach (['sort' => 'id', 'direction' => 'asc', 'pageSize' => 25] as $key => $default) {
+                if (($old['screen'][$key] ?? $default) !== ($next['screen'][$key] ?? $default)) {
+                    throw new RuntimeException('Sorting and paging are customized in Http/Records.php. Keep the previous settings.');
+                }
+            }
             foreach ($after as $field) {
                 $rules = array_intersect_key($field, array_flip(['minimum','maximum','format','required']));
                 if (array_filter($rules, static fn($v) => $v !== '' && $v !== false)
                     && !str_contains($actual, "\$settings['minimum']")) {
                     throw new RuntimeException('This handler predates validation rules. Update Http/Records.php before adding rules.');
                 }
+            }
+            if (Source::updateFields($previous[$path], $previous[$path], $fresh[$path]) !== $fresh[$path]) {
+                throw new RuntimeException('This change needs code outside FIELDS in the customized Http/Records.php handler.');
             }
             $fresh[$path] = Source::updateFields($actual, $previous[$path], $fresh[$path]);
         }
@@ -365,12 +607,63 @@ final class Schema
             $files[$model] = Source::updateConstructor($text, $previous[$model], $fresh[$model]);
         }
         foreach ($fresh as $target => $body) {
-            if (str_starts_with($target, 'Templates/Fields/') && $changes->read($target) === null) {
+            if ((in_array($target, ['Jobs/StudioWebhook.php','assets/js/calculations.js', 'assets/js/table-tools.js', 'assets/js/reports.js', 'assets/js/field-options.js', 'assets/css/switch.css'], true) || str_starts_with($target, 'Templates/Fields/')) && $changes->read($target) === null) {
+                if (str_starts_with($target, 'Templates/Fields/') && $changes->read(substr($target, 0, strrpos($target, '.')) . (str_ends_with($target, '.php') ? '.twig' : '.php')) !== null) {
+                    continue;
+                }
                 $files[$target] = $body;
             }
         }
+        $from = $old['engine'] ?? 'php';
+        $to = $next['engine'] ?? 'php';
         $nextData = json_decode(self::blueprint($next, $fresh), true, 32, JSON_THROW_ON_ERROR);
         $nextData['generated'] = array_replace($old['generated'], [$path => hash('sha256', $fresh[$path])]);
+        if ($previous['module.php'] !== $fresh['module.php']) {
+            // Keep the manifest, metadata and unrelated registrations as written on disk.
+            $registration = static function (string $entry): string {
+                $start = strrpos($entry, '$module->access(static function (');
+                if ($start === false) {
+                    throw new RuntimeException('Missing generated access block.');
+                }
+                return substr($entry, $start, strrpos($entry, '};') - $start);
+            };
+            $entry = $changes->read('module.php') ?? throw new RuntimeException('Missing module entry.');
+            $beforeRoutes = $registration($previous['module.php']);
+            if (substr_count($entry, $beforeRoutes) !== 1) {
+                throw new RuntimeException('The access or route block in module.php was customized. Keep the previous endpoints and roles.');
+            }
+            $files['module.php'] = str_replace($beforeRoutes, $registration($fresh['module.php']), $entry);
+            $nextData['generated']['module.php'] = hash('sha256', $files['module.php']);
+        }
+        foreach (['index', 'navigation'] as $name) {
+            $original = "Templates/$name.$from";
+            $form = "Templates/$name.$to";
+            if (!isset($fresh[$form])) {
+                continue;
+            }
+            $source = $changes->read($original);
+            // Refresh older generated forms only when the saved fingerprint still matches.
+            $upgrade = $name === 'index' && $source !== null && $source !== $previous[$original]
+                && in_array('boolean', array_column($next['fields'], 'type'), true)
+                && hash('sha256', $source) === ($old['generated'][$original] ?? null);
+            if (!$upgrade && $form === $original && $fresh[$form] === $previous[$original]) {
+                continue;
+            }
+            if (!$upgrade && $source !== $previous[$original]) {
+                throw new RuntimeException("$original was customized. Keep the previous screen settings.");
+            }
+            if ($form !== $original) {
+                foreach ([$form, "Templates/$name.html.twig", "Templates/$name.phtml"] as $candidate) {
+                    if ($changes->read($candidate) !== null) {
+                        throw new RuntimeException("A view already exists at $candidate.");
+                    }
+                }
+                $files[$original] = null;
+                unset($nextData['generated'][$original]);
+            }
+            $files[$form] = $fresh[$form];
+            $nextData['generated'][$form] = hash('sha256', $fresh[$form]);
+        }
         if (isset($files[$model])) {
             $nextData['generated'][$model] = hash('sha256', $files[$model]);
         }

@@ -1,0 +1,13 @@
+{% if row and linkOptions %}
+<form method="post" action="{{ url }}?id={{ row.id }}">
+    <input type="hidden" name="_token" value="{{ token }}">
+    <input type="hidden" name="_method" value="PUT">
+    <label>Related records <select name="_related">
+        {% for key, caption in linkOptions %}
+            <option value="{{ key }}">{% if linked[row.id][key] ?? false %}✓ {% endif %}{{ caption }}</option>
+        {% endfor %}
+    </select></label>
+    <button name="_link" value="attach">Attach</button>
+    <button name="_link" value="detach">Detach</button>
+</form>
+{% endif %}

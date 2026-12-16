@@ -254,6 +254,28 @@ namespaces as Twig namespaces — so `{% extends "layout.twig" %}` and
 would have resolved them, override rule included. If the two disagreed, a
 template found by one would be missing to the other.
 
+## Shared layouts across engines
+
+A page can pass rendered HTML to a layout with `extend`. The layout receives
+the page data and a separate collection of named blocks. This lets PHP pages
+use Twig layouts and Twig pages use PHP layouts.
+
+```twig
+{% set body %}<h1>{{ title }}</h1>{% endset %}
+{{ view.extend('layouts/base', {content: body})|raw }}
+```
+
+In a PHP layout, read a block with `$view->block('content')`. Missing blocks
+return `null`, so a layout can provide fallback markup.
+
+```php
+<main><?= $view->block('content') ?? '<p>Welcome</p>' ?></main>
+```
+
+Pass only rendered markup as blocks. Escape application data inside that
+markup before passing it to the layout. A normal partial rendered with
+`render` receives only its explicit data.
+
 ## What a PHP template gets
 
 Every key of the data as a local variable, plus `$view` and `$e`. Nothing else:

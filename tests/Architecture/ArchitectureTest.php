@@ -1272,7 +1272,7 @@ final class ArchitectureTest extends TestCase
         self::assertSame(
             // filter() and call() reach only the helpers modules declared in
             // module.php, by name -- never a class, never a service.
-            ['__construct', 'asset', 'call', 'data', 'escaper', 'exists', 'filter', 'get', 'has', 'local', 'render', 'withData'],
+            ['__construct', 'asset', 'block', 'call', 'data', 'escaper', 'exists', 'extend', 'filter', 'get', 'has', 'local', 'render', 'withData'],
             $methods,
             'TemplateView gained a method. Everything a template can reach is listed here on purpose.',
         );

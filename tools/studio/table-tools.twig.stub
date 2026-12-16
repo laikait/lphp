@@ -1,0 +1,2 @@
+<script type="module" src="{{ view.asset().module('@ID@', 'js/table-tools.js') }}"></script>
+<div data-table-tools data-url="{{ url }}" data-token="{{ token }}" data-methods="@METHODS@"></div>

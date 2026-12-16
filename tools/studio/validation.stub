@@ -1,0 +1,9 @@
+                $required = !empty($settings['required']) || !$nullable;
+                if (!empty($settings['requiredWhen'])) {
+                    [$depends, $expected] = explode('=', $settings['requiredWhen'], 2);
+                    $required = $required || $request->input($depends) === $expected;
+                }
+                $message = trim($settings['errorText'] ?? '');
+                if ($required && ($value === null || (is_string($value) && trim($value) === ''))) {
+                    return new JsonResponse(['error' => $message ?: "Required $name"], 422);
+                }

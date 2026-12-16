@@ -8,7 +8,7 @@ use App\Engine\Module\ModuleDiscovery;
 use App\Engine\Module\ModuleIdentity;
 use App\Engine\Module\ModulePath;
 
-foreach (['Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor','ViewDesigner'] as $service) {
+foreach (['Registry','Workspace','MappedApi','StudioMedia','RecordRules', 'Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor','ViewLibrary','ViewDesigner'] as $service) {
     require_once __DIR__ . "/$service.php";
 }
 
@@ -59,17 +59,55 @@ final class Studio
         if (in_array($action, ['exportGroup','installGroup'], true)) {
             return $this->group($input, $taken, $identities);
         }
+        $library = new ViewLibrary($this->root, $this->ids);
+        if ($action==='registry') return Registry::catalog($this->root);
+        if ($action==='assist') return (new Development($this->root))->assist($input);
+        if ($action==='projectDefaults') return Workspace::defaults($this->root,$input);
+        if ($action === 'sharedDrafts') {
+            $input['scope'] = 'builder.' . $input['scope'];
+            return Workspace::drafts($this->root, $input);
+        }
+        if ($action === 'branches') return (new Development($this->root))->branches($input);
+        if ($action === 'version' && ($input['module']===ViewLibrary::PROJECT || isset($this->ids[$input['module']]))) {
+            return Workspace::version(new Changes($this->root, $input['module']), $input);
+        }
+        if ($action === 'validateTwig') {
+            Changes::validateTwig($input['file'], $input['content']);
+            return ['valid' => true];
+        }
+        if ($action === 'viewLibrary') {
+            return $library->catalog();
+        }
+        if ($action === 'mediaPreview') {
+            $src = $library->thumbnail($input['url']);
+            return ['src'=>$src, 'revision'=>hash('sha256', base64_decode(explode(',', $src, 2)[1]))];
+        }
+        if ($action === 'saveMedia') {
+            return (new StudioMedia($this->root))->save($input);
+        }
+        if ($action === 'designSource') {
+            $engine = ViewDesigner::engine($input['engine']);
+            return ['source' => ViewDesigner::source($input['design'], $library, [], $engine)];
+        }
+        if ($action === 'previewLayout') {
+            return ['html' => $library->includeView($input['layout'], $input['sample'] ?? [], [], ['content' => '<slot></slot>'])];
+        }
+        if ($action === 'exportViews') {
+            return $library->bundle($input['name']);
+        }
         if ($action === 'renderDesign') {
-            return ['html' => ViewDesigner::render($input['design'], $input['sample'] ?? [])];
+            $library->overlay($input['drafts'] ?? []);
+            $design = isset($input['summaryColumns']) ? ViewDesigner::recordSummary($input['summaryColumns']) : $input['design'];
+            return ['html' => ViewDesigner::render($design, $input['sample'] ?? [], $library)];
         }
         if ($action === 'rename') {
             return (new Refactor($this->root, $this->ids))->run($input);
         }
         if ($action === 'list') {
-            return ['modules' => $modules, 'ids' => $this->ids, 'reserved' => $reserved, 'identities' => $identities, 'parts' => ModuleMakeCommand::PARTS, 'commands' => Development::commands(),
+            return ['defaults'=>Workspace::defaults($this->root),'modules' => $modules, 'ids' => $this->ids, 'reserved' => $reserved, 'identities' => $identities, 'parts' => ModuleMakeCommand::PARTS, 'commands' => Development::commands(),
                 'php' => PHP_VERSION, 'version' => \App\Engine\Core\Application::VERSION];
         }
-        if (in_array($action, ['command','inspect','request','database','format','logs','cache'], true)) {
+        if (in_array($action, ['workflowRuns','command','inspect','request','database','format','logs','cache'], true)) {
             $input['moduleId'] = $this->ids[$input['module'] ?? ''] ?? '';
             return (new Development($this->root))->run($input, $modules);
         }
@@ -81,6 +119,29 @@ final class Studio
             return ['manifest' => $package['manifest'], 'installed' => in_array($package['manifest']['module'], $modules, true)];
         }
         $module = $input['module'];
+        if ($module === ViewLibrary::PROJECT) {
+            $changes = new Changes($this->root, $module);
+            if ($action === 'read' && str_ends_with($input['file'], '.studio.json')) {
+                ViewLibrary::name(substr($input['file'], 0, -12));
+                $content = $changes->read($input['file']) ?? throw new RuntimeException('Layout unavailable.');
+                return ['content' => $content, 'hash' => hash('sha256', $content)];
+            }
+            if ($action === 'backups') {
+                return ['items' => $changes->revisions(), 'moves' => []];
+            }
+            if ($action !== 'generate' || !empty($input['page'])) {
+                throw new InvalidArgumentException('Choose a module to register a page.');
+            }
+            $files = match ($input['kind']) {
+                'restoreFile'=>Workspace::restore($changes,$input),
+                'installViews' => $library->installBundle($changes, $input['bundle']),
+                'templateSet' => ViewDesigner::templateSet($changes, $input, $library),
+                'design' => ViewDesigner::plan($changes, $input, $library),
+                'undo' => $changes->rollback($input['revision']),
+                default => throw new InvalidArgumentException('Unsupported project template action.'),
+            };
+            return $changes->apply(array_intersect_key($input, ['apply' => true]), $files, array_keys($files), '');
+        }
         $dir = "$this->modules/$module";
         $kind = $input['kind'] ?? '';
         if ($kind === 'duplicate' && !empty($input['from']) && $module === $input['from']) {
@@ -106,6 +167,13 @@ final class Studio
         }
         $input['moduleId'] = $new ? $id : $this->ids[$module];
         $changes = new Changes($this->root, $module);
+        if ($action === 'watchModule') {
+            $hash = hash_init('sha256');
+            foreach ($this->files($dir) as $file) {
+                hash_update($hash, $file . filemtime("$dir/$file") . ':' . filesize("$dir/$file"));
+            }
+            return ['hash'=>hash_final($hash)];
+        }
         if ($action === 'git') {
             return (new Development($this->root))->git($module);
         }
@@ -180,13 +248,75 @@ final class Studio
         }
         $replace = [];
         $ns = 'App\\Modules\\' . str_replace('/', '\\', $module);
+        if (in_array($kind, ['module','regenerate'], true)) {
+            $input = Registry::blueprint($input);
+            $links = $input['fields'] ?? [];
+            if (!empty($input['pivotLink'])) {
+                $links[] = ['relation' => $input['pivotLink']];
+            }
+            foreach ($links as $field) {
+                if (empty($field['relation'])) {
+                    continue;
+                }
+                $link = $field['relation'];
+                $target = array_search($link['id'], $this->ids, true);
+                if ($target === false || $target === $module) {
+                    throw new InvalidArgumentException('Select another installed module to link.');
+                }
+                $raw = (new Changes($this->root, $target))->read('builder.json');
+                $source = json_decode($raw ?? '{}', true, 32, JSON_THROW_ON_ERROR);
+                $display = array_column($source['fields'] ?? [], null, 'name')[$link['display']] ?? [];
+                if (empty($source['crud']) || $link['table'] !== $source['table'] || $link['soft'] !== !empty($source['soft'])
+                    || $link['split'] !== !empty($source['split']) || !($display['list'] ?? true)
+                    || !in_array($display['type'] ?? '', ['string','integer','decimal'], true)) {
+                    throw new InvalidArgumentException('Choose a listed field on the current related module.');
+                }
+            }
+        }
+        $summaryFiles = [];
+        if (in_array($kind, ['module','regenerate'], true) && isset($input['screen'])) {
+            foreach ($input['screen']['pages'] ?? [] as $page) {
+                if (!empty($page['view'])) {
+                    $library->includeView($page['view'], null, ["$module/Templates/index"]);
+                }
+            }
+            if (!empty($input['screen']['pageLayout'])) {
+                $library->includeView($input['screen']['pageLayout'], null, ["$module/Templates/index"], ['content' => '']);
+            }
+            $ref = $input['screen']['view'] ?? '';
+            if ($ref === ':summary') {
+                $columns = array_column(array_filter($input['fields'], static fn($f) => $f['list'] ?? true), 'name');
+                $summaryFiles = ViewDesigner::plan($changes, [
+                    'module' => $module, 'name' => 'record_summary', 'engine' => $input['engine'] ?? 'php',
+                    'design' => ViewDesigner::recordSummary($columns),
+                ], $library);
+                $input['screen']['view'] = '@' . $input['moduleId'] . '/record_summary';
+            } elseif ($ref !== '') {
+                $library->includeView($ref, null, ["$module/Templates/index"]);
+            }
+            if ($kind === 'regenerate' && ($input['blueprintHash'] ?? '') !== hash('sha256', $changes->read('builder.json') ?? '')) {
+                throw new RuntimeException('The module changed. Reopen the visual builder before editing.');
+            }
+        }
+        if ($kind === 'mappedApi') {
+            $mapping = $input['mapping'];
+            $input = MappedApi::route($input, $changes);
+            $kind = 'route';
+        }
         if ($kind === 'design') {
-            $files = ViewDesigner::plan($changes, $input);
+            $files = ViewDesigner::plan($changes, $input, $library);
             $replace = array_keys($files);
             if (!empty($input['page'])) {
                 $files += $this->page($input, $changes, $ns, $modules);
                 $replace[] = 'module.php';
             }
+        } elseif ($kind === 'scheduleReport') {
+            $files = WorkflowEffects::report($input, $changes, $ns);
+            $replace = ['module.php'];
+        } elseif ($kind === 'viewPage') {
+            $library->includeView($input['reference'], null, []);
+            $files = $this->page($input, $changes, $ns, $modules);
+            $replace = ['module.php'];
         } elseif ($kind === 'dependency') {
             $files = $this->dependency($input, $identities, $changes);
             $replace = array_keys($files);
@@ -206,13 +336,16 @@ final class Studio
             }
             $files = ['module.php' => Source::properties($entry, $input['values'])];
             $replace = ['module.php'];
+        } elseif ($kind === 'restoreFile') {
+            $files = Workspace::restore($changes,$input);
+            $replace = array_keys($files);
         } elseif ($kind === 'undo') {
             $files = $changes->rollback($input['revision']);
             $replace = array_keys($files);
         } elseif ($kind === 'regenerate') {
             $files = Schema::regenerate($input, $stamp, $ns, $changes);
             $blueprint = json_decode($files['builder.json'] ?? '{}', true);
-            $replace = ['builder.json', 'Http/Records.php', 'Model/' . ($blueprint['modelClass'] ?? $input['moduleId']) . '.php'];
+            $replace = ['module.php', 'builder.json', 'Http/Records.php', 'Templates/index.php', 'Templates/index.twig', 'Templates/navigation.php', 'Templates/navigation.twig', 'Model/' . ($blueprint['modelClass'] ?? $input['moduleId']) . '.php'];
         } elseif (in_array($kind, ['route','permission','translation','test'], true)) {
             if ($kind === 'route') {
                 $runtime = (new Development($this->root))->run(['action' => 'inspect'], $modules);
@@ -230,6 +363,9 @@ final class Studio
                 }
             }
             $files = Source::component($input, $changes, $ns);
+            if (isset($mapping)) {
+                $files['Http/' . $input['handler'] . '.php'] = MappedApi::handler($ns, $input, $mapping);
+            }
             $replace = $kind === 'translation' ? array_keys($files) : ['module.php'];
         } elseif ($kind === 'duplicate') {
             $from = $input['from'];
@@ -314,6 +450,7 @@ final class Studio
         } else {
             $files = $this->plan($input, $stamp);
         }
+        $files += $summaryFiles;
         if (in_array($kind, ['module','duplicate'], true) && $input['moduleId'] !== basename($module)) {
             $files[ModulePath::QUALIFIED] = '';
         }
@@ -330,14 +467,14 @@ final class Studio
 
     private function page(array $input, Changes $changes, string $ns, array $modules): array
     {
-        $view = $input['name'];
+        $view = ViewLibrary::name($input['name']);
         $path = trim($input['page']);
         if (!preg_match('~^/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$~D', $path)) {
             throw new InvalidArgumentException('Use a static page path such as /billing/summary.');
         }
-        $handler = 'Show' . str_replace(' ', '', ucwords(str_replace(['-','_'], ' ', $view))) . 'Page';
+        $handler = 'Show' . str_replace(' ', '', ucwords(str_replace(['-','_','/'], ' ', $view))) . 'Page';
         $id = $input['moduleId'];
-        $name = strtolower("$id.$view.page");
+        $name = strtolower("$id." . str_replace('/', '.', $view) . ".page");
         if ($changes->read("Http/$handler.php") !== null) {
             throw new RuntimeException("Http/$handler.php already exists. Choose another view name.");
         }
@@ -352,7 +489,8 @@ final class Studio
             'auth' => true,'openapi' => false,'rate' => '','permission' => '','module' => $input['module'],'moduleId' => $id,
         ], $changes, $ns);
         $starter = ModuleScaffold::files($id, $ns, ['http','templates'])['Http/Index.php'];
-        $files["Http/$handler.php"] = str_replace(['final class Index', "@$id/index"], ["final class $handler", "@$id/$view"], $starter);
+        $reference = $input['kind'] === 'viewPage' ? $input['reference'] : "@$id/$view";
+        $files["Http/$handler.php"] = str_replace(['final class Index', "@$id/index"], ["final class $handler", $reference], $starter);
         return $files;
     }
 
@@ -589,6 +727,13 @@ final class Studio
                 $files = Schema::crud($input, $stamp, $ns);
             } else {
                 $files = ModuleScaffold::files($id, $ns, $parts, $stamp);
+                if (isset($files['Templates/index.php']) && ViewDesigner::engine($input['engine'] ?? 'php') === 'twig') {
+                    unset($files['Templates/index.php']);
+                    $files['Templates/index.twig'] = "<h1>$id</h1>\n";
+                    if (in_array('database', $parts, true) && in_array('http', $parts, true)) {
+                        $files['Templates/index.twig'] .= "<ul>{% for row in rows %}<li>{{ row.name }}</li>{% endfor %}</ul>\n";
+                    }
+                }
             }
             $files['module.php'] = Source::metadata($files['module.php'], $input);
             if (!empty($input['crud'])) {
@@ -602,6 +747,16 @@ final class Studio
         $name = $input['name'];
         if (!ModuleScaffold::validName($kind, $name)) {
             throw new InvalidArgumentException('Use a valid component name. Classes start uppercase and seeders use lowercase.');
+        }
+        if ($kind === 'template') {
+            foreach (['php', 'twig', 'html.twig', 'phtml'] as $ext) {
+                if ((new Changes($this->root, $module))->read("Templates/$name.$ext") !== null) {
+                    throw new RuntimeException("A template named $name already exists.");
+                }
+            }
+            if (ViewDesigner::engine($input['engine'] ?? 'php') === 'twig') {
+                return ["Templates/$name.twig" => "<h1>$id</h1>\n"];
+            }
         }
         [$file, $body] = ModuleScaffold::starter($kind, $name, $id, $ns);
         return [$file => $body];

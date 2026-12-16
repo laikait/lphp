@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Jobs;
+
+use App\Engine\Core\Application;
+use App\Engine\Http\Client\Client;
+use App\Engine\Queue\Job;
+
+final class StudioWebhook implements Job
+{
+    public const STUDIO_JOB = true;
+
+    public function __construct(
+        private readonly string $destination,
+        private readonly array $event,
+        private readonly string $delivery,
+    ) {}
+
+    public function handle(Client $http, Application $app): void
+    {
+        $result = 'failed';
+        try {
+            $response = $http->publicOnly()->withoutRedirects()->timeout(8)
+                ->withHeaders(['Idempotency-Key'=>$this->delivery])
+                ->post($this->destination, $this->event);
+            if (!$response->successful()) {
+                throw new \RuntimeException('Webhook returned HTTP ' . $response->status());
+            }
+            $result = 'delivered';
+        } finally {
+            $dir = $app->basePath('system/Logs');
+            if (!is_dir($dir) && realpath(dirname($dir))===dirname($dir)) {
+                @mkdir($dir, 0750);
+            }
+            $log = "$dir/studio-workflows.jsonl";
+            if (realpath($dir)===$dir && !is_link($log)) {
+                $item = ['time'=>gmdate('c'),'module'=>__NAMESPACE__,'delivery'=>$this->delivery,
+                    'record'=>$this->event['id'],'field'=>$this->event['field'],'result'=>$result];
+                @file_put_contents($log, json_encode($item) . "\n", FILE_APPEND | LOCK_EX);
+            }
+        }
+    }
+}

@@ -14,14 +14,14 @@ use App\Engine\Template\TemplateManager;
 
 final class Records
 {
-    private const FIELDS = {{fields}};
+{{constants}}    private const FIELDS = {{fields}};
 
     public function __construct(
         private readonly ConnectionManager $connections,
         private readonly TemplateManager $templates,
         private readonly Csrf $csrf,
         private readonly \App\Engine\Storage\Storage $storage,
-    ) {}
+{{effectDeps}}{{auth}}    ) {}
 
     public function __invoke(Request $request): Response
     {
@@ -52,7 +52,7 @@ final class Records
                 if (!empty($settings['filter']) && is_string($filter) && $filter !== '') {
                     $query = $query->where($name, $filter);
                 }
-                if (!$json && !empty($settings['references'])) {
+{{lookup}}                if (!$json && !empty($settings['references'])) {
                     $options[$name] = array_column($this->connections->connection()->table($settings['references'])
                         ->select('id')->orderBy('id')->limit(500)->get(), 'id');
                 }
@@ -66,18 +66,18 @@ final class Records
                     return $group;
                 });
             }
-            $rows = $query->select('id', ...array_keys(self::FIELDS))->orderBy('id')
-                ->limit(25)->offset(($page - 1) * 25)->get();
-            if ($json) {
+            $rows = $query->select('id', ...array_keys(self::FIELDS))->orderBy({{sort}})
+                ->limit({{pageSize}})->offset(($page - 1) * {{pageSize}})->get();
+{{reports}}            if ($json) {
                 return new JsonResponse($rows);
             }
-            return (new Response($this->templates->render('@{{id}}/index', [
-                'rows' => $rows, 'fields' => self::FIELDS, 'url' => $url, 'page' => $page,
-                'token' => $this->csrf->token($request), 'options' => $options, 'filters' => $request->query(),
+{{pages}}{{loadPivot}}{{fieldDisplay}}{{repeatValues}}            return (new Response($this->templates->render('@{{id}}/index', [
+                'rows' => $rows, 'fields' => {{visibleFields}}, 'url' => $url, 'page' => $page,
+{{pageData}}{{pivotData}}{{actions}}{{repeatData}}                'token' => $this->csrf->token($request), 'options' => $options, 'filters' => $request->query(),
             ])))->withContentType('text/html');
         }
 
-        if (!$id && !$request->isMethod('POST')) {
+{{readSheet}}{{changePivot}}{{action}}        if (!$id && !$request->isMethod('POST')) {
             return new JsonResponse(['error' => 'An id is required'], 422);
         }
         if ($request->isMethod('DELETE')) {
@@ -93,7 +93,7 @@ final class Records
                 if (!($settings['editable'] ?? true)) {
                     continue;
                 }
-                if (!empty($settings['condition'])) {
+{{fieldPolicy}}                if (!empty($settings['condition'])) {
                     [$depends, $expected] = explode('=', $settings['condition'], 2);
                     if ($request->input($depends) !== $expected) {
                         continue;
@@ -101,7 +101,7 @@ final class Records
                 }
                 $value = $request->input($name, $settings['default'] ?? null);
                 $widget = $settings['widget'] ?? '';
-                if ($type === "dateTime" && is_string($value) && str_contains($value, "T")) {
+{{fieldOptions}}                if ($type === "dateTime" && is_string($value) && str_contains($value, "T")) {
                     $value = str_replace("T", " ", $value) . (strlen($value) === 16 ? ":00" : "");
                 }
                 if ($widget === 'rich' && is_string($value)) {
@@ -135,7 +135,7 @@ final class Records
                         $uploads[$value] = $upload;
                     }
                 }
-                if (!empty($settings['required']) && is_string($value) && trim($value) === '') {
+{{validation}}                if (!empty($settings['required']) && is_string($value) && trim($value) === '') {
                     return new JsonResponse(['error' => "Required $name"], 422);
                 }
                 if ($nullable && empty($settings['required']) && ($value === null || $value === '')) {
@@ -143,7 +143,7 @@ final class Records
                     continue;
                 }
                 if (!is_scalar($value) || !self::valid($type, (string) (is_bool($value) ? (int) $value : $value), $size, $scale)) {
-                    return new JsonResponse(['error' => "Invalid $name"], 422);
+                    return new JsonResponse(['error' => {{error}}"Invalid $name"], 422);
                 }
                 $text = (string) $value;
                 $measure = in_array($type, ['integer','bigInteger','decimal'], true) ? $text : mb_strlen($text);
@@ -157,11 +157,11 @@ final class Records
                 };
                 if (!$matches || (($settings['minimum'] ?? '') !== '' && $measure < $settings['minimum'])
                     || (($settings['maximum'] ?? '') !== '' && $measure > $settings['maximum'])) {
-                    return new JsonResponse(['error' => "Invalid $name"], 422);
+                    return new JsonResponse(['error' => {{error}}"Invalid $name"], 422);
                 }
-                $data[$name] = $value;
+{{checkLink}}                $data[$name] = $value;
             }
-            if ({{timestamps}}) {
+{{workflow}}            if ({{timestamps}}) {
                 $data['updated_at'] = gmdate('Y-m-d H:i:s');
                 if (!$id) {
                     $data['created_at'] = $data['updated_at'];
@@ -178,14 +178,14 @@ final class Records
             } else {
                 $id = $query->insert($data, 'id');
             }
-        } else {
+{{effectAfter}}        } else {
             return new JsonResponse(['error' => 'Invalid operation'], 405);
         }
 
         return $json ? new JsonResponse(['id' => $id]) : new RedirectResponse($url, 303);
     }
 
-    private static function valid(string $type, string $value, int $size, int $scale): bool
+{{helpers}}    private static function valid(string $type, string $value, int $size, int $scale): bool
     {
         $format = $type === 'date' ? 'Y-m-d' : 'Y-m-d H:i:s';
         return match ($type) {

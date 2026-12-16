@@ -2,13 +2,17 @@
 const panel = $('panel');
 const tools = {
     Dashboard: '▦',
+    'Visual builder': '✧',
     Search: '⌕',
     Templates: '▧',
+    Media: '▣',
     Dependencies: '⇢',
     Git: '⑂',
     Backups: '↶',
     Database: '▤',
     Routes: '⇄',
+    'Workflow runs': '↻',
+    Integrations: '⇆',
     'API client': '↗',
     Permissions: '◇',
     Translations: '文',
@@ -17,6 +21,8 @@ const tools = {
     Commands: '›_',
     Tests: '✓',
     Logs: '≡',
+    'Project settings': '⚙',
+    Extensions: '◇',
     Packages: '⬡',
 };
 for (const [name, icon] of Object.entries(tools)) {
@@ -122,6 +128,7 @@ async function dashboard() {
     bar(
         start,
         button('New module', () => build(true)),
+        button('Visual builder', () => tool('Visual builder')),
         button('CRUD wizard', () => {
             build(true);
             $('preset').value = 'CRUD';
@@ -179,6 +186,10 @@ async function tool(name, option) {
         await updateIndex();
     if ($('title').textContent !== name) return;
     if (name === 'Dashboard') return dashboard();
+    if (name === 'Visual builder') return visualBuilder(option);
+    if (name === 'Workflow runs') return workflowRuns();
+    if (name === 'Integrations') return integrationBuilder();
+    if (name === 'Media') return mediaManager();
     if (name === 'Templates') return viewDesigner(option);
     if (name === 'Git' || name === 'Backups') return moduleHistory(name === 'Git');
     if (name === 'Dependencies') {
@@ -209,6 +220,8 @@ async function tool(name, option) {
         return;
     }
     if (name === 'Commands' || name === 'Tests') return commands(name, option);
+    if (name === 'Project settings') return projectDefaults();
+    if (name === 'Extensions') return extensionPanel();
     if (name === 'Packages') return packages();
     if (name === 'Translations') return translations();
     if (name === 'Database') return database();
@@ -312,11 +325,18 @@ async function tool(name, option) {
         })
     );
     if (name === 'Routes') {
+        const listeners = article('Request lifecycle hooks');
+        grid(
+            listeners,
+            runtime.hooks.filter((h) => h.event.startsWith('dispatch.') || h.event.startsWith('request.')),
+            false
+        );
         grid(
             article('Registered routes'),
             runtime.routes.map((r) => {
                 const owner = project.modules.find((m) => project.ids[m] === r.module);
                 const actions = node('div');
+                actions.className = 'bar';
                 actions.append(button('Test', () => tool('API client', r)));
                 if (owner && index.catalog[owner]?.managedRoutes.includes(r.name)) {
                     actions.append(
@@ -469,6 +489,7 @@ async function database() {
         const cols = db.tables[table.value];
         output.replaceChildren(node('h2', 'Columns'));
         grid(output, cols, false);
+        schemaTools(output, db, module, table);
         bar(
             output,
             button('Alter table', async () => {
@@ -480,6 +501,7 @@ async function database() {
                 $('oldColumn').value = cols.find((c) => c.name !== 'id')?.name || '';
                 sync();
             }),
+            button('Import into visual builder', () => importRecordScreen(db, table.value)),
             button('Build from table', () => {
                 if (!cols.some((c) => c.name === 'id'))
                     throw new Error('An auto-incrementing id column is required.');
@@ -550,6 +572,7 @@ function client(route) {
     body.value = '{}';
     body.setAttribute('aria-label', 'JSON body');
     const result = article('Response');
+    runtimePanel(box, path);
     box.append(
         body,
         button('Send request', async () => {
@@ -1107,6 +1130,7 @@ function dependencyManager() {
 async function moduleHistory(isGit) {
     const box = article(isGit ? 'Git · local module changes' : 'Restore source backups');
     const owner = chooseModule(box);
+    if (!isGit) owner.add(new Option('Project · templates/', '@templates'));
     const output = node('div');
     box.append(output);
     async function load() {
@@ -1116,6 +1140,7 @@ async function moduleHistory(isGit) {
         if (module !== owner.value) return;
         output.replaceChildren();
         if (isGit) {
+            await gitBranches(output);
             output.append(
                 node(
                     'p',
@@ -1146,6 +1171,7 @@ async function moduleHistory(isGit) {
                 'Restoring creates a new backup. Changes that remove files require review. Roll back applied database migrations separately.'
             )
         );
+        timeline(output, module, data.items);
         for (const item of data.moves) {
             const row = article(item.backup, output);
             row.append(
