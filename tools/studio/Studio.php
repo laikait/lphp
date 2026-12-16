@@ -57,6 +57,26 @@ final class Studio
         }
         $taken = [...array_values($this->ids), ...$reserved];
         $action = $input['action'];
+        if ($action==='assemble') {
+            $group=$input['group'];
+            $items=$input['members'];
+            if (!ModulePath::valid($group) || !$items || count($items)>10) throw new InvalidArgumentException('Choose a group and one to ten modules.');
+            $files=$names=[];
+            foreach ($items as $item) {
+                $name=$item['name'];
+                if (!ModulePath::valid($name) || str_contains($name,'/') || isset($names[strtolower($name)])) throw new InvalidArgumentException('Choose unique module names.');
+                if(!empty($item['requires'])&&!isset($names[strtolower($item['requires'])])) throw new InvalidArgumentException('Choose an earlier module for this dependency.');
+                $names[strtolower($name)]=true;
+                $table=strtolower(str_replace('/','_',$group).'_'.$name);
+                $plan=$this->handle(['action'=>'generate','kind'=>'module','module'=>"$group/$name",'qualified'=>true,
+                    'table'=>$table,'fields'=>$item['fields'],'parts'=>['database','templates','http'],'test'=>true,
+                    'engine'=>$input['engine'],'screen'=>['title'=>$name,'rules'=>$item['rules']??[]],'crud'=>true,'split'=>true,
+                    'requires'=>!empty($item['requires']) ? ModulePath::id("$group/".$item['requires'],true).' *':'']);
+                foreach ($plan['files'] as $key=>$body) $files["$name/$key"]=$body;
+            }
+            $archive=Packages::export($group,$files,true)['archive'];
+            return ['archive'=>$archive]+$this->group(['action'=>'installGroup','archive'=>$archive,'group'=>$group],$taken,$identities);
+        }
         if (in_array($action, ['exportGroup','installGroup'], true)) {
             return $this->group($input, $taken, $identities);
         }
@@ -108,7 +128,7 @@ final class Studio
             return ['studioVersion'=>self::VERSION,'defaults'=>Workspace::defaults($this->root),'modules' => $modules, 'ids' => $this->ids, 'reserved' => $reserved, 'identities' => $identities, 'parts' => ModuleMakeCommand::PARTS, 'commands' => Development::commands(),
                 'php' => PHP_VERSION, 'version' => \App\Engine\Core\Application::VERSION];
         }
-        if (in_array($action, ['workflowRuns','command','inspect','request','database','format','logs','cache'], true)) {
+        if (in_array($action, ['dataView','workflowRuns','command','inspect','request','database','format','logs','cache'], true)) {
             $input['moduleId'] = $this->ids[$input['module'] ?? ''] ?? '';
             return (new Development($this->root))->run($input, $modules);
         }
@@ -206,6 +226,7 @@ final class Studio
             }
             return ['languages' => $langs];
         }
+        if ($action === 'releaseReport') return $this->releaseReport($input,$identities);
         if ($action === 'export') {
             $files = $this->sources($module);
             return Packages::export($module, $files);
@@ -311,6 +332,9 @@ final class Studio
                 $files += $this->page($input, $changes, $ns, $modules);
                 $replace[] = 'module.php';
             }
+        } elseif ($kind === 'scheduleBatch') {
+            $files = WorkflowEffects::batch($input, $changes, $ns);
+            $replace=['module.php'];
         } elseif ($kind === 'scheduleReport') {
             $files = WorkflowEffects::report($input, $changes, $ns);
             $replace = ['module.php'];
@@ -646,6 +670,67 @@ final class Studio
             throw new RuntimeException('Empty group.');
         }
         return (new Changes($this->root, $group))->apply(array_intersect_key($input, ['apply' => true]), $files, [], '');
+    }
+
+    private function releaseReport(array $input, array $identities): array
+    {
+        $module = $input['module'];
+        $metadata = $versions = $checks = [];
+        foreach ($this->ids as $path=>$id) {
+            $data = Packages::metadata((new Changes($this->root,$path))->read('module.php'));
+            foreach ([$id,...($identities[$path]['aliases']??[])] as $alias) {
+                $metadata[$alias]=$data;
+                $versions[$alias]=$data['version'];
+            }
+        }
+        $check=static function(string $title, callable $run) use (&$checks):void {
+            try {
+                $checks[]=['check'=>$title,'result'=>'Pass','details'=>$run()];
+            } catch (Throwable $e) {
+                $checks[]=['check'=>$title,'result'=>'Failed','details'=>$e->getMessage()];
+            }
+        };
+        $check('Local PHP',static function(){
+            foreach(['intl','mbstring','pdo','zip'] as $extension) {
+                if(!extension_loaded($extension))throw new RuntimeException("Missing $extension");
+            }
+            return PHP_VERSION;
+        });
+        $id=$this->ids[$module];
+        $check('Requirements',static function()use($metadata,$versions,$id){
+            $seen=$stack=[];
+            $visit=static function($key)use(&$visit,&$seen,&$stack,$metadata,$versions){
+                if(isset($stack[$key]))throw new RuntimeException("Dependency cycle at $key");
+                if(isset($seen[$key]))return;
+                $stack[$key]=true;
+                Packages::check($metadata[$key],$versions,false,$key);
+                foreach($metadata[$key]['dependencies'] as $dep=>$constraint)$visit($dep);
+                unset($stack[$key]);
+                $seen[$key]=true;
+            };
+            $visit($id);
+            return implode(' → ',array_keys($seen));
+        });
+        $files=$this->sources($module);
+        $check('Source',function()use($module,$versions,$files){
+            $entry=$this->index([$module],null,array_keys($versions))['catalog'][$module];
+            if($entry['problems'])throw new RuntimeException(implode(', ',$entry['problems']));
+            foreach($files as $name=>$body)if(str_ends_with($name,'.twig'))Changes::validateTwig($name,$body);
+            return count($files).' source files';
+        });
+        $check('Runtime',function(){
+            $runtime=(new Development($this->root))->run(['action'=>'inspect'],array_keys($this->ids));
+            return count($runtime['routes']).' registered routes';
+        });
+        $ready=!in_array('Failed',array_column($checks,'result'),true);
+        $digest=hash('sha256',serialize([$files,$versions]));
+        $result=compact('checks','ready','digest','module')+['version'=>$versions[$id],'studio'=>self::VERSION,'framework'=>\App\Engine\Core\Application::VERSION];
+        if ($ready && !empty($input['build'])) {
+            $package=Packages::export($module,$files);
+            Packages::unpack($package['archive']);
+            $result['archive']=$package['archive'];
+        }
+        return $result;
     }
 
     private function sources(string $module): array

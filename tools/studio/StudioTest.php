@@ -704,6 +704,64 @@ PHP);
         }
     }
 
+    public function test_application_package_preserves_dependencies_and_locked_approvals(): void
+    {
+        $item=['name'=>'Orders','fields'=>[
+            ['name'=>'title','type'=>'string','size'=>60],
+            ['name'=>'approval','type'=>'string','size'=>80,'widget'=>'select','editable'=>false,'choices'=>'Pending,Approved','default'=>'Pending'],
+        ],'rules'=>[['event'=>'button','role'=>'manager','label'=>'Approve','approval'=>true,'target'=>'approval','when'=>'approval','equals'=>'Pending','value'=>'Approved']]];
+        $group='Commerce';
+        $plan=$this->studio->handle(['action'=>'assemble','group'=>$group,'members'=>[$item,['name'=>'Clients','requires'=>'Orders']+$item],'engine'=>'twig']);
+        self::assertDirectoryDoesNotExist("$this->root/modules/Commerce");
+        self::assertStringContainsString('Commerce_Orders',$plan['files']['Clients/module.php']);
+        self::assertStringContainsString('Action access denied',$plan['files']['Orders/Http/Records.php']);
+        $this->studio->handle(['action'=>'installGroup','group'=>$group,'archive'=>$plan['archive'],'apply'=>$plan['apply']]);
+        self::assertFileExists("$this->root/modules/Commerce/Orders/Templates/index.twig");
+        self::assertSame('Commerce_Clients',$this->studio->handle(['action'=>'list'])['ids']['Commerce/Clients']);
+    }
+
+    public function test_queries_and_bounded_scheduled_transitions(): void
+    {
+        require_once __DIR__.'/Explorer.php';
+        require_once __DIR__.'/DataWorkbench.php';
+        $manager=new ConnectionManager([App\Engine\Database\ConnectionConfig::of('test','sqlite::memory:')],'test');
+        $db=$manager->connection();
+        $db->execute('CREATE TABLE sample_items (id INTEGER PRIMARY KEY, owner INTEGER, state TEXT, price INTEGER, quantity INTEGER, password TEXT)');
+        $db->execute('CREATE TABLE teams (id INTEGER PRIMARY KEY, title TEXT)');
+        $db->execute("INSERT INTO teams VALUES (1,'Sales')");
+        $db->execute("INSERT INTO sample_items VALUES (1,1,'Open',12,2,NULL),(2,1,'Open',8,3,NULL),(3,1,'Closed',7,5,NULL)");
+        $plan=['table'=>'sample_items','join'=>'teams','left'=>'sample_items.owner','right'=>'teams.id','columns'=>['teams.title'],
+            'aggregate'=>'SUM','operation'=>'*','measure'=>'sample_items.price','operand'=>'sample_items.quantity',
+            'filters'=>[['column'=>'sample_items.state','op'=>'=','value'=>'Open']]];
+        $result=DataWorkbench::run($db,$plan);
+        self::assertSame([['teams.title'=>'Sales','SUM'=>48]],$result['rows']);
+        self::assertStringNotContainsString('Open',$result['sql']);
+        $fields=[['name'=>'state','type'=>'string','size'=>40,'widget'=>'select','choices'=>'Open,Closed']];
+        $this->generate(['fields'=>$fields,'table'=>'sample_items','parts'=>['database','http','templates'],'crud'=>true]);
+        $this->generate(['kind'=>'scheduleBatch','column'=>'state','from'=>'Open','to'=>'Closed','limit'=>1,'cron'=>'0 8 * * *','job'=>'CloseBatch']);
+        require "$this->root/modules/StudioExample/Jobs/CloseBatch.php";
+        $hooks=new App\Engine\Hook\HookEngine();
+        (new App\Modules\StudioExample\Jobs\CloseBatch())->handle($manager,$hooks);
+        self::assertSame(1,$db->table('sample_items')->where('state','Open')->count());
+        self::assertSame(1,$hooks->didCount('studio.sample_items.CloseBatch'));
+        $this->expectException(InvalidArgumentException::class);
+        DataWorkbench::run($db,['columns'=>['sample_items.password']]+$plan);
+    }
+
+    public function test_navigation_uses_explicit_permission_flags(): void
+    {
+        $design=['blocks'=>[['type'=>'Menu','navigation'=>'Sidebar','links'=>[
+            ['label'=>'Home','url'=>'/'],['label'=>'Staff','url'=>'/staff','permission'=>'staff.view'],
+        ]]]];
+        self::assertStringNotContainsString('Staff',ViewDesigner::render($design,[]));
+        self::assertStringContainsString('Staff',ViewDesigner::render($design,['permissions'=>['staff.view'=>true]]));
+        foreach(['php','twig'] as $engine){
+            $input=['action'=>'generate','kind'=>'design','module'=>'@templates','name'=>'client/menu_'.$engine,'engine'=>$engine,'design'=>$design];
+            $plan=$this->studio->handle($input);
+            self::assertStringContainsString('staff.view',$plan['files']["client/menu_$engine.$engine"]);
+        }
+    }
+
     private function generate(array $options): array
     {
         $request = $options + ['action' => 'generate', 'module' => 'StudioExample', 'kind' => 'module', 'parts' => []];

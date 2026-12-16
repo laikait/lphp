@@ -46,6 +46,68 @@ The editor bundle is included. Node is only needed to rebuild it or run the
 browser tests. ZIP operations require PHP's ZipArchive. The PHP parser,
 formatter and test runner come from the Composer development installation.
 
+## Build a sample application
+
+1. Open **Application builder** and keep the Commerce example. Contacts is
+   independent and Orders requires Contacts. Each starter gets a qualified
+   ID, a table, CRUD screens and a boot test. Dependencies control load
+   order. Add foreign keys separately.
+2. Enter `manager,director` for Orders under **Approval roles in order**.
+   Review the PHP or Twig output, then choose **Install group**. This only
+   creates new groups. Verify your configured module paths include the new
+   directory and preview migrations before applying them.
+3. Assign the roles and the corresponding update capability in your
+   application. Each approval advances the read-only approval field to the
+   next stage. Rejection ends the chain. The same helper is available when
+   creating a screen in **Visual builder**. Use conditional rules to branch
+   on other fields.
+4. In **Scheduled workflows**, select Orders and change an editable choice
+   such as Draft to Pending on a UTC schedule. Each run updates at most
+   500 matching rows in ID order and fires a per-record hook named
+   `studio.<table>.<job>`. Schedule the worker and queue in your environment.
+   These jobs write directly to the database and skip form effects. Protected
+   approval columns cannot be batch targets.
+
+### Queries and live dashboards
+
+Use **Query builder** against a development database. Select a base table,
+optionally join a second table, and pick grouping columns. For example,
+group Orders by status and choose SUM of unit price multiplied by quantity.
+Add filters and run the query. Inspect the SQL and download the results.
+The preview limits output to 100 rows. Division by zero produces NULL.
+
+Choose a table, KPI or bars and pin it to **Live dashboard**. The KPI uses
+the last column of the first row. Bars use the first column for labels and
+the magnitude of the last for lengths. Reorder widgets by dragging or using
+Earlier and Later. A dashboard holds 12 widgets. Refresh manually or every
+minute. Studio stores query definitions and filter values in project
+snapshots and reads fresh results from the default connection. Avoid
+sensitive data. These tools operate in Studio with developer database access.
+
+### Shared styles and navigation
+
+In **Templates**, enable **Alignment guides** to see the percentage ruler.
+Use **Project symbols and styles** for reusable layer and page style presets.
+These copy settings when inserted. Insert a linked partial to share future
+content changes across designs. Choose the Menu layer for a horizontal menu,
+sidebar or breadcrumbs. An optional capability such as `orders.view` checks
+the boolean entry of the same name in the controller-provided `permissions`
+map. Missing entries hide restricted links. Enforce access on the route too.
+
+### Tests and release preparation
+
+In **Test studio**, select API to run a local guest GET and compare status
+and response text. The preview uses the first 200 KB of the response.
+For browser, form and workflow tests, arrange steps and download the
+Playwright spec. Run with `@playwright/test`, a configured baseURL and
+test identity in a disposable application. Submissions can change data.
+
+**Release preparation** checks the local PHP environment, declared package
+dependencies, source and application boot. Download the report and build a
+module ZIP for installation through Packages. Provision dependencies, review
+configuration and test migrations on the target separately. Studio never
+publishes the ZIP.
+
 ## Choose PHP or Twig
 
 New designs, template sets and HTML forms start with **Twig**. Open

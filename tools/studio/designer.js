@@ -278,6 +278,7 @@ async function viewDesigner(option) {
     const controls = bar(sheet);
     const size = field(controls, 'Preview', 'Desktop', ['Desktop', 'Tablet', 'Mobile']);
     const snap = field(controls, 'Resize grid', 'Free', ['Free', '4 columns', '8 columns', '12 columns']);
+    const guides = field(controls, 'Alignment guides', false, null, 'checkbox');
     const density = field(controls, 'Spacing', 'Comfortable', ['Comfortable', 'Compact']);
     const color = field(controls, 'Accent', '#3455cf', null, 'color');
     const themePanel = node('details');
@@ -302,7 +303,21 @@ async function viewDesigner(option) {
         };
     const canvas = node('div');
     canvas.className = 'viewCanvas';
-    sheet.append(canvas);
+    const ruler = node('div');
+    ruler.className = 'studioRuler';
+    ruler.hidden = true;
+    sheet.append(ruler, canvas);
+    const updateGuides = () => {
+        ruler.hidden = !guides.checked;
+        const count = parseInt(snap.value) || 10;
+        ruler.replaceChildren(
+            ...Array.from({ length: count }, (_, i) => node('span', Math.round((i * 100) / count) + '%'))
+        );
+        ruler.style.maxWidth = canvas.style.maxWidth;
+        canvas.style.setProperty('--guide-size', 100 / count + '%');
+        canvas.classList.toggle('guided', guides.checked);
+    };
+    guides.onchange = snap.onchange = updateGuides;
     const feedback = node('p');
     sheet.append(feedback);
     const sample = node('textarea');
@@ -822,6 +837,7 @@ async function viewDesigner(option) {
         const ticket = ++seq;
         canvas.style.maxWidth =
             size.value === 'Mobile' ? '360px' : size.value === 'Tablet' ? '768px' : '100%';
+        updateGuides();
         clearTimeout(timer);
         timer = setTimeout(async () => {
             try {
@@ -834,7 +850,7 @@ async function viewDesigner(option) {
                 if (ticket !== seq) return;
                 const root = canvas.shadowRoot || canvas.attachShadow({ mode: 'open' });
                 root.innerHTML =
-                    '<style>.layerResize::before{content:"↔"}[data-block]{cursor:pointer;position:relative;outline-offset:4px}[data-block]:hover{outline:1px dashed #426ce3}[data-block].chosen{outline:2px solid #426ce3}</style>' +
+                    '<style>:host(.guided)::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,#3262eb66 1px,transparent 1px);background-size:var(--guide-size) 100%;z-index:5}.layerResize::before{content:"↔"}[data-block]{cursor:pointer;position:relative;outline-offset:4px}[data-block]:hover{outline:1px dashed #426ce3}[data-block].chosen{outline:2px solid #426ce3}</style>' +
                     html;
                 root.onclick = (e) => e.preventDefault();
                 for (const el of root.querySelectorAll('[data-block]')) {
@@ -1312,6 +1328,24 @@ async function viewDesigner(option) {
         preview();
     };
     await choices(option?.view);
+    await designShelf(
+        rail,
+        () => design,
+        () => items()[selected],
+        (block) => {
+            remember();
+            items().splice(++selected, 0, block);
+            draw();
+            journal.schedule();
+        },
+        (style) => {
+            remember();
+            Object.assign(design, style);
+            draw();
+            journal.schedule();
+        },
+        library
+    );
     if (option?.definition) {
         const entry = option.definition;
         if (entry.theme) design.theme = structuredClone(entry.theme);

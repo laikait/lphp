@@ -69,6 +69,12 @@ try {
     });
     await page.goto(url);
     await page.waitForSelector('.cards');
+    await page.click('[data-tool="Application builder"]');
+    await page.getByLabel('Approval roles in order').last().fill('manager,director');
+    await page.getByText('Review application', { exact: true }).click();
+    await page.waitForSelector('#apply');
+    assert.match(await page.locator('#diff').innerText(), /Orders/);
+    await page.click('#cancel');
     await page.click('#new');
     for (const width of [390, 820, 1400]) {
         await page.setViewportSize({ width, height: 940 });
@@ -179,6 +185,16 @@ try {
         }
         assert.deepEqual(issues, []);
     }
+    await page.click('[data-tool="Query builder"]');
+    await page.getByLabel('Base table').selectOption('products');
+    await page.getByLabel('Presentation').selectOption('KPI');
+    await page.getByText('Pin to dashboard', { exact: true }).click();
+    await page.locator('.studioWidgets meter, .studioWidgets h2').first().waitFor();
+    await page.locator('.studioWidgets').getByText('Remove', { exact: true }).click();
+    await page.getByText('Pin a query to add the first widget.').waitFor();
+    await page.click('[data-tool="Release preparation"]');
+    await page.getByText('Run readiness checks', { exact: true }).click();
+    await page.getByText('Build release ZIP', { exact: true }).waitFor();
     await page.click('[data-tool="Database"]');
     await page.getByLabel('sqlite · table').selectOption('products');
     await page.getByRole('button', { name: 'Browse records' }).click();

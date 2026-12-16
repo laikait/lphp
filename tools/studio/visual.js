@@ -757,8 +757,9 @@ async function visualBuilder(owner) {
                 line,
                 'Set field',
                 rule.target,
-                targets.map((f) => f.name)
+                rule.approval ? [rule.target] : targets.map((f) => f.name)
             );
+            if (rule.approval) target.disabled = when.disabled = true;
             target.onchange = () => {
                 rule.target = target.value;
                 delete rule.otherwise;
@@ -769,7 +770,7 @@ async function visualBuilder(owner) {
                 line,
                 'To value',
                 rule.value,
-                values(targets.find((f) => f.name === rule.target))
+                values(fields.find((f) => f.name === rule.target))
             );
             value.onchange = () => (rule.value = value.value);
             if (rule.when && rule.event !== 'button') {
@@ -850,6 +851,18 @@ async function visualBuilder(owner) {
             button('Add workflow', () => add('create')),
             button('Add action button', () => add('button'))
         );
+        if (!owner && !fields.some((f) => f.name === 'approval')) {
+            const chain = bar(logic);
+            const roles = field(chain, 'Approvers in order', 'manager,director');
+            chain.append(
+                button('Add approval chain', () => {
+                    const approval = approvalChain(roles.value);
+                    fields.push(approval.field);
+                    rules.push(...approval.rules);
+                    draw();
+                })
+            );
+        }
         flowDiagram(logic, rules, drawRules);
     }
     function draw() {
@@ -1302,7 +1315,7 @@ async function visualBuilder(owner) {
                     branch: pass ? 'Match' : 'Otherwise',
                     field: rule.target,
                     before: el?.type === 'checkbox' ? Number(el.checked) : el?.value,
-                    after: !el || el.disabled || !next ? 'Skipped' : next,
+                    after: !el || (el.disabled && !rule.approval) || !next ? 'Skipped' : next,
                     effects: pass
                         ? [
                               rule.hook && 'Event',
@@ -1314,7 +1327,7 @@ async function visualBuilder(owner) {
                               .join(', ')
                         : '',
                 });
-                if (!el || el.disabled || !next) continue;
+                if (!el || (el.disabled && !rule.approval) || !next) continue;
                 if (el.type === 'checkbox') el.checked = next === '1';
                 else el.value = next;
                 changes.push(rule.target + ' → ' + next);

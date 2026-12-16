@@ -2,6 +2,12 @@
 const panel = $('panel');
 const tools = {
     Dashboard: '▦',
+    'Application builder': '⬡',
+    'Query builder': '⌕',
+    'Live dashboard': '▥',
+    'Scheduled workflows': '◷',
+    'Test studio': '✓',
+    'Release preparation': '⇧',
     'Visual builder': '✧',
     Search: '⌕',
     Templates: '▧',
@@ -199,6 +205,11 @@ async function tool(name, option) {
     if (name === 'Dashboard' || name === 'Inspector' || name === 'Database' || name === 'Routes')
         await updateIndex();
     if ($('title').textContent !== name) return;
+    if (name === 'Application builder') return applicationBuilder();
+    if (name === 'Scheduled workflows') return batchBuilder();
+    if (name === 'Query builder' || name === 'Live dashboard') return analytics(name === 'Live dashboard');
+    if (name === 'Test studio') return testStudio();
+    if (name === 'Release preparation') return prepareRelease();
     if (name === 'Dashboard') return dashboard();
     if (name === 'Visual builder') return visualBuilder(option);
     if (name === 'Workflow runs') return workflowRuns();

@@ -220,11 +220,28 @@ function canvasEditing(el, b, selected, remember, commit, device, columns) {
 }
 
 function menuInspector(inspector, b, remember, draw, preview) {
+    const variant = field(inspector, 'Navigation layout', b.navigation || 'Menu', [
+        'Menu',
+        'Sidebar',
+        'Breadcrumbs',
+    ]);
+    variant.onchange = () => {
+        remember();
+        b.navigation = variant.value;
+        preview();
+    };
+    inspector.append(
+        node(
+            'p',
+            'Optional capability names use the permissions map supplied by the controller. Keep authorization on the route.'
+        )
+    );
     for (const [i, link] of b.links.entries()) {
         const row = bar(inspector);
         for (const [key, label] of [
             ['label', 'Link label'],
             ['url', 'Link path'],
+            ['permission', 'Visible with permission'],
         ]) {
             const input = field(row, label, link[key]);
             input.onfocus = remember;

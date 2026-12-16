@@ -369,12 +369,29 @@ final class ViewDesigner
         if (!$links || count($links) > 32) {
             throw new InvalidArgumentException('Add one to 32 navigation links.');
         }
-        $html = '<nav aria-label="' . str_replace('{', '&#123;', self::escape($block['label'] ?? 'Navigation')) . '" style="display:flex;flex-wrap:wrap;gap:16px">';
+        $variant=$block['navigation']??'Menu';
+        $direction=$variant==='Sidebar'?'flex-direction:column;':'';
+        $html = '<nav aria-label="' . str_replace('{', '&#123;', self::escape($block['label'] ?? 'Navigation')) . '" style="display:flex;flex-wrap:wrap;gap:16px;' . $direction . '">';
         foreach ($links as $link) {
             if (!preg_match('~^/(?!/)[a-zA-Z0-9./_?&=#%-]*$~D', $link['url']) || trim($link['label']) === '') {
                 throw new InvalidArgumentException('Give each menu link a label and a local path.');
             }
-            $html .= '<a href="' . self::escape($link['url']) . '">' . self::text($link['label'], $sample, $twig) . '</a>';
+            $item='<a href="' . self::escape($link['url']) . '">' . self::text($link['label'], $sample, $twig) . '</a>';
+            $permission=$link['permission']??'';
+            if ($permission!=='') {
+                \App\Engine\Auth\Capability::of($permission);
+                if ($sample!==null) {
+                    if (empty($sample['permissions'][$permission])) continue;
+                } elseif ($twig) {
+                    $item="{% if view.data()['permissions']['$permission'] ?? false %}".$item.'{% endif %}';
+                } else {
+                    $item="<?php if (!empty(\$permissions['$permission'])): ?>".$item.'<?php endif ?>';
+                }
+            }
+            $html.=$item;
+        }
+        if ($variant==='Breadcrumbs') {
+            $html='<style>nav[data-trail] > a + a::before {content:"/"; margin-right:1em}</style>'.str_replace('<nav ', '<nav data-trail ', $html);
         }
         return $html . '</nav>';
     }

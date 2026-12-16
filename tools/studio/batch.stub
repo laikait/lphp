@@ -1,0 +1,26 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Jobs;
+
+use App\Engine\Database\ConnectionManager;
+use App\Engine\Hook\HookEngine;
+use App\Engine\Queue\Job;
+
+final class {{class}} implements Job
+{
+    public const STUDIO_JOB = true;
+
+    public function handle(ConnectionManager $db, HookEngine $hooks): void
+    {
+        $table = $db->connection()->table({{table}});
+        $matching = $table->where({{column}}, {{from}});
+{{filter}}        foreach ($matching->select('id')->orderBy('id')->limit({{limit}})->get() as $row) {
+            $affected = $matching->where('id', $row['id'])->update([{{column}} => {{to}}{{timestamp}}]);
+            if ($affected) {
+                $hooks->do({{event}}, $row['id'], {{from}}, {{to}});
+            }
+        }
+    }
+}

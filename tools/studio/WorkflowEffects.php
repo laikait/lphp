@@ -4,6 +4,32 @@ declare(strict_types=1);
 
 final class WorkflowEffects
 {
+    public static function batch(array $input, Changes $changes, string $ns): array
+    {
+        $config = json_decode($changes->read('builder.json') ?? '{}', true, 32, JSON_THROW_ON_ERROR);
+        $key = $input['column'];
+        $field = array_column($config['fields'] ?? [], null, 'name')[$key] ?? [];
+        $states = array_map('trim', explode(',', $field['choices'] ?? ''));
+        if (empty($config['crud']) || !preg_match('/^[a-z][a-z0-9_]*$/D', $config['table']) ||
+            !preg_match('/^[A-Z][A-Za-z0-9]{0,55}Batch$/D', $input['job']) ||
+            !in_array($field['widget'] ?? '', ['select','radio'], true) || !($field['editable'] ?? true) || !empty($field['writeRole']) ||
+            $input['from'] === $input['to'] || !in_array($input['from'], $states, true) || !in_array($input['to'], $states, true)) {
+            throw new InvalidArgumentException('Choose a class ending in Batch and two distinct states on an editable choice field.');
+        }
+        $cron = new \App\Engine\Scheduler\CronExpression(trim($input['cron']));
+        $tokens = ['{{class}}' => $input['job'],'{{ns}}' => $ns,'{{table}}' => var_export($config['table'], true),
+            '{{event}}' => var_export('studio.' . $config['table'] . '.' . $input['job'], true),
+            '{{timestamp}}' => !empty($config['timestamps']) ? ", 'updated_at' => gmdate('Y-m-d H:i:s')" : '',
+            '{{filter}}' => !empty($config['soft']) ? "        \$matching = \$matching->whereNull('deleted_at');\n" : '',
+            '{{limit}}' => (string) max(1, min(500, (int) $input['limit'])),
+            '{{cron}}' => var_export((string) $cron, true),'{{zone}}' => "'UTC'"];
+        foreach (['column','from','to'] as $key) {
+            $tokens['{{' . $key . '}}'] = var_export($input[$key], true);
+        }
+        return ['module.php' => Source::append($changes->read('module.php'), strtr(file_get_contents(__DIR__ . '/schedule.stub'), $tokens)),
+            'Jobs/' . $input['job'] . '.php' => strtr(file_get_contents(__DIR__ . '/batch.stub'), $tokens)];
+    }
+
     public static function report(array $input, Changes $changes, string $ns): array
     {
         $config = json_decode($changes->read('builder.json') ?? '{}', true, 32, JSON_THROW_ON_ERROR);
@@ -28,13 +54,13 @@ final class WorkflowEffects
             }
             $filter .= '        $query = $query->where(' . var_export($key, true) . ', ' . var_export($input['value'], true) . ');' . "\n";
         }
-        $tokens = ['{{class}}'=>$job,'{{ns}}'=>$ns,'{{table}}'=>var_export($table, true),
-            '{{event}}'=>var_export("studio.$table.$job", true), '{{email}}'=>var_export($email,true),
-            '{{title}}'=>var_export("$job totals",true),'{{filter}}'=>$filter,
-            '{{cron}}'=>var_export((string) $cron,true),'{{zone}}'=>var_export($zone->getName(),true)];
+        $tokens = ['{{class}}' => $job,'{{ns}}' => $ns,'{{table}}' => var_export($table, true),
+            '{{event}}' => var_export("studio.$table.$job", true), '{{email}}' => var_export($email, true),
+            '{{title}}' => var_export("$job totals", true),'{{filter}}' => $filter,
+            '{{cron}}' => var_export((string) $cron, true),'{{zone}}' => var_export($zone->getName(), true)];
         $schedule = strtr(file_get_contents(__DIR__ . '/schedule.stub'), $tokens);
-        return ['module.php'=>Source::append($changes->read('module.php'), $schedule),
-            "Jobs/$job.php"=>strtr(file_get_contents(__DIR__ . '/report.stub'), $tokens)];
+        return ['module.php' => Source::append($changes->read('module.php'), $schedule),
+            "Jobs/$job.php" => strtr(file_get_contents(__DIR__ . '/report.stub'), $tokens)];
     }
 
     public static function tokens(array $rules): array
@@ -43,7 +69,7 @@ final class WorkflowEffects
         foreach ($rules as $rule) {
             if (($rule['webhook'] ?? '') !== '') {
                 $url = $rule['webhook'];
-                if (strlen($url)>512 || !filter_var($url,FILTER_VALIDATE_URL) || !preg_match('~^https://[a-zA-Z0-9.-]+(?:/[a-zA-Z0-9_./%-]*)?$~D',$url)) {
+                if (strlen($url) > 512 || !filter_var($url, FILTER_VALIDATE_URL) || !preg_match('~^https://[a-zA-Z0-9.-]+(?:/[a-zA-Z0-9_./%-]*)?$~D', $url)) {
                     throw new InvalidArgumentException('Use a public HTTPS webhook URL without credentials, query or fragment.');
                 }
                 $webhook = true;
@@ -109,10 +135,10 @@ CODE;
 CODE;
         }
         return [
-            '{{effectDeps}}'=>$deps,
-            '{{effectInit}}'=>$after ? '            $effects = [];' . "\n" : '',
-            '{{effectMatch}}'=>$after ? '                    $effects[] = $rule;' . "\n" : '',
-            '{{effectAfter}}'=>$after ? '            foreach ($effects as $effect) {' . "\n" . $after . "            }\n" : '',
+            '{{effectDeps}}' => $deps,
+            '{{effectInit}}' => $after ? '            $effects = [];' . "\n" : '',
+            '{{effectMatch}}' => $after ? '                    $effects[] = $rule;' . "\n" : '',
+            '{{effectAfter}}' => $after ? '            foreach ($effects as $effect) {' . "\n" . $after . "            }\n" : '',
         ];
     }
 }

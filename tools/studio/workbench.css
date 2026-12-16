@@ -796,3 +796,9 @@ dialog.designPreview {
     outline: 3px solid #608bfa;
     outline-offset: 3px;
 }
+.studioWidgets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.studioWidgets article{min-width:0}
+.studioWidgets meter{display:block;width:100%;height:1.2em}
+.studioRuler {display:flex; margin:12px auto 0; font:11px monospace; overflow:hidden}
+.studioRuler span{flex:1; border-left:1px solid currentColor; padding:3px;min-width:0}
+.viewCanvas.guided{position:relative}

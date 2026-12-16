@@ -74,6 +74,11 @@ try {
                 $data['services'][] = ['service' => $name, 'lifetime' => isset($instances[$name]) ? 'instance' : ($bindings[$name]['shared'] ? 'singleton' : 'transient')];
             }
             break;
+        case 'dataView':
+            require_once __DIR__.'/DataWorkbench.php';
+            $connection=$db->connection();
+            $data=isset($input['plan']) ? DataWorkbench::run($connection,$input['plan']) : ['tables'=>DataWorkbench::catalog(Explorer::browse($connection,[])['tables'])];
+            break;
         case 'database':
             $data = Explorer::browse($db->connection(), $input);
             break;

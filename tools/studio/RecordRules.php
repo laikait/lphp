@@ -64,7 +64,9 @@ final class RecordRules
                 default => [],
             };
             $when = $rule['when'] ?? '';
-            if (!in_array($rule['value'], $allowed, true) || $rule['value'] === '' || !($field['editable'] ?? true)
+            $approval = !empty($rule['approval']) && $rule['event']==='button' && $when===$rule['target']
+                && !empty($rule['role']) && ($field['editable']??true)===false && in_array($rule['equals']??'', $allowed,true);
+            if (!in_array($rule['value'], $allowed, true) || $rule['value'] === '' || (!$approval && !($field['editable'] ?? true))
                 || !empty($field['condition']) || ($when !== '' && (!isset($fields[$when]) || !is_string($rule['equals']) || $rule['equals'] === ''))) {
                 throw new InvalidArgumentException('Choose an unconditional choice, checkbox or switch field, a valid value and a complete condition.');
             }
