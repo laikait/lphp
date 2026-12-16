@@ -28,3 +28,4 @@ return static function (ModuleContext $module): void {
         $routes->delete('/forms', FormGallery::class)->name('forms.delete');
     });
 };
+

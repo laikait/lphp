@@ -6,6 +6,7 @@ namespace App\Engine\Migration;
 
 use App\Engine\Database\Connection;
 use App\Engine\Database\Structure\Table;
+use App\Engine\Module\ModuleRegistry;
 
 /**
  * Which migrations have run on a connection: one row each, in a table of the
@@ -18,9 +19,13 @@ use App\Engine\Database\Structure\Table;
  */
 final class MigrationRepository
 {
+    /** @var array<string,string> */
+    private array $physical = [];
+
     public function __construct(
         private readonly Connection $connection,
         private readonly string $table,
+        private readonly ?ModuleRegistry $registry = null,
     ) {}
 
     public function exists(): bool
@@ -51,11 +56,21 @@ final class MigrationRepository
             return [];
         }
 
+        $this->physical = [];
         $ran = [];
 
         foreach ($this->connection->table($this->table)->select('migration', 'module', 'batch', 'position')->orderBy('position')->get() as $row) {
-            $ran[(string) $row['migration']] = [
-                'module' => (string) $row['module'],
+            $module = (string) $row['module'];
+            $canonical = $this->registry?->canonical($module) ?? $module;
+            $stored = (string) $row['migration'];
+            $key = $canonical !== $module && \str_starts_with($stored, $module . ':')
+                ? $canonical . \substr($stored, \strlen($module)) : $stored;
+            if (isset($ran[$key])) {
+                throw new \RuntimeException("Conflicting migration records for $key.");
+            }
+            $this->physical[$key] = $stored;
+            $ran[$key] = [
+                'module' => $canonical,
                 'batch' => (int) $row['batch'],
                 'position' => (int) $row['position'],
             ];
@@ -77,6 +92,6 @@ final class MigrationRepository
 
     public function forget(string $id): void
     {
-        $this->connection->table($this->table)->where('migration', $id)->delete();
+        $this->connection->table($this->table)->where('migration', $this->physical[$id] ?? $id)->delete();
     }
 }

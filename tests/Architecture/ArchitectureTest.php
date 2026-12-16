@@ -1611,6 +1611,7 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/SecurityKeyCommand.php',
             'engine/Cli/Commands/ServeCommand.php',
             'engine/Cli/Commands/SessionGcCommand.php',
+            'engine/Cli/Commands/StudioServeCommand.php',
             'engine/Cli/Commands/SystemCronInstallCommand.php',
             'engine/Cli/Commands/SystemCronListCommand.php',
             'engine/Cli/Commands/SystemCronRemoveCommand.php',
@@ -1769,6 +1770,7 @@ final class ArchitectureTest extends TestCase
             'session:gc',
             // Runs PHP's built-in server in the foreground; writes nothing.
             'serve',
+            'studio:serve',
             'asset:list',
             'template:list',
             'log:status',

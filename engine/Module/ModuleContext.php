@@ -114,7 +114,7 @@ final class ModuleContext
     /** @var list<\Closure> */
     private array $bootCallbacks = [];
 
-    public function __construct(public readonly ModuleDefinition $definition, private readonly ?Config $settings = null)
+    public function __construct(public readonly ModuleDefinition $definition, private readonly ?Config $settings = null, private readonly ?ModuleRegistry $registry = null)
     {
         $this->name = $definition->id;
     }
@@ -564,6 +564,7 @@ final class ModuleContext
             throw ModuleException::invalidDependencyId($this->definition->id, $id);
         }
 
+        $id = $this->registry?->canonical($id) ?? $id;
         if (isset($this->dependencies[$id])) {
             throw ModuleException::duplicateDependency($this->definition->id, $id);
         }

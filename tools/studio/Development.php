@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+/** Commands are argument vectors. No shell or arbitrary command input. */
+final class Development
+{
+    private const READ = ['about', 'route:list', 'module:list', 'config:validate', 'log:status', 'auth:access', 'asset:list', 'template:list', 'engine:check', 'openapi:export', 'migrate:status', 'migrate --pretend', 'queue:status', 'schedule:list'];
+    private const WRITE = ['migrate', 'migrate:rollback', 'db:seed', 'cache:clear', 'cache:rebuild', 'cache:warm', 'test', 'test:module'];
+
+    public function __construct(private string $root) {}
+
+    public static function commands(): array
+    {
+        return ['read' => self::READ, 'write' => self::WRITE];
+    }
+
+    public function run(array $input, array $modules): array
+    {
+        $action = $input['action'];
+        if ($action === 'cache') {
+            $path = "$this->root/system/Cache";
+            $files = [];
+            if (realpath($path) === $path) {
+                $entries = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS));
+                foreach ($entries as $entry) {
+                    if ($entry->isFile() && !$entry->isLink() && !str_starts_with($entry->getFilename(), '.')) {
+                        $files[] = ['file' => substr($entry->getPathname(), strlen($path) + 1), 'bytes' => $entry->getSize(),
+                            'modified (UTC)' => gmdate('Y-m-d H:i:s', $entry->getMTime())];
+                        if (count($files) >= 500) {
+                            break;
+                        }
+                    }
+                }
+            }
+            return ['files' => $files];
+        }
+        if ($action === 'logs') {
+            $folder = "$this->root/system/Logs";
+            if (realpath($folder) !== $folder) {
+                return ['files' => [], 'output' => 'No local log folder.'];
+            }
+            $files = array_map('basename', array_filter(glob("$folder/*") ?: [], static fn($p) => is_file($p) && !is_link($p) && preg_match('/\.(log|jsonl|txt)$/D', $p)));
+            rsort($files);
+            $name = $input['file'] ?? ($files[0] ?? '');
+            $output = '';
+            if (in_array($name, $files, true)) {
+                $path = "$folder/$name";
+                $output = file_get_contents($path, false, null, max(0, filesize($path) - 200000), 200000);
+            }
+            return compact('files', 'output');
+        }
+        if ($action === 'command') {
+            $cmd = $input['command'];
+            if (in_array($cmd, self::WRITE, true)) {
+                if (($input['confirm'] ?? '') !== $cmd) {
+                    throw new RuntimeException("Confirmation required for $cmd.");
+                }
+            } elseif (!in_array($cmd, self::READ, true)) {
+                throw new InvalidArgumentException('Unknown command.');
+            }
+            $module = $input['module'] ?? '';
+            if ($module !== '' && !in_array($module, $modules, true)) {
+                throw new InvalidArgumentException('Unknown module.');
+            }
+            if ($cmd === 'test' || $cmd === 'test:module') {
+                $args = ['vendor/bin/phpunit', '--no-progress'];
+                if ($cmd === 'test:module') {
+                    $path = "$this->root/modules/$module/Tests";
+                    if (!$module || !is_dir($path) || is_link($path)) {
+                        throw new RuntimeException('Generate a module test first.');
+                    }
+                    $args[] = $path;
+                }
+            } else {
+                $args = ['laika', ...explode(' ', $cmd)];
+                if ($cmd === 'db:seed' && $module) {
+                    $args[] = '--module=' . $input['moduleId'];
+                }
+            }
+            return $this->process($args);
+        }
+        if ($action === 'format') {
+            $text = $input['content'];
+            if (strlen($text) > 512000) {
+                throw new RuntimeException('File too large.');
+            }
+            $path = tempnam(sys_get_temp_dir(), 'studio-format-');
+            try {
+                file_put_contents($path, $text);
+                $result = $this->process(['vendor/bin/php-cs-fixer', 'fix', '--using-cache=no', '--rules=@PER-CS2.0', '--sequential', $path]);
+                if ($result['exit'] !== 0) {
+                    throw new RuntimeException($result['output']);
+                }
+                return ['content' => file_get_contents($path)];
+            } finally {
+                unlink($path);
+            }
+        }
+        if ($action === 'request' && ($input['confirm'] ?? '') !== 'request') {
+            throw new RuntimeException('Confirm the local application request.');
+        }
+        $result = $this->process([__DIR__ . '/worker.php'], json_encode($input, JSON_THROW_ON_ERROR));
+        $data = json_decode($result['output'], true);
+        if (!is_array($data) || isset($data['error'])) {
+            throw new RuntimeException($data['error'] ?? substr($result['output'], 0, 1000) ?: 'Application inspection failed.');
+        }
+        return $data;
+    }
+
+    private function process(array $args, string $stdin = ''): array
+    {
+        $in = tmpfile();
+        $out = tmpfile();
+        fwrite($in, $stdin);
+        rewind($in);
+        $env = getenv();
+        unset($env['STUDIO_KEY'], $env['STUDIO_HOST']);
+        $process = proc_open([PHP_BINARY, ...$args], [$in, $out, ['redirect', 1]], $pipes, $this->root, $env);
+        $start = microtime(true);
+        do {
+            usleep(20000);
+            $status = proc_get_status($process);
+            if (!$status['running']) {
+                break;
+            }
+            if (microtime(true) - $start > 180 || fstat($out)['size'] > 4000000) {
+                proc_terminate($process, 9);
+                proc_close($process);
+                throw new RuntimeException('Tool exceeded its time or output limit.');
+            }
+        } while (true);
+        proc_close($process);
+        rewind($out);
+        return ['exit' => $status['exitcode'], 'output' => stream_get_contents($out, 4000000), 'ms' => round((microtime(true) - $start) * 1000)];
+    }
+}

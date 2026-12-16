@@ -1,0 +1,38 @@
+<?php
+
+declare(strict_types=1);
+
+$key = getenv('STUDIO_KEY');
+$host = getenv('STUDIO_HOST');
+if (PHP_SAPI !== 'cli-server' || !$key || !$host || ($_SERVER['HTTP_HOST'] ?? '') !== $host
+    || $_SERVER['REMOTE_ADDR'] !== '127.0.0.1') {
+    http_response_code(404);
+    exit;
+}
+header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'");
+header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+$path = $_SERVER['REQUEST_URI'];
+$assets = ['/editor.bundle.js' => 'text/javascript', '/workbench.js' => 'text/javascript', '/workbench.css' => 'text/css', '/' => 'text/html', '/studio.js' => 'text/javascript', '/studio.css' => 'text/css'];
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($assets[$path])) {
+    header("Content-Type: $assets[$path]; charset=utf-8");
+    readfile(__DIR__ . ($path === '/' ? '/index.html' : $path));
+    exit;
+}
+header('Content-Type: application/json');
+if ($path !== '/api' || $_SERVER['REQUEST_METHOD'] !== 'POST'
+    || ($_SERVER['HTTP_ORIGIN'] ?? '') !== "http://$host"
+    || !hash_equals($key, $_SERVER['HTTP_X_STUDIO'] ?? '')) {
+    http_response_code(403);
+    exit('{"error":"Open the full link printed in your terminal."}');
+}
+$root = dirname(__DIR__, 2);
+require $root . '/vendor/autoload.php';
+require __DIR__ . '/Studio.php';
+try {
+    $request = json_decode(file_get_contents('php://input', false, null, 0, 10000000), true, 32, JSON_THROW_ON_ERROR);
+    echo json_encode((new Studio($root))->handle($request), JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+} catch (Throwable $error) {
+    http_response_code(422);
+    echo json_encode(['error' => $error->getMessage()]);
+}

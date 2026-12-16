@@ -42,7 +42,7 @@ final class MakeCommand
             $body = \sprintf(self::MIGRATION, $table);
         } else {
             $name = $input->option('name') ?? $input->argument('item');
-            if (!\is_string($name) || !self::valid($part, $name) || ($input->given('name') && $input->argument('item') !== null)) {
+            if (!\is_string($name) || !ModuleScaffold::validName($part, $name) || ($input->given('name') && $input->argument('item') !== null)) {
                 $output->error('Give one valid name. See php laika help ' . $input->command->name . '.');
 
                 return 1;
@@ -87,28 +87,6 @@ final class MakeCommand
         }
 
         return 0;
-    }
-
-    private static function valid(string $part, string $name): bool
-    {
-        if ($part === 'seeder') {
-            return \preg_match('/^[a-z0-9_]{1,100}$/D', $name) === 1;
-        }
-        if ($part === 'template' || $part === 'asset' || $part === 'lang') {
-            return \preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,99}$/D', $name) === 1;
-        }
-        if (!\preg_match('/^[A-Z][A-Za-z0-9_]{0,99}$/D', $name)) {
-            return false;
-        }
-        $lower = \strtolower($name);
-        if (\in_array($lower, ['self', 'parent', 'static', 'bool', 'int', 'float', 'string', 'true', 'false', 'null', 'void', 'iterable', 'object', 'mixed', 'never'], true)) {
-            return false;
-        }
-
-        // A PHP keyword such as Class or Match has its own token.
-        $tokens = \token_get_all('<?php ' . $name);
-
-        return ($tokens[1][0] ?? null) === \T_STRING;
     }
 
     private const MIGRATION = <<<'PHP'

@@ -1,0 +1,937 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const key = location.hash.slice(1) || sessionStorage.getItem('studio');
+if (key) sessionStorage.setItem('studio', key);
+history.replaceState(null, '', '/');
+let current = '',
+    file = '',
+    original = '',
+    hash = '',
+    commit;
+const labels = {
+    http: 'HTTP handler',
+    command: 'Command',
+    contract: 'Contract',
+    model: 'Model',
+    database: 'Database',
+    seeder: 'Seeder',
+    templates: 'Templates',
+    assets: 'CSS assets',
+    lang: 'Language',
+};
+const examples = {
+    http: 'ShowProduct',
+    command: 'SyncCommand',
+    contract: 'ProductContract',
+    model: 'Product',
+    template: 'details',
+    asset: 'product',
+    lang: 'en',
+    seeder: 'products',
+    migration: 'Migration',
+    route: 'Route',
+    permission: 'Permission',
+    test: 'Test',
+};
+function node(tag, text = '') {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    return el;
+}
+function message(text = '', bad = false) {
+    $('status').textContent = text;
+    $('status').classList.toggle('bad', bad);
+}
+function run(fn) {
+    return async () => {
+        try {
+            await fn();
+        } catch (error) {
+            if ($('review').open) $('error').textContent = error.message;
+            else message(error.message, true);
+        }
+    };
+}
+async function api(action, data = {}) {
+    const res = await fetch('/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Studio': key || '' },
+        body: JSON.stringify({ action, ...data }),
+    });
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.error);
+    return result;
+}
+let project,
+    index,
+    regeneration = false;
+const tabs = new Map();
+const code = createEditor($('code'), () => {
+    $('save').disabled = code.value === original;
+    paintTabs();
+});
+function dirty() {
+    return !$('editor').hidden && code.value !== original;
+}
+function cacheTab() {
+    if (!$('editor').hidden && current && file)
+        tabs.set(current + '/' + file, { module: current, file, hash, original, state: code.state });
+}
+window.onbeforeunload = (event) => {
+    cacheTab();
+    if ([...tabs.values()].some((tab) => tab.state.doc.toString() !== tab.original)) event.preventDefault();
+};
+function paintTabs() {
+    cacheTab();
+    $('tabs').replaceChildren();
+    for (const [key, tab] of tabs) {
+        const box = node('div');
+        const changed = tab.state.doc.toString() !== tab.original;
+        box.classList.toggle('selected', key === current + '/' + file);
+        const button = node('button', (changed ? '● ' : '') + tab.module + '/' + tab.file.split('/').pop());
+        button.title = key;
+        button.onclick = run(() => openModule(tab.module, tab.file));
+        const close = node('button', '×');
+        close.setAttribute('aria-label', 'Close ' + key);
+        close.onclick = run(async () => {
+            if (changed && !confirm('Discard unsaved edits to ' + key + '?')) return;
+            tabs.delete(key);
+            if (key === current + '/' + file) {
+                $('editor').hidden = true;
+                const next = [...tabs.values()].pop();
+                if (next) await openModule(next.module, next.file);
+                else await tool('Dashboard');
+            } else paintTabs();
+        });
+        box.append(button, close);
+        $('tabs').append(box);
+    }
+}
+function show(id, title, crumb) {
+    for (const section of ['editor', 'builder', 'panel']) $(section).hidden = section !== id;
+    $('title').textContent = title;
+    $('crumb').textContent = crumb;
+    message();
+    window.scrollTo(0, 0);
+}
+function button(text, handler) {
+    const b = node('button', text);
+    b.onclick = run(handler);
+    return b;
+}
+function field(parent, label, value = '', options = null, type = 'text') {
+    const box = node('label', label);
+    const input = node(options ? 'select' : 'input');
+    if (options) for (const option of options) input.add(new Option(option, option));
+    else input.type = type;
+    if (type === 'checkbox') {
+        input.checked = !!value;
+        box.className = 'option';
+        box.prepend(input);
+    } else {
+        input.value = value;
+        box.append(input);
+    }
+    parent.append(box);
+    return input;
+}
+function download(name, blob) {
+    const a = node('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function menu(id, values, selected, handler) {
+    $(id).replaceChildren(
+        ...values.map((value) => {
+            const button = node('button', value);
+            button.classList.toggle('selected', value === selected);
+            button.onclick = run(() => handler(value));
+            return button;
+        })
+    );
+}
+async function refresh() {
+    const result = await api('list');
+    project = result;
+    $('copy').replaceChildren(...result.modules.map((m) => new Option(m, m)));
+    menu('modules', result.modules, current, (name) => openModule(name));
+    if (!$('parts').children.length) {
+        for (const part of result.parts) {
+            const label = node('label', labels[part]);
+            const check = node('input');
+            check.type = 'checkbox';
+            check.id = part;
+            check.onchange = sync;
+            label.prepend(check);
+            $('parts').append(label);
+        }
+        await tool('Dashboard');
+    }
+}
+async function openModule(name, first, line = 0, reload = false) {
+    cacheTab();
+    const { files } = await api('files', { module: name });
+    const target = first || (files.includes('module.php') ? 'module.php' : files[0]);
+    if (!target) throw new Error('No editable files.');
+    const cached = !reload && tabs.get(name + '/' + target);
+    const data = cached || (await api('read', { module: name, file: target }));
+    current = name;
+    file = target;
+    hash = data.hash;
+    show('editor', name, 'Modules / Editor');
+    $('path').textContent = file;
+    code.open(file, data.content, cached?.state);
+    original = cached ? cached.original : code.value;
+    $('save').disabled = !dirty();
+    $('renameModule').hidden = project.ids[name] === 'Shared' || project.reserved.includes(project.ids[name]);
+    $('regenerate').hidden = !files.includes('builder.json');
+    $('format').disabled = !file.endsWith('.php') && !file.endsWith('.json');
+    menu('files', files, file, (value) => openModule(current, value));
+    menu('modules', project.modules, current, (value) => openModule(value));
+    paintTabs();
+    if (line) code.go(line);
+    if (file.startsWith('Database/Migrations/'))
+        message('For applied migrations, create a separate migration using + Component.');
+    localStorage.setItem('recent', JSON.stringify([name, ...recent().filter((m) => m !== name)].slice(0, 8)));
+}
+function recent() {
+    return JSON.parse(localStorage.getItem('recent') || '[]').filter((m) => project.modules.includes(m));
+}
+$('reload').onclick = run(() => {
+    if (!dirty() || confirm('Discard unsaved edits and reload?')) return openModule(current, file, 0, true);
+});
+$('format').onclick = run(async () => {
+    const before = code.value,
+        path = current + '/' + file;
+    const text = file.endsWith('.json')
+        ? JSON.stringify(JSON.parse(before), null, 4) + '\n'
+        : (await api('format', { content: before })).content;
+    if (path === current + '/' + file && code.value === before) code.value = text;
+});
+$('versions').onclick = run(async () => {
+    const module = current,
+        target = file;
+    const { versions } = await api('history', { module, file: target });
+    const panel = $('settings');
+    panel.replaceChildren(
+        node('h2', 'File history'),
+        node(
+            'p',
+            versions.length
+                ? 'Choose a backup to load into the editor. Review and save to restore it.'
+                : 'No backups for this file.'
+        )
+    );
+    for (const revision of versions)
+        panel.append(
+            button(revision, async () => {
+                const result = await api('history', { module, file: target, revision });
+                $('preferences').close();
+                code.value = result.content;
+            })
+        );
+    $('preferences').showModal();
+});
+$('hover').onclick = run(async () => {
+    const point = code.state.selection.main.head,
+        line = code.state.doc.lineAt(point);
+    const result = await api('hover', {
+        module: current,
+        file,
+        content: code.value,
+        line: line.number - 1,
+        character: point - line.from,
+    });
+    $('settings').replaceChildren(
+        node('h2', 'PHPActor'),
+        node('pre', typeof result.info === 'string' ? result.info : JSON.stringify(result.info, null, 2))
+    );
+    $('preferences').showModal();
+});
+$('definition').onclick = () => palette('symbols', code.word());
+$('done').onclick = () => $('preferences').close();
+function build(create) {
+    cacheTab();
+    regeneration = false;
+    if (create) current = '';
+    show('builder', create ? 'Create a module' : current, create ? 'Modules / New' : 'Modules / Component');
+    $('creation').hidden = !create;
+    $('component').hidden = create;
+    $('module').value =
+        $('name').value =
+        $('table').value =
+        $('pivot').value =
+        $('slug').value =
+        $('composite').value =
+            '';
+    for (const id of ['crud', 'soft', 'unique', 'apiOnly', 'existing', 'generateTest', 'alter'])
+        $(id).checked = false;
+    $('qualified').checked = false;
+    $('operation').value = 'add';
+    for (const key of ['oldColumn', 'target', 'additional', 'confirmDrop']) $(key).value = '';
+    $('version').value = '0.1.0';
+    $('description').value = $('requires').value = '';
+    $('formMode').value = 'sections';
+    $('grantRole').value = '';
+    $('split').checked = $('sample').checked = false;
+    $('table').disabled = false;
+    $('timestamps').checked = true;
+    $('layout').replaceChildren();
+    $('fields').replaceChildren();
+    addField({ name: 'name' });
+    $('preset').value = 'Standard';
+    $('blue').value = '';
+    $('standard').hidden = false;
+    $('copyLabel').hidden = $('blueLabel').hidden = true;
+    if (create) preset();
+    else sync();
+}
+function preset() {
+    const value = $('preset').value;
+    $('table').value = '';
+    $('module').value = '';
+    $('sample').checked = $('existing').checked = false;
+    $('fields').replaceChildren();
+    addField({ name: 'name' });
+    const crud = ['CRUD', 'Catalog template', 'Task template', 'REST API'].includes(value);
+    $('crud').checked = crud;
+    $('apiOnly').checked = value === 'REST API';
+    $('copyLabel').hidden = value !== 'Duplicate';
+    $('blueLabel').hidden = value !== 'Blueprint';
+    $('standard').hidden = value === 'Duplicate';
+    for (const input of $('parts').querySelectorAll('input'))
+        input.checked =
+            value === 'Standard'
+                ? ['http', 'templates'].includes(input.id)
+                : crud && ['http', 'model', 'database', 'templates'].includes(input.id);
+    if (value.endsWith('template')) {
+        const catalog = value === 'Catalog template';
+        $('module').value = catalog ? 'Product' : 'Task';
+        $('table').value = catalog ? 'products' : 'tasks';
+        $('fields').replaceChildren();
+        addField({ name: 'name', search: true });
+        if (catalog) addField({ name: 'price', type: 'decimal', size: 12, scale: 2 });
+        addField({
+            name: 'status',
+            widget: 'select',
+            choices: catalog ? 'active,archived' : 'pending,done',
+            filter: true,
+        });
+    }
+    sync();
+}
+function blueprint(data, edit = false) {
+    if (!data.fields?.length) throw new Error('Choose a CRUD blueprint with fields.');
+    build(!edit);
+    regeneration = edit;
+    $('module').value = data.module || '';
+    $('crud').checked = true;
+    for (const id of ['table', 'pivot', 'slug', 'composite']) $(id).value = data[id] || '';
+    for (const id of ['timestamps', 'apiOnly', 'existing', 'soft', 'unique']) $(id).checked = !!data[id];
+    $('generateTest').checked = !!data.test;
+    $('version').value = data.version || '0.1.0';
+    $('description').value = data.description || '';
+    $('requires').value = data.requires || '';
+    if (edit) $('blue').value = '';
+    $('formMode').value = data.layout || 'sections';
+    $('grantRole').value = data.role || '';
+    $('split').checked = !!data.split;
+    $('sample').checked = !!data.sample;
+    for (const input of $('parts').querySelectorAll('input'))
+        input.checked = (data.parts || []).includes(input.id);
+    $('fields').replaceChildren();
+    for (const item of data.fields) addField(item, edit);
+    if (edit) {
+        $('component').hidden = true;
+        $('table').disabled = true;
+        $('title').textContent = 'Edit ' + current;
+        $('crumb').textContent = 'Modules / Regenerate';
+    }
+    sync();
+}
+$('regenerate').onclick = run(async () =>
+    blueprint(JSON.parse((await api('read', { module: current, file: 'builder.json' })).content), true)
+);
+$('preset').onchange = preset;
+$('blue').onchange = run(async () => blueprint(JSON.parse(await $('blue').files[0].text())));
+let registration = {},
+    editingRoute = '';
+function sync() {
+    const create = !current,
+        crud = create && $('crud').checked;
+    const kind = $('kind').value;
+    groupHint();
+    $('schema').hidden = !(crud || regeneration || (!create && kind === 'migration'));
+    $('steps').hidden = !crud;
+    $('crudOptions').hidden = $('access').hidden = !crud;
+    $('change').hidden = create || regeneration;
+    const alter = !$('change').hidden && $('alter').checked;
+    const op = alter ? $('operation').value : 'add';
+    $('alterOptions').hidden = !alter;
+    $('oldColumn').parentElement.hidden = op === 'add';
+    $('target').parentElement.hidden = op !== 'rename';
+    $('additional').parentElement.hidden = ['add', 'drop', 'rename'].includes(op);
+    $('confirmDrop').parentElement.hidden = op !== 'drop';
+    $('fields').closest('.scroll').hidden = $('addField').hidden = op !== 'add';
+    $('dates').hidden = $('extras').hidden = $('alter').checked || regeneration;
+    $('pivotLabel').hidden = !crud;
+    $('viewForm').hidden = $('saveBlue').hidden = !(crud || regeneration);
+    $('item').hidden = ['migration', 'permission', 'test'].includes(kind);
+    $('name').placeholder = kind === 'route' ? 'products.show' : examples[kind];
+    $('hint').textContent = ['http', 'command'].includes(kind)
+        ? 'Register in module.php after creation, or choose Route to create a handler with registration.'
+        : '';
+    if (crud && $('sample').checked) $('seeder').checked = true;
+    $('seeder').disabled = crud && $('sample').checked;
+    for (const part of ['database', 'http', 'templates']) {
+        $(part).disabled = crud || (part === 'database' && $('seeder').checked);
+        if ($(part).disabled) $(part).checked = !(part === 'templates' && $('apiOnly').checked);
+    }
+    $('schemaHint').textContent =
+        op === 'drop'
+            ? 'Back up your database first. This migration permanently deletes column data and has no rollback.'
+            : op !== 'add'
+              ? 'Review the generated migration and rollback before applying. Update dependent code separately.'
+              : regeneration
+                ? 'Drag to reorder fields. New columns need a default or Null. Existing schema changes need a separate migration.'
+                : $('alter').checked
+                  ? 'Rollback drops the new columns and their data.'
+                  : 'Includes id. For a relationship use bigInteger and enter a table name in References. A unique reference is one-to-one.';
+    for (const row of $('fields').children) row.update();
+    const box = $('registration');
+    box.replaceChildren();
+    registration = {};
+    editingRoute = '';
+    if (!create && !regeneration && kind === 'route') {
+        registration.method = field(box, 'Method', 'GET', ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+        registration.prefix = field(box, 'Group prefix (optional)');
+        registration.path = field(box, 'Path', '/products/{id}');
+        registration.handler = field(box, 'HTTP handler', 'ShowProduct');
+        registration.rate = field(box, 'Rate limit', '60/1m');
+        registration.auth = field(box, 'Require login', true, null, 'checkbox');
+        registration.openapi = field(box, 'Publish in OpenAPI', true, null, 'checkbox');
+        registration.permission = field(box, 'Existing permission');
+    } else if (!create && !regeneration && kind === 'permission') {
+        registration.permission = field(box, 'Capability', 'products.manage');
+        registration.description = field(box, 'Description');
+        registration.role = field(box, 'New role (optional)');
+        registration.declare = field(box, 'Declare capability', true, null, 'checkbox');
+    }
+}
+let dragging;
+function addField(data = {}, locked = false) {
+    const row = node('tr');
+    row.draggable = true;
+    row.ondragstart = () => (dragging = row);
+    row.ondragover = (e) => e.preventDefault();
+    row.ondrop = (e) => {
+        e.preventDefault();
+        if (dragging && dragging !== row)
+            row.parentNode.insertBefore(dragging, dragging.rowIndex < row.rowIndex ? row.nextSibling : row);
+    };
+    row.ondragend = () => (dragging = null);
+    function cell(title, value, options, type = 'text') {
+        const input = node(options ? 'select' : 'input');
+        if (options) for (const option of options) input.add(new Option(option || 'None', option));
+        else input.type = type;
+        if (type === 'checkbox') input.checked = !!value;
+        else input.value = value;
+        input.setAttribute('aria-label', title);
+        row.insertCell().append(input);
+        return input;
+    }
+    const column = cell('Column', data.name || '');
+    const type = cell('Type', data.type || 'string', [
+        'string',
+        'text',
+        'integer',
+        'bigInteger',
+        'boolean',
+        'decimal',
+        'date',
+        'dateTime',
+    ]);
+    const size = cell('Size', data.size ?? 255, null, 'number'),
+        scale = cell('Scale', data.scale ?? 2, null, 'number');
+    const nullable = cell(
+        'Nullable',
+        data.nullable ?? (regeneration || $('alter').checked),
+        null,
+        'checkbox'
+    );
+    const index = cell('Index', data.index || '', ['', 'index', 'unique']);
+    const ref = cell('Referenced table', data.references || '');
+    const def = cell('Default', data.default ?? '');
+    const settings = { ...data };
+    const editField = button('Edit', () => {
+        const box = $('settings');
+        box.replaceChildren(node('h2', 'Form and listing · ' + column.value));
+        const values = {};
+        values.label = field(box, 'Label', settings.label || '');
+        values.widget = field(box, 'Control', settings.widget || '', [
+            '',
+            'text',
+            'number',
+            'email',
+            'url',
+            'date',
+            'datetime-local',
+            'textarea',
+            'select',
+            'radio',
+            'toggle',
+            'rich',
+            'repeat',
+            'file',
+            'image',
+            'custom',
+        ]);
+        values.choices = field(box, 'Choices separated by commas', settings.choices || '');
+        values.section = field(box, 'Section', settings.section || 'General');
+        values.condition = field(
+            box,
+            'Show when a field matches (e.g. status=active)',
+            settings.condition || ''
+        );
+        box.append(node('h3', 'Validation'));
+        values.required = field(
+            box,
+            'Require a value even when nullable',
+            settings.required ?? false,
+            null,
+            'checkbox'
+        );
+        if (['string', 'text', 'integer', 'bigInteger', 'decimal'].includes(type.value)) {
+            const text = ['string', 'text'].includes(type.value);
+            if (text)
+                values.format = field(box, 'Format', settings.format || '', [
+                    '',
+                    'email',
+                    'url',
+                    'alpha',
+                    'slug',
+                ]);
+            for (const key of ['minimum', 'maximum'])
+                values[key] = field(
+                    box,
+                    (key === 'minimum' ? 'Minimum' : 'Maximum') + (text ? ' length' : ' value'),
+                    settings[key] ?? '',
+                    null,
+                    'number'
+                );
+        }
+        for (const k of ['list', 'editable', 'search', 'filter'])
+            values[k] = field(box, k, settings[k] ?? ['list', 'editable'].includes(k), null, 'checkbox');
+        $('preferences').onclose = () => {
+            for (const [key, input] of Object.entries(values))
+                settings[key] = input.type === 'checkbox' ? input.checked : input.value;
+            $('preferences').onclose = null;
+        };
+        $('preferences').showModal();
+    });
+    editField.disabled = !!current && !regeneration;
+    row.insertCell().append(editField);
+    const remove = button('×', () => row.remove());
+    remove.disabled = locked;
+    remove.setAttribute('aria-label', 'Remove column');
+    row.insertCell().append(remove);
+    row.update = () => {
+        for (const input of [column, type, nullable, index]) input.disabled = locked;
+        size.disabled = locked || !['string', 'decimal'].includes(type.value);
+        scale.disabled = locked || type.value !== 'decimal';
+        ref.disabled = locked || type.value !== 'bigInteger' || $('alter').checked || regeneration;
+        def.disabled = locked || type.value === 'text';
+    };
+    type.onchange = () => {
+        for (const key of ['format', 'minimum', 'maximum']) delete settings[key];
+        size.value = type.value === 'decimal' ? 10 : 255;
+        row.update();
+    };
+    row.values = () =>
+        locked
+            ? { ...settings }
+            : {
+                  ...settings,
+                  name: column.value.trim(),
+                  type: type.value,
+                  size: size.value,
+                  scale: scale.value,
+                  nullable: nullable.checked,
+                  index: index.value,
+                  references: ref.disabled ? '' : ref.value.trim(),
+                  default: def.disabled ? '' : def.value,
+              };
+    row.update();
+    $('fields').append(row);
+}
+function draft() {
+    const values = {};
+    for (const [key, el] of Object.entries(registration))
+        values[key] = el.type === 'checkbox' ? el.checked : el.value.trim();
+    return {
+        module: current || $('module').value.trim(),
+        qualified: !current && !$('group').hidden && $('qualified').checked,
+        kind: regeneration
+            ? 'regenerate'
+            : current
+              ? $('kind').value
+              : $('preset').value === 'Duplicate'
+                ? 'duplicate'
+                : 'module',
+        original: editingRoute,
+        version: $('version').value.trim(),
+        description: $('description').value.trim(),
+        requires: $('requires').value.trim(),
+        name: $('name').value.trim(),
+        parts: [...$('parts').querySelectorAll(':checked')].map((el) => el.id),
+        from: $('copy').value,
+        crud: !current && $('crud').checked,
+        table: $('table').value.trim(),
+        alter: $('alter').checked,
+        operation: $('operation').value,
+        column: $('oldColumn').value.trim(),
+        target: $('target').value.trim(),
+        additional: $('additional').value.trim(),
+        confirmDrop: $('confirmDrop').value,
+        timestamps: $('timestamps').checked,
+        fields: [...$('fields').children].map((row) => row.values()),
+        apiOnly: $('apiOnly').checked,
+        existing: $('existing').checked,
+        soft: $('soft').checked,
+        slug: $('slug').value.trim(),
+        layout: $('formMode').value,
+        split: $('split').checked,
+        role: $('grantRole').value.trim(),
+        sample: $('sample').checked,
+        composite: $('composite').value,
+        unique: $('unique').checked,
+        pivot: $('pivot').value.trim(),
+        test: $('generateTest').checked,
+        ...values,
+    };
+}
+$('viewForm').onclick = () => {
+    const layout = $('layout');
+    layout.replaceChildren(node('h2', 'Form preview'));
+    for (const item of draft().fields) {
+        const label = item.label || item.name;
+        if (item.editable === false) layout.append(node('p', label + ' · read-only'));
+        else if (['textarea', 'rich'].includes(item.widget) || item.type === 'text')
+            layout.append(node('label', label), node('textarea'));
+        else
+            field(
+                layout,
+                label,
+                item.default || '',
+                item.choices?.split(','),
+                item.type === 'boolean' || item.widget === 'toggle' ? 'checkbox' : item.widget || 'text'
+            );
+    }
+};
+$('saveBlue').onclick = () => download('builder.json', new Blob([JSON.stringify(draft(), null, 2)]));
+let merges = [];
+$('review').onclose = () => {
+    for (const m of merges) m.destroy();
+    merges = [];
+};
+function review(files, before, apply, label = 'Apply changes') {
+    $('reviewTitle').textContent = 'Review changes · ' + Object.keys(files).length;
+    $('apply').textContent = label;
+    $('error').textContent = '';
+    $('diff').replaceChildren();
+    for (const [path, content] of Object.entries(files)) {
+        const details = node('details'),
+            old = before[path];
+        details.open = !$('diff').children.length;
+        details.append(
+            node('summary', (content === null ? 'Delete · ' : old == null ? 'Create · ' : 'Update · ') + path)
+        );
+        $('diff').append(details);
+        if (path === 'module.qualified' && content === '')
+            details.append(node('p', 'This marker makes the full group path part of the runtime ID.'));
+        else if (old == null || content === null) details.append(node('pre', content ?? old));
+        else {
+            const container = node('div');
+            details.append(container);
+            details.ontoggle = () => {
+                if (details.open && !container.children.length)
+                    merges.push(compareCode(container, path, old, content));
+            };
+        }
+    }
+    commit = apply;
+    $('review').showModal();
+}
+async function generate(data) {
+    cacheTab();
+    const { files, before, stamp, apply, uuid } = await api('generate', data);
+    for (const path in files) {
+        const tab = tabs.get(data.module + '/' + path);
+        if (tab && tab.original !== tab.state.doc.toString())
+            throw new Error('Save or close your edited tab first · ' + path);
+    }
+    review(
+        files,
+        before,
+        async () => {
+            const result = await api('generate', { ...data, stamp, apply, uuid });
+            $('review').close();
+            $('editor').hidden = true;
+            for (const path in files) tabs.delete(data.module + '/' + path);
+            await refresh();
+            if (!project.modules.includes(data.module)) {
+                await tool('Dashboard');
+                return;
+            }
+            await openModule(
+                data.module,
+                files['module.php'] ? 'module.php' : Object.keys(files).find((p) => files[p] !== null)
+            );
+            let note = 'Applied ' + result.created.length + ' file(s). Change ' + result.revision + '.';
+            if (data.module.includes('/'))
+                note += ' ID ' + project.ids[data.module] + '. Check modules.paths in config/modules.php.';
+            if (['http', 'command'].includes(data.kind)) note += ' Register it in module.php.';
+            if (data.crud)
+                note +=
+                    ' Grant ' +
+                    data.table +
+                    (data.split ? '.view, .create, .update and .delete' : '.manage') +
+                    ' for /' +
+                    (data.slug || data.table.replaceAll('_', '-')) +
+                    '.';
+            if (result.created.some((p) => p.startsWith('Database/Migrations/')))
+                note += ' Check pending migrations before running them.';
+            message(note);
+            if (!['module', 'install', 'duplicate', 'undo'].includes(data.kind)) {
+                localStorage.setItem(
+                    'lastChange',
+                    JSON.stringify({ module: data.module, revision: result.revision })
+                );
+                $('status').append(
+                    ' ',
+                    button('Review undo', () =>
+                        generate({ kind: 'undo', module: data.module, revision: result.revision })
+                    )
+                );
+            }
+        },
+        ['upgrade', 'install'].includes(data.kind) ? 'Trust and install PHP source' : 'Apply changes'
+    );
+}
+$('preview').onclick = run(() => generate(draft()));
+$('save').onclick = () => {
+    const content = code.value;
+    review(
+        { [file]: content },
+        { [file]: original },
+        async () => {
+            const result = await api('save', { module: current, file, content, hash });
+            hash = result.hash;
+            original = content;
+            $('save').disabled = true;
+            paintTabs();
+            $('review').close();
+            message('Saved. Backup in ' + result.backup);
+        },
+        'Save with backup'
+    );
+};
+$('apply').onclick = run(async () => {
+    $('apply').disabled = true;
+    $('cancel').disabled = true;
+    try {
+        await commit();
+    } finally {
+        $('apply').disabled = false;
+        $('cancel').disabled = false;
+    }
+});
+$('review').oncancel = (e) => {
+    if ($('apply').disabled) e.preventDefault();
+};
+$('cancel').onclick = () => $('review').close();
+$('properties').onclick = run(async () => {
+    const module = current;
+    const { properties, digest } = await api('properties', { module });
+    const box = $('settings');
+    box.replaceChildren(
+        node('h2', 'Module details · ' + module),
+        node('p', 'Runtime ID · ' + project.ids[module]),
+        ...(project.identities[module]
+            ? [
+                  node('p', 'UUID · ' + project.identities[module].uuid),
+                  node('p', 'Previous IDs · ' + (project.identities[module].aliases.join(', ') || 'None')),
+              ]
+            : []),
+        node(
+            'p',
+            'Only literal declarations in module.php are editable here. Edit computed values in the source editor.'
+        )
+    );
+    const target = module.replaceAll('/', '_');
+    if (
+        module.includes('/') &&
+        project.ids[module] !== target &&
+        Object.values(project.ids).filter((id) => id === project.ids[module]).length > 1 &&
+        !index.catalog[module]?.files.includes('builder.json')
+    ) {
+        box.append(
+            node(
+                'p',
+                'Duplicate module ID. Only qualify the new handwritten module. Existing dependencies, templates, configuration and migration history will not be rewritten.'
+            ),
+            button('Review ID change to ' + target, async () => {
+                $('preferences').close();
+                await generate({ module, kind: 'qualify', target });
+            })
+        );
+    }
+    const inputs = Object.entries(properties).map(([key, value]) => [key, field(box, key, value)]);
+    if (inputs.length)
+        box.append(
+            button('Review changes', async () => {
+                const values = Object.fromEntries(inputs.map(([key, input]) => [key, input.value]));
+                $('preferences').close();
+                await generate({ module, kind: 'properties', values, digest });
+            })
+        );
+    $('preferences').showModal();
+});
+$('new').onclick = () => build(true);
+$('add').onclick = () => build(false);
+$('back').onclick = run(() => openModule(current, file));
+$('addField').onclick = () => addField();
+for (const kind of Object.keys(examples))
+    $('kind').add(new Option(labels[kind] || kind[0].toUpperCase() + kind.slice(1), kind));
+function groupHint() {
+    const path = $('module').value.trim();
+    $('group').hidden = !path.includes('/');
+    if ($('group').hidden) return;
+    const parts = path.split('/');
+    const leaf = parts.pop();
+    const used = [...Object.values(project.ids), ...project.reserved].map((id) => id.toLowerCase());
+    const duplicate = used.includes(leaf.toLowerCase());
+    const check = $('qualified');
+    if (duplicate) check.checked = true;
+    check.disabled = duplicate;
+    const id = check.checked ? path.replaceAll('/', '_') : leaf;
+    $('groupHint').textContent = used.includes(id.toLowerCase())
+        ? 'ID ' + id + ' is already in use. Choose a different path.'
+        : 'Module ID ' +
+          id +
+          '. ' +
+          (duplicate ? 'This name is already taken, so the group is required. ' : '') +
+          'Include modules/' +
+          parts.join('/') +
+          ' or modules/** in modules.paths in config/modules.php.';
+}
+$('module').oninput = $('qualified').onchange = groupHint;
+$('sample').onchange =
+    $('kind').onchange =
+    $('crud').onchange =
+    $('apiOnly').onchange =
+    $('operation').onchange =
+    $('alter').onchange =
+        sync;
+
+for (const step of $('steps').children)
+    step.onclick = () => $(step.dataset.to).scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+$('renameModule').onclick = run(() => {
+    cacheTab();
+    if ([...tabs.values()].some((tab) => tab.state.doc.toString() !== tab.original))
+        throw new Error('Save or close edited tabs before moving modules.');
+    const module = current,
+        old = project.ids[module],
+        identity = project.identities[module],
+        box = $('settings');
+    box.replaceChildren(
+        node('h2', 'Rename / Move · ' + module),
+        node('p', identity ? 'UUID ' + identity.uuid : 'A UUID will be assigned on the first rename.')
+    );
+    const destination = field(box, 'Module path under modules/', module);
+    const newId = field(box, 'Runtime ID', old);
+    box.append(
+        node(
+            'p',
+            'Changing the folder moves the PHP namespace. Changing the ID preserves its old value as an alias. Routes, table names and display labels stay unchanged.'
+        ),
+        node(
+            'p',
+            'Use a development checkout with no other writers. Preview boots the application and reads the default migration table.'
+        ),
+        button('Preview rename', async () => {
+            const request = { module, destination: destination.value.trim(), newId: newId.value.trim() };
+            $('preferences').close();
+            const plan = await api('rename', request);
+            let confirmId;
+            review(
+                plan.files,
+                plan.before,
+                async () => {
+                    if (confirmId.value !== request.newId)
+                        throw new Error('Type the new runtime ID to confirm.');
+                    const result = await api('rename', {
+                        ...request,
+                        uuid: plan.uuid,
+                        apply: plan.apply,
+                        confirm: confirmId.value,
+                    });
+                    $('review').close();
+                    $('editor').hidden = true;
+                    tabs.clear();
+                    current = '';
+                    sessionStorage.removeItem('lastChange');
+                    await refresh();
+                    await updateIndex();
+                    await openModule(request.destination, 'module.php', 0, true);
+                    message('Verified ' + result.id + ' · Backup in ' + result.backup);
+                },
+                'Apply rename'
+            );
+            const summary = node('section');
+            summary.append(
+                node('h3', plan.source + ' → ' + plan.target),
+                node('p', old + ' → ' + request.newId + ' · UUID ' + plan.uuid),
+                node(
+                    'p',
+                    'Backup includes changed sources and affected migration rows. Studio invalidates configuration, module and template caches, then checks application boot and module activation.'
+                )
+            );
+            const rows = plan.state.rows;
+            summary.append(
+                node(
+                    'p',
+                    rows.length +
+                        ' migration record(s) to update on ' +
+                        (plan.state.connection || 'no configured database') +
+                        '. No migrations will run.'
+                )
+            );
+            if (rows.length)
+                summary.append(
+                    node('pre', rows.map((row) => row.before.migration + ' → ' + row.after).join('\n'))
+                );
+            if (plan.warnings.length) {
+                const details = node('details');
+                details.append(
+                    node('summary', 'Review remaining text matches · ' + plan.warnings.length),
+                    node('pre', plan.warnings.join('\n'))
+                );
+                summary.append(details);
+            }
+            summary.append(
+                node(
+                    'p',
+                    'Check dynamic references and any code outside the scanned folders manually. File paths below refer to their original location.'
+                )
+            );
+            confirmId = field(summary, 'Type ' + request.newId + ' to confirm');
+            $('diff').prepend(summary);
+            $('review').scrollTop = 0;
+        })
+    );
+    $('preferences').showModal();
+});

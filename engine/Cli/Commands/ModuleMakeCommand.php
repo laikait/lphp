@@ -7,9 +7,9 @@ namespace App\Engine\Cli\Commands;
 use App\Engine\Cli\Output;
 use App\Engine\Core\Application;
 use App\Engine\Developer\ModuleScaffold;
-use App\Engine\Module\ModuleDefinition;
 use App\Engine\Module\ModuleDiscovery;
 use App\Engine\Module\ModuleException;
+use App\Engine\Module\ModulePath;
 use App\Engine\Support\Path;
 
 /**
@@ -17,14 +17,9 @@ use App\Engine\Support\Path;
  *
  * Optional parts share their starter files with the standalone generators.
  *
- * **The name is the module id**, so it has to be a name discovery would accept:
- * ModuleDefinition::NAME_PATTERN, checked here and not copied. That one rule
- * also rules out `..` and drive letters.
- *
- * **One group level is allowed**: `Plugins/Billing` is modules/Plugins/Billing,
- * and its id is `Billing`, because discovery names a module after its own
- * folder. Such a module is only found when its group folder is itself a root in
- * modules.paths. That is a setting somebody else owns, so the command creates
+ * Group paths may be nested. Discovery uses the leaf id unless a
+ * module.qualified marker requests the full path joined with underscores.
+ * Set modules.paths to include the immediate parent or modules/**. That is a setting somebody else owns, so the command creates
  * config/modules.php when there is none, and otherwise says what to add and
  * never edits the file.
  *
@@ -46,7 +41,7 @@ final class ModuleMakeCommand
 
     public function __construct(private readonly Application $application) {}
 
-    public function __invoke(Output $output, string $name, ?string $with = null): int
+    public function __invoke(Output $output, string $name, ?string $with = null, bool $qualified = false): int
     {
         $parts = self::parts($with);
 
@@ -61,10 +56,8 @@ final class ModuleMakeCommand
 
         $segments = \explode('/', \trim(\str_replace('\\', '/', $name), '/'));
 
-        if (\count($segments) > 2 || \array_filter(
-            $segments,
-            static fn(string $segment): bool => \preg_match(ModuleDefinition::NAME_PATTERN, $segment) !== 1,
-        ) !== []) {
+        $relative = \implode('/', $segments);
+        if (!ModulePath::valid($relative)) {
             $output->error(\sprintf(
                 '"%s" is not a module name. Use Billing or Plugins/Billing: each part a capital letter, then letters, digits or underscores.',
                 \addcslashes($name, "\0..\37"),
@@ -73,23 +66,34 @@ final class ModuleMakeCommand
             return 1;
         }
 
-        $id = $segments[\count($segments) - 1];
-        $group = \count($segments) === 2 ? $segments[0] : null;
-
-        $clash = $this->idInUse($id);
-
-        if ($clash !== null) {
-            $output->error(\sprintf('A module called %s already exists (%s), and ids must be unique.', $id, $clash));
+        $leaf = \array_pop($segments);
+        $modules = $this->application->basePath('modules');
+        $catalog = ModuleDiscovery::catalog($modules);
+        $installed = \array_values($catalog);
+        foreach ($catalog as $folder => $moduleId) {
+            $installed = [...$installed, ...(ModuleDiscovery::identity($modules . '/' . $folder)->aliases ?? [])];
+        }
+        try {
+            $found = ModuleDiscovery::fromConfig($this->application->config(), $this->application->basePath())->scan();
+            foreach ($found as $definition) {
+                $installed = [...$installed, $definition->id, ...($definition->identity->aliases ?? [])];
+            }
+        } catch (ModuleException) {
+            // Leave invalid existing declarations to module:list.
+        }
+        try {
+            $id = ModulePath::allocate($relative, $installed, $qualified);
+        } catch (\InvalidArgumentException $error) {
+            $output->error("A module called $leaf already exists. " . $error->getMessage());
 
             return 1;
         }
 
-        $modules = $this->application->basePath('modules');
         $created = [];
         $target = $modules;
 
-        if ($group !== null) {
-            $folder = $this->existing($modules, $group);
+        foreach ($segments as $group) {
+            $folder = $this->existing($target, $group);
 
             // A group folder is reused as it is, but not under other letters:
             // that is a second group on Linux and the same one on Windows.
@@ -100,9 +104,14 @@ final class ModuleMakeCommand
             }
 
             $target .= DIRECTORY_SEPARATOR . $group;
+            if (\is_link($target) || \is_file($target . '/module.php') || \is_link($target . '/module.php')) {
+                $output->error('A group must be a local folder without module.php.');
+
+                return 1;
+            }
         }
 
-        $taken = $this->existing($target, $id);
+        $taken = $this->existing($target, $leaf);
 
         if ($taken !== null) {
             $output->error(\sprintf('%s already exists, so %s was not created.', self::display($target, $taken), $name));
@@ -110,9 +119,12 @@ final class ModuleMakeCommand
             return 1;
         }
 
-        $root = $target . DIRECTORY_SEPARATOR . $id;
-        $namespace = 'App\\Modules\\' . \implode('\\', $segments);
+        $root = $target . DIRECTORY_SEPARATOR . $leaf;
+        $namespace = 'App\\Modules\\' . \str_replace('/', '\\', $relative);
         $files = ModuleScaffold::files($id, $namespace, $parts);
+        if ($id !== $leaf) {
+            $files[ModulePath::QUALIFIED] = '';
+        }
         $written = [];
 
         foreach ([$modules, $target, $root] as $directory) {
@@ -141,6 +153,9 @@ final class ModuleMakeCommand
             $output->success(\sprintf('Created %s', Path::relativeTo($this->application->basePath(), $root . '/' . $relative)));
         }
 
+        if ($id !== $leaf) {
+            $output->line("Module ID: $id");
+        }
         $output->line('Modules are found automatically; nothing needs registering. Check it with: php laika module:list');
 
         $this->registerGroup($output, $id, $target);
@@ -206,25 +221,6 @@ final class ModuleMakeCommand
         return true;
     }
 
-    /** Where, if anywhere, a module of this id is already installed. */
-    private function idInUse(string $id): ?string
-    {
-        try {
-            $found = ModuleDiscovery::fromConfig($this->application->config(), $this->application->basePath())->scan();
-        } catch (ModuleException) {
-            // Somebody else's broken module is for module:list to report.
-            return null;
-        }
-
-        foreach ($found as $definition) {
-            if (\strcasecmp($definition->id, $id) === 0) {
-                return Path::relativeTo($this->application->basePath(), $definition->path);
-            }
-        }
-
-        return null;
-    }
-
     /**
      * Make sure the module's parent folder is a root, when that can be done safely.
      *
@@ -239,6 +235,9 @@ final class ModuleMakeCommand
     {
         $base = $this->application->basePath();
         $roots = ModuleDiscovery::fromConfig($this->application->config(), $base)->roots();
+        if (\in_array(Path::join($base, 'modules/**'), $roots, true)) {
+            return;
+        }
         $wanted = \rtrim(Path::normalize($parent), '/');
 
         foreach ($roots as $root) {

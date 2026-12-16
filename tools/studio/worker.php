@@ -1,0 +1,84 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Engine\Bootstrap\Bootstrap;
+use App\Engine\Core\ExecutionContext;
+use App\Engine\Database\ConnectionManager;
+use App\Engine\Filter\FilterEngine;
+use App\Engine\Hook\HookEngine;
+use App\Engine\Http\Request;
+use App\Engine\Routing\Router;
+
+if (PHP_SAPI !== 'cli') {
+    exit;
+}
+require getcwd() . '/vendor/autoload.php';
+require __DIR__ . '/Explorer.php';
+ob_start();
+try {
+    $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
+    $app = Bootstrap::create(getcwd(), ExecutionContext::http(['REQUEST_TIME_FLOAT' => microtime(true)]), ['app' => ['handle_errors' => false]])->boot();
+    $container = $app->container();
+    $db = $container->get(ConnectionManager::class);
+    switch ($input['action']) {
+        case 'previewRename':
+        case 'verifyRename':
+            require_once __DIR__ . '/RefactorHistory.php';
+            $data = RefactorHistory::run($app, $input);
+            break;
+        case 'inspect':
+            $data = ['php' => PHP_VERSION, 'connections' => $db->names(), 'routes' => [], 'hooks' => [], 'filters' => []];
+            $access = $container->get(\App\Engine\Auth\AccessRegistry::class);
+            $data['capabilities'] = array_keys($access->permissions());
+            $data['roles'] = array_keys($access->roles());
+            foreach ($container->get(Router::class)->routes() as $route) {
+                $handler = $route->handler();
+                $data['routes'][] = ['handler' => is_string($handler) ? basename(str_replace('\\', '/', $handler)) : 'callable', 'module' => $route->module(), 'method' => $route->method(), 'path' => $route->path(),
+                    'name' => $route->routeName(), 'permission' => $route->metaValue('can'), 'auth' => (bool) $route->metaValue('auth'),
+                    'rate' => $route->metaValue('rate_limit'), 'openapi' => (bool) $route->metaValue('openapi')];
+            }
+            foreach (['hooks' => HookEngine::class, 'filters' => FilterEngine::class] as $key => $class) {
+                $engine = $container->get($class);
+                foreach ($engine->names() as $name) {
+                    foreach ($engine->listeners($name) as $listener) {
+                        $data[$key][] = ['event' => $name] + $listener;
+                    }
+                }
+            }
+            // Only expose registered identifiers and lifetimes, never service values.
+            $bindings = (new ReflectionProperty($container, 'bindings'))->getValue($container);
+            $instances = (new ReflectionProperty($container, 'instances'))->getValue($container);
+            $data['services'] = [];
+            foreach (array_keys($bindings + $instances) as $name) {
+                $data['services'][] = ['service' => $name, 'lifetime' => isset($instances[$name]) ? 'instance' : ($bindings[$name]['shared'] ? 'singleton' : 'transient')];
+            }
+            break;
+        case 'database':
+            $data = Explorer::browse($db->connection(), $input);
+            break;
+        case 'request':
+            $method = $input['method'];
+            $path = $input['path'];
+            if (!in_array($method, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], true)
+                || !preg_match('~^/(?!/)[^\s\\\\]*$~D', $path)) {
+                throw new InvalidArgumentException('Use a local route beginning with /.');
+            }
+            $queries = [];
+            $db->observe(static function ($sql, $ns, $connection, $bindings, $rows) use (&$queries): void {
+                $queries[] = ['connection' => $connection, 'sql' => $sql, 'ms' => round($ns / 1e6, 3), 'rows' => $rows];
+            });
+            $start = hrtime(true);
+            $response = $app->handle(Request::create($method, $path, ['headers' => ['Accept' => 'application/json', 'Content-Type' => 'application/json'],
+                'body' => $input['body'] ?? '', 'server' => ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost']]));
+            $data = ['status' => $response->status(), 'ms' => round((hrtime(true) - $start) / 1e6, 2),
+                'type' => $response->header('Content-Type'), 'body' => substr($response->body(), 0, 200000), 'queries' => $queries];
+            break;
+        default:
+            throw new InvalidArgumentException('Unknown tool.');
+    }
+} catch (Throwable $error) {
+    $data = ['error' => $error->getMessage()];
+}
+ob_end_clean();
+echo json_encode($data, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);

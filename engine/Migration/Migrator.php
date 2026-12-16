@@ -314,6 +314,6 @@ final class Migrator
 
     private function repository(Connection $db): MigrationRepository
     {
-        return new MigrationRepository($db, $this->table);
+        return new MigrationRepository($db, $this->table, $this->modules);
     }
 }

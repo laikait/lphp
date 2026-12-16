@@ -1,0 +1,65 @@
+for (const form of document.querySelectorAll('form[data-record]')) {
+    const sync = () => {
+        const data = Object.fromEntries(new FormData(form));
+        for (const field of form.querySelectorAll('[data-condition]')) {
+            if (!field.dataset.condition) continue;
+            const [name, value] = field.dataset.condition.split('=');
+            field.hidden = data[name] !== value;
+            for (const input of field.querySelectorAll('input,select,textarea')) input.disabled = field.hidden;
+        }
+    };
+    sync();
+    form.addEventListener('input', sync);
+    for (const button of form.querySelectorAll('[data-repeat]')) {
+        button.onclick = () => {
+            const input = button.previousElementSibling.cloneNode();
+            input.value = '';
+            button.before(input);
+            input.focus();
+        };
+    }
+    form.addEventListener('submit', event => {
+        if (event.submitter?.value === 'DELETE' && !confirm('Delete this record?')) event.preventDefault();
+    });
+    for (const field of form.querySelectorAll('[data-rich]')) {
+        const base = new URL(import.meta.url).pathname.split('/assets/module/')[0];
+        import(base + '/assets/core/js/laika-editor.js').then(({mountEditor}) => mountEditor(field, {preset:'document'}));
+    }
+}
+for (const form of document.querySelectorAll('form[data-layout="tabs"],form[data-layout="steps"]')) {
+    const sections = [...form.querySelectorAll('fieldset')];
+    if (sections.length < 2) continue;
+    const navigation = document.createElement('nav');
+    form.prepend(navigation);
+    let current = 0;
+    const go = index => {
+        current = index;
+        sections.forEach((section, i) => section.hidden = i !== index);
+        for (const tab of navigation.children) tab.disabled = Number(tab.dataset.index) === index;
+    };
+    const add = (label, index, click) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.index = index;
+        button.textContent = label;
+        button.onclick = click;
+        navigation.append(button);
+    };
+    if (form.dataset.layout === 'tabs') {
+        sections.forEach((section, i) => add(section.querySelector('legend').textContent, i, () => go(i)));
+    } else {
+        add('Previous', 0, () => go(current - 1));
+        add('Next', sections.length - 1, () => {
+            if ([...sections[current].querySelectorAll('input,select,textarea')].every(el => el.reportValidity())) go(current + 1);
+        });
+    }
+    form.addEventListener('invalid', event => {
+        const index = sections.indexOf(event.target.closest('fieldset'));
+        if (index >= 0 && !form.dataset.invalid) {
+            go(index);
+            form.dataset.invalid = 'true';
+            setTimeout(() => delete form.dataset.invalid, 0);
+        }
+    }, true);
+    go(0);
+}

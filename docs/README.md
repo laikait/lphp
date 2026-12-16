@@ -18,6 +18,7 @@ release changes, and [STABILITY.md](../STABILITY.md) lists public contracts.
 
 | When you want to | Start here |
 |---|---|
+| Create and edit modules visually | [LPHP Studio](guides/studio.md) |
 | Build pages and administer access | [Pages and forms](guides/pages-and-forms.md) · [Navigation menus](guides/navigation.md) · [Users and permissions](guides/users-and-permissions.md) |
 | Build forms, sortable tables and downloads | [Forms and data tables](guides/forms-and-tables.md) |
 | Write, publish or export an article | [Editor quick start](guides/forms-and-tables.md#start-with-one-field) · [Images](guides/forms-and-tables.md#editor-image-library) · [Document tools](guides/forms-and-tables.md#document-tools) |

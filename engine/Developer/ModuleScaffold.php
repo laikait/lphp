@@ -18,7 +18,7 @@ final class ModuleScaffold
      *
      * @return array<string, string>
      */
-    public static function files(string $id, string $namespace, array $parts): array
+    public static function files(string $id, string $namespace, array $parts, ?string $stamp = null): array
     {
         $snake = \strtolower((string) \preg_replace('/(?<=[a-z0-9])(?=[A-Z])/', '_', $id));
         $replace = [
@@ -31,7 +31,7 @@ final class ModuleScaffold
             '{{snake}}' => $snake,
             '{{kebab}}' => \str_replace('_', '-', $snake),
             '{{http}}' => 'App\\Engine\\Http',
-            '{{stamp}}' => \gmdate('Y_m_d_His'),
+            '{{stamp}}' => $stamp ?? \gmdate('Y_m_d_His'),
         ];
         $has = static fn(string $part): bool => \in_array($part, $parts, true);
 
@@ -88,6 +88,28 @@ final class ModuleScaffold
         }
 
         return $rendered;
+    }
+
+    public static function validName(string $part, string $name): bool
+    {
+        if ($part === 'seeder') {
+            return \preg_match('/^[a-z0-9_]{1,100}$/D', $name) === 1;
+        }
+        if ($part === 'template' || $part === 'asset' || $part === 'lang') {
+            return \preg_match('/^[A-Za-z][A-Za-z0-9_-]{0,99}$/D', $name) === 1;
+        }
+        if (!\preg_match('/^[A-Z][A-Za-z0-9_]{0,99}$/D', $name)) {
+            return false;
+        }
+        $lower = \strtolower($name);
+        if (\in_array($lower, ['self', 'parent', 'static', 'bool', 'int', 'float', 'string', 'true', 'false', 'null', 'void', 'iterable', 'object', 'mixed', 'never'], true)) {
+            return false;
+        }
+
+        // A PHP keyword such as Class or Match has its own token.
+        $tokens = \token_get_all('<?php ' . $name);
+
+        return ($tokens[1][0] ?? null) === \T_STRING;
     }
 
     /**

@@ -170,7 +170,7 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | `module:list` | Discovered modules, in the order they load. |
 | `module:enable <name>` | Activate an installed module on this installation. |
 | `module:disable <name>` | Deactivate an installed module while keeping its files and database tables. |
-| `module:make` | Create `modules/<Name>/module.php`, or `modules/<Group>/<Name>/module.php`. Never overwrites. See [below](#modulemake). |
+| `module:make` | Create a module under `modules/`, including nested group paths. Never overwrites. See [below](#modulemake). |
 | `route:list` | Every registered route and its owning module. |
 | `openapi:export` | The OpenAPI description of the routes marked with `openapi` meta, to stdout or `--file`; see [OpenAPI](openapi.md). |
 | `openapi:docs` | `--enable` or `--disable` the docs page and its description on this machine; no flag shows what is on. |
@@ -230,6 +230,7 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 | Command | Does |
 |---|---|
 | `serve` | Run the development server in the foreground, like `composer serve`; `--host` (default `127.0.0.1`), `--port` (default `8080`). Development only. |
+| `studio:serve` | Start [LPHP Studio](../guides/studio.md) locally on 127.0.0.1. Use `--port=8787` to choose the port. Skips application module boot. |
 | `nginx:make` | Write the nginx server block for this application to `nginx.conf`. |
 | `log:status` | Where records go, and whether they are getting there. |
 | `system:cron:install` | Install the crontab line that runs `schedule:run` every minute. |
@@ -297,10 +298,10 @@ php laika module:make Plugins/Billing    # modules/Plugins/Billing/module.php
 php laika module:list                    # Billing is there; nothing was registered
 ```
 
-Creates `module.php`, and nothing else unless `--with` asks (below). Each part of the name must be a capital
+Creates `module.php` and, for qualified IDs, a `module.qualified` marker. Each part of the name must be a capital
 letter followed by letters, digits or underscores (`Billing`, `OrderHistory`),
 which also rules out `..`, drive letters and anything that is not a name. `/`
-and `\` both separate. At most one group level is allowed.
+and `\` both separate. Groups may nest to any depth supported by the filesystem.
 
 **`--with` adds starter files**, one small working file per part, each the shape
 the framework documents for it:
@@ -329,23 +330,38 @@ An unknown part, or `seeder` without `database`, is refused before anything is
 written. In a grouped module the classes are in `App\Modules\Plugins\Billing\…`.
 Edit the generated files freely; nothing reads them differently from a file you wrote.
 
-**The module id is the last part.** `Plugins/Billing` is the module `Billing`:
-discovery names a module after its own folder, so the id (and `@Billing/…`,
-`config/Billing.php`) never includes the group. Ids must be unique across all
-`modules.paths` roots, so the command refuses an id that is already installed.
-Classes in a grouped module live under `App\Modules\Plugins\Billing\…`, because
-that is the folder path Composer maps.
+**Grouped modules** use the leaf directory as their default ID. Create a second
+module with the same leaf in a different group and the generator includes its
+groups in the new ID. Use `--qualified` to request this even for the first module.
 
-**A grouped module needs its group in `modules.paths`.** The default is
-`['modules']`, and discovery only looks at the direct children of each root, so
-`modules/Plugins/Billing` loads once `modules/Plugins` is a root too:
+```bash
+php laika module:make Billing/Invoice --with=http
+php laika module:make Accounting/Invoice --with=http
+php laika module:make Region/Billing/Order --qualified
+```
+
+In a fresh project the IDs are `Invoice`, `Accounting_Invoice` and
+`Region_Billing_Order`. A qualified module keeps its `module.qualified` marker
+in version control. Its namespace follows the actual folders, for example
+`App\Modules\Accounting\Invoice`. Use the runtime ID for commands,
+dependencies and templates. A conflicting qualified ID still requires a
+different path.
+
+**Discovery** scans direct children of each configured root by default.
+For a specific group, add its immediate parent to the list, for example
+`['modules', 'modules/Region/Billing']`. To include all local groups, use
 
 ```php
 // config/modules.php
-return ['paths' => ['modules', 'modules/Plugins']];
+return ['paths' => ['modules/**']];
 ```
 
-The command creates the module either way, then:
+Recursive discovery includes top-level modules and engine defaults.
+It skips links and stops descending when it finds `module.php`. Keep any
+external roots you use in the paths list. Refresh deployment caches after
+changing roots or IDs.
+
+When creating `Plugins/Billing`, the command handles configuration as follows.
 
 | `config/modules.php` | What it does |
 |---|---|

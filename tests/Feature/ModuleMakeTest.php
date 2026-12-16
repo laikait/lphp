@@ -118,7 +118,7 @@ final class ModuleMakeTest extends TestCase
     {
         return [
             'lowercase first' => ['billing'],
-            'three levels' => ['A/B/C'],
+            'invalid nested segment' => ['A/b/C'],
             'double slash' => ['Plugins//Billing'],
             'lowercase module' => ['Plugins/billing'],
             'lowercase group' => ['plugins/Billing'],
@@ -211,6 +211,29 @@ final class ModuleMakeTest extends TestCase
 
         $found = (new ModuleDiscovery($this->base, ['modules/Plugins']))->scan();
         self::assertSame(['Billing'], \array_map(static fn($m) => $m->id, $found));
+    }
+
+    public function test_recursive_discovery_uses_stable_ids_and_stops_at_module_boundaries(): void
+    {
+        $paths = ['modules/**'];
+        self::assertSame(0, $this->make('Billing/Invoice', $paths, 'http')[0]);
+        self::assertSame(0, $this->make('Europe/Accounting/Invoice', $paths, 'all')[0]);
+        self::assertSame(1, $this->make('Europe/Accounting/Invoice/Child', $paths)[0]);
+        self::assertFileDoesNotExist($this->base . '/config/modules.php');
+
+        $dir = $this->base . '/modules/Europe/Accounting/Invoice';
+        self::assertFileExists($dir . '/module.qualified');
+        self::assertStringContainsString('namespace App\Modules\Europe\Accounting\Invoice\Http;', (string) \file_get_contents($dir . '/Http/Index.php'));
+        self::assertStringContainsString("->name('europe-accounting-invoice.index')", (string) \file_get_contents($dir . '/module.php'));
+        \mkdir($dir . '/Internal');
+        \file_put_contents($dir . '/Internal/module.php', 'ignored');
+        $found = (new ModuleDiscovery($this->base, ['modules', 'modules/Billing', 'modules/**']))->scan();
+        self::assertSame(['Invoice', 'Europe_Accounting_Invoice'], \array_column($found, 'id'));
+        self::assertSame(['Invoice', 'Invoice'], \array_column($found, 'directory'));
+
+        $only = (new ModuleDiscovery($this->base, ['modules/Europe/Accounting']))->scan();
+        self::assertSame(['Europe_Accounting_Invoice'], \array_column($only, 'id'));
+        self::assertSame($only[0]->toArray(), $found[1]->toArray());
     }
 
     public function test_a_backslash_separator_is_the_same_as_a_slash(): void
@@ -420,16 +443,17 @@ final class ModuleMakeTest extends TestCase
         self::assertSame(['PLUGINS'], \array_values(\array_diff(\scandir($this->base . '/modules') ?: [], ['.', '..'])));
     }
 
-    public function test_an_id_already_used_in_another_root_is_refused(): void
+    public function test_an_id_already_used_in_another_root_is_qualified(): void
     {
         \mkdir($this->base . '/modules/Billing', 0o775, true);
         \file_put_contents($this->base . '/modules/Billing/module.php', 'mine');
 
         [$status, $output] = $this->make('Plugins/Billing', ['modules', 'modules/Plugins']);
 
-        self::assertSame(1, $status);
-        self::assertStringContainsString('ids must be unique', $output);
-        self::assertDirectoryDoesNotExist($this->base . '/modules/Plugins');
+        self::assertSame(0, $status);
+        self::assertStringContainsString('Plugins_Billing', $output);
+        $found = (new ModuleDiscovery($this->base, ['modules', 'modules/Plugins']))->scan();
+        self::assertSame(['Billing', 'Plugins_Billing'], \array_column($found, 'id'));
     }
 
     public function test_a_group_that_cannot_be_created_fails_without_touching_what_is_there(): void

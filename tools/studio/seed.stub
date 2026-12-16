@@ -1,0 +1,15 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Engine\Database\Connection;
+use App\Engine\Migration\Seeder;
+
+return new class implements Seeder {
+    public function run(Connection $db): void
+    {
+        if (!$db->table('{{table}}')->exists()) {
+            $db->table('{{table}}')->insert({{sample}});
+        }
+    }
+};

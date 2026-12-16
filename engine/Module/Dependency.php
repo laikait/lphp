@@ -7,8 +7,7 @@ namespace App\Engine\Module;
 /**
  * One module saying it needs another.
  *
- * **By id.** A module's id is its directory name under modules/ -- `Billing`,
- * `Shared` -- so the name written here is the name on disk.
+ * Dependencies use runtime IDs, including any qualified group prefix.
  *
  * **Optional is not the same as absent.** An optional dependency that is
  * installed and enabled is checked exactly like a required one -- its version

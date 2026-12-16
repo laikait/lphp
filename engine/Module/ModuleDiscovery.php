@@ -12,7 +12,7 @@ use App\Engine\Support\Path;
  *
  * No module code runs here. The configured roots are scanned for module.php
  * files -- every directory directly under a root that has one is a module,
- * named after its directory, whatever that is -- and each definition records what a later stage would otherwise have to
+ * named after its directory or qualified path -- and each definition records what a later stage would otherwise have to
  * ask the filesystem again -- whether the module has an assets/ directory and
  * whether it has a Templates/ one. That is what lets a boot from the discovery
  * cache touch no module directory at all: the cache holds these answers, and
@@ -99,7 +99,24 @@ final class ModuleDiscovery
     {
         $found = [];
         $fallbacks = [];
-        foreach ($this->roots() as $root) {
+        $roots = $this->roots();
+        $tree = Path::join($this->basePath, 'modules');
+        $recursive = \in_array($tree . '/**', $roots, true);
+        foreach ($roots as $root) {
+            if ($recursive && $root === $tree . '/**') {
+                foreach (self::CORE as $id) {
+                    $fallbacks[$id] ??= Path::join($this->basePath, 'engine', $id);
+                }
+                foreach (self::catalog($tree) as $relative => $id) {
+                    $found[] = $this->module(Path::join($tree, $relative), \basename($relative), $id);
+                }
+
+                continue;
+            }
+            if ($recursive && ($root === $tree || \str_starts_with($root, $tree . '/'))) {
+                continue;
+            }
+
             // The default module tree includes its engine features. Projects
             // with a selective list can keep using modules/<id> as a root.
             $directory = \basename($root);
@@ -140,6 +157,37 @@ final class ModuleDiscovery
         return $found;
     }
 
+    /**
+     * Walk a local module tree for development tools and opt-in recursive discovery.
+     *
+     * @return array<string,string> local path => runtime ID
+     */
+    public static function catalog(string $root, string $prefix = ''): array
+    {
+        $result = [];
+        if (\is_link($root) || !\is_dir($root)) {
+            return [];
+        }
+        foreach (\scandir($root) ?: [] as $name) {
+            $folder = $root . '/' . $name;
+            if (!\preg_match(ModuleDefinition::NAME_PATTERN, $name) || \is_link($folder) || !\is_dir($folder)) {
+                continue;
+            }
+            $path = $prefix . $name;
+            $entry = $folder . '/module.php';
+            if (\is_link($entry)) {
+                continue;
+            }
+            if (\is_file($entry)) {
+                $result[$path] = self::identity($folder)->id ?? ModulePath::id($path, \is_file($folder . '/' . ModulePath::QUALIFIED));
+            } else {
+                $result += self::catalog($folder, $path . '/');
+            }
+        }
+
+        return $result;
+    }
+
     /** @return list<string> */
     private function entries(string $root): array
     {
@@ -159,15 +207,41 @@ final class ModuleDiscovery
         ));
     }
 
-    private function module(string $path, string $directory): ModuleDefinition
+    public static function identity(string $folder): ?ModuleIdentity
+    {
+        $file = Path::join($folder, ModuleIdentity::FILE);
+        if (\is_link($file)) {
+            throw new ModuleException("Linked module identity: $file");
+        }
+        if (!\is_file($file)) {
+            return null;
+        }
+        if (\basename($folder) === ModuleDefinition::SHARED || \filesize($file) > 65536) {
+            throw new ModuleException("Unexpected module identity: $file");
+        }
+
+        return ModuleIdentity::from(\json_decode((string) \file_get_contents($file), true));
+    }
+
+    private function module(string $path, string $directory, ?string $id = null): ModuleDefinition
     {
         if (\preg_match(ModuleDefinition::NAME_PATTERN, $directory) !== 1) {
             throw ModuleException::invalidModuleName($directory, $path);
         }
 
+        if ($id === null && \is_file(Path::join($path, ModulePath::QUALIFIED))) {
+            $local = Path::relativeTo(Path::join($this->basePath, 'modules'), $path);
+            if (!ModulePath::valid($local)) {
+                throw ModuleException::invalidModuleName($local, $path);
+            }
+            $id = ModulePath::id($local, true);
+        }
+
         return ModuleDefinition::create(
             $path,
             $directory,
+            id: $id,
+            identity: self::identity($path),
             hasAssets: \is_dir(Path::join($path, ModuleDefinition::ASSETS)),
             hasTemplates: \is_dir(Path::join($path, ModuleDefinition::TEMPLATES)),
             hasLang: \is_dir(Path::join($path, ModuleDefinition::LANG)),

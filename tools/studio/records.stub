@@ -1,0 +1,203 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Http;
+
+use App\Engine\Database\ConnectionManager;
+use App\Engine\Http\JsonResponse;
+use App\Engine\Http\RedirectResponse;
+use App\Engine\Http\Request;
+use App\Engine\Http\Response;
+use App\Engine\Security\Csrf;
+use App\Engine\Template\TemplateManager;
+
+final class Records
+{
+    private const FIELDS = {{fields}};
+
+    public function __construct(
+        private readonly ConnectionManager $connections,
+        private readonly TemplateManager $templates,
+        private readonly Csrf $csrf,
+        private readonly \App\Engine\Storage\Storage $storage,
+    ) {}
+
+    public function __invoke(Request $request): Response
+    {
+        $query = $this->connections->connection()->table('{{table}}');
+        if ({{soft}}) {
+            $query = $query->whereNull('deleted_at');
+        }
+        $json = {{api}} || $request->expectsJson();
+        $id = filter_var($request->query('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $url = $request->basePath() . '/{{slug}}';
+        if ($request->query('id') !== null && !$id) {
+            return new JsonResponse(['error' => 'Invalid id'], 422);
+        }
+        if ($id) {
+            $query = $query->where('id', $id);
+        }
+        if ($id && !$query->exists()) {
+            return new JsonResponse(['error' => 'Record not found'], 404);
+        }
+        if ($request->isMethod('GET') || $request->isMethod('HEAD')) {
+            $page = max(1, min(1000000, (int) $request->query('page', 1)));
+            $search = $options = [];
+            foreach (self::FIELDS as $name => [, , , , $settings]) {
+                if (!empty($settings['search'])) {
+                    $search[] = $name;
+                }
+                $filter = $request->query('filter_' . $name);
+                if (!empty($settings['filter']) && is_string($filter) && $filter !== '') {
+                    $query = $query->where($name, $filter);
+                }
+                if (!$json && !empty($settings['references'])) {
+                    $options[$name] = array_column($this->connections->connection()->table($settings['references'])
+                        ->select('id')->orderBy('id')->limit(500)->get(), 'id');
+                }
+            }
+            $term = $request->query('q');
+            if ($search && is_string($term) && $term !== '') {
+                $query = $query->where(static function ($group) use ($search, $term) {
+                    foreach ($search as $index => $field) {
+                        $group = $index ? $group->orWhere($field, 'like', "%$term%") : $group->where($field, 'like', "%$term%");
+                    }
+                    return $group;
+                });
+            }
+            $rows = $query->select('id', ...array_keys(self::FIELDS))->orderBy('id')
+                ->limit(25)->offset(($page - 1) * 25)->get();
+            if ($json) {
+                return new JsonResponse($rows);
+            }
+            return (new Response($this->templates->render('@{{id}}/index', [
+                'rows' => $rows, 'fields' => self::FIELDS, 'url' => $url, 'page' => $page,
+                'token' => $this->csrf->token($request), 'options' => $options, 'filters' => $request->query(),
+            ])))->withContentType('text/html');
+        }
+
+        if (!$id && !$request->isMethod('POST')) {
+            return new JsonResponse(['error' => 'An id is required'], 422);
+        }
+        if ($request->isMethod('DELETE')) {
+            if ({{soft}}) {
+                $query->update(['deleted_at' => gmdate('Y-m-d H:i:s')]);
+            } else {
+                $query->delete();
+            }
+        } elseif ($request->isMethod('PUT') || ($request->isMethod('POST') && !$id)) {
+            $data = [];
+            $uploads = [];
+            foreach (self::FIELDS as $name => [$type, $nullable, $size, $scale, $settings]) {
+                if (!($settings['editable'] ?? true)) {
+                    continue;
+                }
+                if (!empty($settings['condition'])) {
+                    [$depends, $expected] = explode('=', $settings['condition'], 2);
+                    if ($request->input($depends) !== $expected) {
+                        continue;
+                    }
+                }
+                $value = $request->input($name, $settings['default'] ?? null);
+                $widget = $settings['widget'] ?? '';
+                if ($type === "dateTime" && is_string($value) && str_contains($value, "T")) {
+                    $value = str_replace("T", " ", $value) . (strlen($value) === 16 ? ":00" : "");
+                }
+                if ($widget === 'rich' && is_string($value)) {
+                    $value = \App\Engine\Presentation\RichText::clean($value);
+                }
+                if ($widget === 'repeat' && is_array($value)) {
+                    $value = json_encode(array_values($value), JSON_THROW_ON_ERROR);
+                }
+                if (in_array($widget, ['select', 'radio'], true) && $value !== '' && $value !== null
+                    && !in_array($value, array_map('trim', explode(',', $settings['choices'])), true)) {
+                    return new JsonResponse(['error' => "Unknown choice for $name"], 422);
+                }
+                if (in_array($widget, ['file', 'image'], true)) {
+                    $upload = $request->file($name);
+                    if (!$upload || $upload->error() === UPLOAD_ERR_NO_FILE) {
+                        if ($id) {
+                            continue;
+                        }
+                        $value = null;
+                    } else {
+                        $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+                        if ($widget === 'file') {
+                            $allowed += ['application/pdf' => 'pdf', 'text/plain' => 'txt'];
+                        }
+                        $ext = $upload->isValid() && $upload->size() <= 5000000
+                            ? ($allowed[(new \finfo(FILEINFO_MIME_TYPE))->file($upload->temporaryPath())] ?? null) : null;
+                        if (!$ext) {
+                            return new JsonResponse(['error' => "Invalid upload for $name"], 422);
+                        }
+                        $value = '{{table}}/' . bin2hex(random_bytes(16)) . '.' . $ext;
+                        $uploads[$value] = $upload;
+                    }
+                }
+                if (!empty($settings['required']) && is_string($value) && trim($value) === '') {
+                    return new JsonResponse(['error' => "Required $name"], 422);
+                }
+                if ($nullable && empty($settings['required']) && ($value === null || $value === '')) {
+                    $data[$name] = null;
+                    continue;
+                }
+                if (!is_scalar($value) || !self::valid($type, (string) (is_bool($value) ? (int) $value : $value), $size, $scale)) {
+                    return new JsonResponse(['error' => "Invalid $name"], 422);
+                }
+                $text = (string) $value;
+                $measure = in_array($type, ['integer','bigInteger','decimal'], true) ? $text : mb_strlen($text);
+                $format = ($settings['format'] ?? '') ?: $widget;
+                $matches = match ($format) {
+                    'email' => filter_var($text, FILTER_VALIDATE_EMAIL) !== false,
+                    'url' => filter_var($text, FILTER_VALIDATE_URL) !== false && preg_match('~^https?://~i', $text),
+                    'alpha' => preg_match('/^\\p{L}+$/uD', $text),
+                    'slug' => preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $text),
+                    default => true,
+                };
+                if (!$matches || (($settings['minimum'] ?? '') !== '' && $measure < $settings['minimum'])
+                    || (($settings['maximum'] ?? '') !== '' && $measure > $settings['maximum'])) {
+                    return new JsonResponse(['error' => "Invalid $name"], 422);
+                }
+                $data[$name] = $value;
+            }
+            if ({{timestamps}}) {
+                $data['updated_at'] = gmdate('Y-m-d H:i:s');
+                if (!$id) {
+                    $data['created_at'] = $data['updated_at'];
+                }
+            }
+            if (!$data) {
+                return new JsonResponse(['error' => 'No editable values'], 422);
+            }
+            foreach ($uploads as $path => $upload) {
+                $this->storage->disk()->put($path, file_get_contents($upload->temporaryPath()));
+            }
+            if ($id) {
+                $query->update($data);
+            } else {
+                $id = $query->insert($data, 'id');
+            }
+        } else {
+            return new JsonResponse(['error' => 'Invalid operation'], 405);
+        }
+
+        return $json ? new JsonResponse(['id' => $id]) : new RedirectResponse($url, 303);
+    }
+
+    private static function valid(string $type, string $value, int $size, int $scale): bool
+    {
+        $format = $type === 'date' ? 'Y-m-d' : 'Y-m-d H:i:s';
+        return match ($type) {
+            'integer' => filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => -2147483648, 'max_range' => 2147483647]]) !== false,
+            'bigInteger' => filter_var($value, FILTER_VALIDATE_INT) !== false,
+            'decimal' => preg_match('/^-?(\d+)(?:\.(\d+))?$/D', $value, $parts)
+                && strlen(ltrim($parts[1], '0')) <= $size - $scale && strlen($parts[2] ?? '') <= $scale,
+            'boolean' => in_array($value, ['0', '1'], true),
+            'date', 'dateTime' => (\DateTimeImmutable::createFromFormat($format, $value) ?: null)?->format($format) === $value,
+            'string' => trim($value) !== '' && mb_strlen($value) <= $size,
+            'text' => trim($value) !== '',
+            default => false,
+        };
+    }
+}

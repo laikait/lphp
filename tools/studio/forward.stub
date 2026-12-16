@@ -1,0 +1,15 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Engine\Database\Structure\Table;
+use App\Engine\Database\Structure\Tables;
+use App\Engine\Migration\Migration;
+
+// Dropping a column destroys its data. Restore from a database backup if needed.
+return new class implements Migration {
+    public function up(Tables $tables): void
+    {
+        {{up}}
+    }
+};

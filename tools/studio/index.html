@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LPHP Studio</title>
+    <link rel="stylesheet" href="/studio.css" />
+    <link rel="stylesheet" href="/workbench.css" />
+    <script defer src="/editor.bundle.js"></script>
+    <script defer src="/studio.js"></script>
+    <script defer src="/workbench.js"></script>
+    <body>
+        <aside>
+            <header><span class="logo">L</span>LPHP <b>Studio</b></header>
+            <button id="new">＋ New module</button>
+            <nav id="tools"></nav>
+            <h3>Application modules</h3>
+            <nav id="modules"></nav>
+            <div class="local">● &nbsp; Local development</div>
+        </aside>
+        <main>
+            <div class="top">
+                <button id="quick">⌕ &nbsp; Find files or actions &nbsp; Ctrl K</button
+                ><button id="theme">◐ Theme</button>
+            </div>
+            <small id="crumb">MODULES / NEW</small>
+            <h1 id="title">Create a module</h1>
+            <div id="status" role="status"></div>
+            <section id="panel" hidden></section>
+            <section id="builder" hidden>
+                <div class="bar" id="steps">
+                    <button data-to="module">1 · Module</button
+                    ><button data-to="parts">2 · Components</button>
+                    <button data-to="schema">3 · Fields</button><button data-to="preview">4 · Review</button>
+                </div>
+                <div id="creation">
+                    <label for="preset">Start from</label>
+                    <div class="bar preset-row">
+                        <select id="preset">
+                            <option>Standard</option>
+                            <option>Blank</option>
+                            <option>CRUD</option>
+                            <option>REST API</option>
+                            <option>Catalog template</option>
+                            <option>Task template</option>
+                            <option>Blueprint</option>
+                            <option>Duplicate</option>
+                        </select>
+                        <button id="databaseStart">From database</button
+                        ><button id="zipStart">Import package</button>
+                    </div>
+                    <label id="copyLabel" hidden>Copy module<select id="copy"></select></label>
+                    <label id="blueLabel" hidden
+                        >Load builder.json<input id="blue" type="file" accept=".json"
+                    /></label>
+                    <label
+                        >Module name<input
+                            id="module"
+                            placeholder="Product or Shop/Billing/Invoice"
+                            autocomplete="off"
+                    /></label>
+                    <div id="group" hidden>
+                        <label
+                            ><input type="checkbox" id="qualified" /> Include groups in the module ID</label
+                        >
+                        <p id="groupHint" aria-live="polite"></p>
+                    </div>
+                    <div id="standard">
+                        <details>
+                            <summary>Module information and dependencies</summary>
+                            <label>Version<input id="version" value="0.1.0" /></label>
+                            <label>Description<input id="description" /></label>
+                            <label
+                                >Required modules, one per line<textarea
+                                    id="requires"
+                                    placeholder="Billing ^1.2"
+                                ></textarea>
+                            </label>
+                        </details>
+                        <h2>Components</h2>
+                        <div id="parts"></div>
+                        <label class="option"
+                            ><input type="checkbox" id="crud" /> Generate CRUD forms and JSON endpoints</label
+                        >
+                        <label class="option"
+                            ><input type="checkbox" id="generateTest" /> Generate a module boot test</label
+                        >
+                        <p id="access" hidden>
+                            Includes HTTP, templates and a migration. Grant the table’s .manage capability to
+                            use these routes. Use sample data or customize the optional seeder.
+                        </p>
+                    </div>
+                    <div id="crudOptions" hidden>
+                        <label
+                            >Form layout<select id="formMode">
+                                <option value="sections">Sections</option>
+                                <option value="tabs">Tabs</option>
+                                <option value="steps">Steps</option>
+                            </select></label
+                        >
+                        <label
+                            >New role to receive access (optional)<input
+                                id="grantRole"
+                                placeholder="catalog.editor"
+                        /></label>
+                        <label
+                            ><input type="checkbox" id="split" /> Separate view, create, update and delete
+                            permissions</label
+                        >
+                        <label
+                            ><input type="checkbox" id="sample" /> Generate a sample record for an empty
+                            table</label
+                        >
+                        <label>Route prefix<input id="slug" placeholder="products" /></label>
+                        <label><input type="checkbox" id="apiOnly" /> JSON only</label>
+                        <label
+                            ><input type="checkbox" id="existing" /> Use an existing table without creating
+                            it</label
+                        >
+                    </div>
+                </div>
+                <div id="component" hidden>
+                    <button id="back">← Files</button>
+                    <h2>Add a component</h2>
+                    <label>Component<select id="kind"></select></label>
+                    <label id="item">Name<input id="name" autocomplete="off" /></label>
+                    <div id="registration"></div>
+                    <p id="hint"></p>
+                </div>
+                <div id="schema" hidden>
+                    <h2>Database table</h2>
+                    <label>Table name<input id="table" placeholder="products" /></label>
+                    <label id="change"><input type="checkbox" id="alter" /> Alter an existing table</label>
+                    <div id="alterOptions" hidden>
+                        <label
+                            >Operation<select id="operation">
+                                <option value="add">Add columns</option>
+                                <option value="rename">Rename column</option>
+                                <option value="index">Create index</option>
+                                <option value="unique">Create unique index</option>
+                                <option value="dropIndex">Drop index</option>
+                                <option value="dropUnique">Drop unique index</option>
+                                <option value="drop">Drop column permanently</option>
+                            </select></label
+                        >
+                        <label>Existing column<input id="oldColumn" /></label>
+                        <label>New column name<input id="target" /></label>
+                        <label
+                            >Additional index columns, in order<input
+                                id="additional"
+                                placeholder="region, category"
+                        /></label>
+                        <label
+                            >Type table.column to confirm data loss<input id="confirmDrop" autocomplete="off"
+                        /></label>
+                    </div>
+                    <label id="dates"
+                        ><input type="checkbox" id="timestamps" checked /> Include created_at and
+                        updated_at</label
+                    >
+                    <div id="extras">
+                        <label><input type="checkbox" id="soft" /> Soft deletes</label>
+                        <details>
+                            <summary>Composite index and many-to-many relationship</summary>
+                            <label
+                                >Composite index columns<input id="composite" placeholder="category_id, sku"
+                            /></label>
+                            <label><input type="checkbox" id="unique" /> Unique combination</label>
+                            <label id="pivotLabel"
+                                >Related table for a pivot migration<input id="pivot" placeholder="tags"
+                            /></label>
+                        </details>
+                    </div>
+                    <p id="schemaHint"></p>
+                    <div class="scroll">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Column</th>
+                                    <th>Type</th>
+                                    <th>Size</th>
+                                    <th>Scale</th>
+                                    <th>Null</th>
+                                    <th>Index</th>
+                                    <th>References</th>
+                                    <th>Default</th>
+                                    <th>Layout</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="fields"></tbody>
+                        </table>
+                    </div>
+                    <button id="addField">＋ Add column</button>
+                    <button id="viewForm">Preview layout</button><button id="saveBlue">Save blueprint</button>
+                    <div id="layout"></div>
+                </div>
+                <footer><button class="primary" id="preview">Preview files →</button></footer>
+            </section>
+            <section id="editor" hidden>
+                <div class="bar">
+                    <strong id="path"></strong><button id="renameModule">Rename / Move</button
+                    ><button id="properties">Module details</button><button id="add">＋ Component</button
+                    ><button class="primary" id="save" disabled>Review edits</button>
+                </div>
+                <div class="bar" id="editActions">
+                    <button id="format">Format</button><button id="hover">Type info</button
+                    ><button id="definition">Definition · F12</button><button id="versions">History</button
+                    ><button id="regenerate">Edit blueprint</button><button id="export">Export ZIP</button
+                    ><button id="reload">Reload file</button>
+                </div>
+                <div id="tabs"></div>
+                <div class="workspace">
+                    <nav id="files"></nav>
+                    <div id="code" aria-label="Source code"></div>
+                </div>
+            </section>
+        </main>
+        <dialog id="palette">
+            <input id="find" aria-label="Find" placeholder="Type a filename or action" />
+            <nav id="results"></nav>
+        </dialog>
+        <dialog id="preferences">
+            <div id="settings"></div>
+            <button class="primary" id="done">Done</button>
+        </dialog>
+        <dialog id="review">
+            <div class="bar">
+                <strong id="reviewTitle">Review files</strong><button id="cancel">Cancel</button
+                ><button class="primary" id="apply">Create files</button>
+            </div>
+            <p id="error" role="alert"></p>
+            <div id="diff"></div>
+        </dialog>
+    </body>
+</html>

@@ -278,7 +278,7 @@ final class ModuleManager
 
     private function declare(ModuleDefinition $definition): ModuleContext
     {
-        $context = new ModuleContext($definition, $this->config);
+        $context = new ModuleContext($definition, $this->config, $this->registry);
         $context->enterStage(ModuleStage::Loading);
 
         /** @var mixed $entry */
@@ -379,12 +379,16 @@ final class ModuleManager
     /** @param array<string, bool> $switches */
     private function configureDisabled(ModuleRegistry $registry, array $switches): void
     {
+        foreach ($switches as $key => $enabled) {
+            $switches[$registry->canonical($key)] ??= $enabled;
+        }
         $configured = $this->config->get('modules.disabled', []);
 
         foreach (\is_array($configured) ? $configured : [] as $id) {
             if (!\is_string($id) || $id === '') {
                 continue;
             }
+            $id = $registry->canonical($id);
             if ($id === ModuleDefinition::SHARED) {
                 throw ModuleException::sharedCannotBeDisabled();
             }

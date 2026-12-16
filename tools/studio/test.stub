@@ -1,0 +1,17 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Tests;
+
+use App\Engine\Module\ModuleRegistry;
+use App\Tests\Support\TestCase;
+
+final class {{id}}Test extends TestCase
+{
+    public function test_module_boots(): void
+    {
+        $app = $this->shippedApplication()->boot();
+        self::assertTrue($app->container()->get(ModuleRegistry::class)->has('{{id}}'));
+    }
+}

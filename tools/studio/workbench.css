@@ -1,0 +1,465 @@
+:root {
+    --paper: #fff;
+    --page: #f4f6fa;
+    --ink: #172b46;
+    --muted: #536985;
+    --accent: #3455cf;
+    --hover: #edf2ff;
+}
+:root[data-theme='dark'] {
+    color-scheme: dark;
+    --paper: #192739;
+    --page: #101a29;
+    --ink: #e2eafa;
+    --muted: #aec0d6;
+    --line: #334860;
+    --accent: #9bb6ff;
+    --hover: #283b58;
+}
+body {
+    background: var(--page);
+    color: var(--ink);
+    grid-template-columns: 226px minmax(0, 1fr);
+}
+aside {
+    height: 100vh;
+    position: sticky;
+    top: 0;
+    overflow: auto;
+    gap: 10px;
+    padding: 22px 14px;
+    background: #101e32;
+}
+aside header {
+    margin: 0 7px 12px;
+}
+aside h3 {
+    margin: 9px 10px 2px;
+    font-size: 10px;
+}
+aside nav button {
+    color: #d0dbea;
+    background: transparent;
+    border: 0;
+    font-size: 13px;
+    padding: 7px 11px;
+}
+#tools button {
+    display: flex;
+    gap: 11px;
+    align-items: center;
+}
+#tools span {
+    width: 18px;
+    text-align: center;
+    font: 16px monospace;
+    color: #93b2ff;
+}
+main {
+    padding: 24px clamp(18px, 3vw, 52px);
+    max-width: 1540px;
+}
+h1 {
+    font-size: 28px;
+    letter-spacing: -0.8px;
+    margin-bottom: 18px;
+}
+.top {
+    display: flex;
+    gap: 10px;
+    margin: 0 0 26px;
+}
+#quick {
+    text-align: left;
+    color: var(--muted);
+    min-width: 260px;
+    margin-right: auto;
+}
+section,
+dialog,
+button,
+select,
+input:not([type='checkbox']) {
+    color: var(--ink);
+    background: var(--paper);
+    border-color: var(--line);
+}
+button {
+    padding: 9px 13px;
+    font-size: 13px;
+}
+button:hover,
+#parts label:hover,
+tbody tr:hover {
+    background: var(--hover);
+}
+p,
+th,
+small {
+    color: var(--muted);
+}
+#parts label:has(:checked),
+.option:has(:checked) {
+    background: var(--hover);
+    color: var(--accent);
+}
+#builder {
+    max-width: 1160px;
+}
+#editor {
+    padding: 16px;
+}
+.workspace {
+    grid-template-columns: auto minmax(0, 1fr);
+}
+#files {
+    width: 220px;
+    min-width: 125px;
+    max-width: 40vw;
+    resize: horizontal;
+    border-right: 1px solid var(--line);
+}
+#code {
+    height: 62vh;
+    min-height: 250px;
+    resize: vertical;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+}
+.cm-editor {
+    height: 100%;
+    font-size: 14px;
+}
+.cm-scroller {
+    font:
+        14px/1.65 ui-monospace,
+        monospace !important;
+}
+.cm-mergeView {
+    max-height: 55vh;
+    overflow: auto;
+}
+.cm-mergeView .cm-editor {
+    height: auto;
+}
+#tabs {
+    display: flex;
+    overflow: auto;
+    margin-bottom: 10px;
+    gap: 4px;
+}
+#tabs div {
+    display: flex;
+    white-space: nowrap;
+}
+#tabs button {
+    padding: 6px 9px;
+    border: none;
+    background: var(--page);
+    border-radius: 0;
+}
+#tabs .selected button {
+    background: var(--hover);
+    color: var(--accent);
+    border-bottom: 2px solid var(--accent);
+}
+#editActions button {
+    padding: 6px 10px;
+}
+#panel {
+    background: none;
+    box-shadow: none;
+    border: 0;
+    padding: 0;
+}
+#panel > article,
+.card,
+#layout:not(:empty) {
+    padding: 20px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    margin-bottom: 16px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+#panel article h2:first-child,
+#settings h2 {
+    margin-top: 0;
+}
+.cards {
+    display: grid;
+    gap: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+}
+.card {
+    text-align: left;
+    min-height: 112px;
+}
+.card strong {
+    display: block;
+    font-size: 28px;
+    letter-spacing: -1px;
+    margin-top: 9px;
+}
+.card span {
+    font-weight: 500;
+    color: var(--muted);
+}
+.card:hover {
+    border-color: #92a8ee;
+    background: var(--hover);
+}
+.columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr));
+    gap: 16px;
+}
+.columns > article {
+    min-width: 0;
+    background: var(--paper);
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+.bar label {
+    flex: 1;
+    min-width: 145px;
+}
+.bar label select,
+.bar label input {
+    margin: 4px 0;
+}
+#creation {
+    container-type: inline-size;
+}
+.preset-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: stretch;
+    margin-top: 4px;
+}
+#preset {
+    margin: 0;
+}
+@container (max-width: 490px) {
+    .preset-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #preset {
+        grid-column: 1 / -1;
+    }
+}
+#panel table {
+    border-collapse: collapse;
+    min-width: 480px;
+    font-size: 13px;
+}
+#panel td,
+#panel th {
+    padding: 11px 9px;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+    max-width: 420px;
+    min-width: 80px;
+    width: auto;
+}
+#panel .scroll {
+    max-height: 62vh;
+}
+#panel pre {
+    white-space: pre-wrap;
+    max-height: 60vh;
+    overflow-wrap: anywhere;
+}
+#panel textarea {
+    height: 145px;
+}
+#palette,
+#preferences {
+    max-width: 640px;
+}
+#results button {
+    font-size: 14px;
+}
+#results {
+    max-height: 55vh;
+    overflow: auto;
+}
+#preferences .option {
+    display: inline-flex;
+    margin: 3px 5px 12px 0;
+    padding: 8px;
+}
+#review {
+    width: min(1230px, 96vw);
+}
+#review .bar {
+    position: sticky;
+    top: -26px;
+    z-index: 5;
+    background: var(--paper);
+    padding: 10px 0;
+}
+#layout {
+    margin: 16px 0;
+}
+#fields tr[draggable='true'] {
+    cursor: grab;
+}
+#fields td:first-child {
+    width: 160px;
+}
+#fields input:disabled {
+    opacity: 0.45;
+}
+#schema .scroll table {
+    min-width: 880px;
+}
+#schema input[type='checkbox'],
+#crudOptions input[type='checkbox'] {
+    vertical-align: middle;
+}
+#crudOptions label {
+    display: block;
+    margin-top: 8px;
+}
+#status {
+    max-height: 210px;
+    overflow: auto;
+}
+#panel .pill {
+    display: inline-block;
+    border-radius: 20px;
+    background: var(--hover);
+    color: var(--accent);
+    padding: 5px 12px;
+    margin: 5px;
+}
+@media (max-width: 800px) {
+    body {
+        display: block;
+    }
+    aside {
+        position: static;
+        height: auto;
+    }
+    #tools,
+    #modules {
+        display: flex;
+        overflow: auto;
+        flex-wrap: nowrap;
+    }
+    #tools button,
+    #modules button {
+        white-space: nowrap;
+        width: auto;
+    }
+    #files {
+        max-width: none;
+        width: 100%;
+        resize: none;
+    }
+    .top {
+        flex-wrap: wrap;
+    }
+    #quick {
+        min-width: auto;
+    }
+    .bar {
+        gap: 6px;
+    }
+    #editor {
+        padding: 10px;
+    }
+}
+#requires {
+    height: 95px;
+}
+#steps {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--paper);
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+}
+.diagram {
+    display: grid;
+    grid-template-columns: 38% 24% 38%;
+    position: relative;
+    gap: 10px 0;
+    margin: 18px 0;
+}
+.diagram button {
+    overflow-wrap: anywhere;
+}
+.diagram .left {
+    grid-column: 1;
+}
+.diagram .right {
+    grid-column: 3;
+}
+.diagram svg {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    fill: none;
+}
+.diagramViewport {
+    overflow: auto;
+    max-height: 560px;
+    background: var(--page);
+    border: 1px solid var(--line);
+    margin-top: 12px;
+    border-radius: 10px;
+}
+.diagramBoard {
+    position: relative;
+    background: radial-gradient(var(--line) 1px, transparent 1px) 0 0/16px 16px;
+}
+.diagramBoard svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    fill: none;
+}
+.diagramTable {
+    position: absolute;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    overflow: hidden;
+    width: 210px;
+    box-shadow: 0 4px 12px #14254012;
+}
+.diagramTable button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    border: 0;
+    border-radius: 0;
+    padding: 5px 10px;
+}
+.diagramTable .diagramHandle {
+    cursor: grab;
+    touch-action: none;
+    background: var(--hover);
+    color: var(--accent);
+    font-weight: 700;
+}
+.diagramHandle:active {
+    cursor: grabbing;
+}

@@ -1,0 +1,422 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Engine\Cli\Commands\ModuleMakeCommand;
+use App\Engine\Developer\ModuleScaffold;
+use App\Engine\Module\ModuleDiscovery;
+use App\Engine\Module\ModuleIdentity;
+use App\Engine\Module\ModulePath;
+
+foreach (['Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor'] as $service) {
+    require_once __DIR__ . "/$service.php";
+}
+
+final class Studio
+{
+    private string $modules;
+
+    public function __construct(private string $root)
+    {
+        $this->modules = $root . '/modules';
+        if (is_link($this->modules) || !is_dir($this->modules)) {
+            throw new RuntimeException('Expected a local modules directory.');
+        }
+    }
+
+    private array $ids = [];
+
+    private function files(string $dir): array
+    {
+        $files = [];
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS | FilesystemIterator::UNIX_PATHS));
+        foreach ($iterator as $file) {
+            $path = substr($file->getPathname(), strlen($dir) + 1);
+            if (!$file->isLink() && $file->isFile() && $file->getSize() <= 512000
+                && preg_match(Changes::SOURCE, $path)) {
+                $files[] = $path;
+            }
+        }
+        natcasesort($files);
+        return array_values($files);
+    }
+
+    public function handle(array $input): array
+    {
+        $this->ids = ModuleDiscovery::catalog($this->modules);
+        $modules = array_keys($this->ids);
+        $reserved = ModuleDiscovery::CORE;
+        $identities = [];
+        foreach ($modules as $path) {
+            $identity = ModuleDiscovery::identity("$this->modules/$path");
+            if ($identity) {
+                $reserved = [...$reserved, ...$identity->aliases];
+                $identities[$path] = $identity->toArray();
+            }
+        }
+        $taken = [...array_values($this->ids), ...$reserved];
+        $action = $input['action'];
+        if ($action === 'rename') {
+            return (new Refactor($this->root, $this->ids))->run($input);
+        }
+        if ($action === 'list') {
+            return ['modules' => $modules, 'ids' => $this->ids, 'reserved' => $reserved, 'identities' => $identities, 'parts' => ModuleMakeCommand::PARTS, 'commands' => Development::commands(),
+                'php' => PHP_VERSION, 'version' => \App\Engine\Core\Application::VERSION];
+        }
+        if (in_array($action, ['command','inspect','request','database','format','logs','cache'], true)) {
+            $input['moduleId'] = $this->ids[$input['module'] ?? ''] ?? '';
+            return (new Development($this->root))->run($input, $modules);
+        }
+        if ($action === 'index' || $action === 'search') {
+            return $this->index($modules, $input['query'] ?? null, $taken);
+        }
+        if ($action === 'package') {
+            $package = Packages::unpack($input['archive']);
+            return ['manifest' => $package['manifest'], 'installed' => in_array($package['manifest']['module'], $modules, true)];
+        }
+        $module = $input['module'];
+        $dir = "$this->modules/$module";
+        $kind = $input['kind'] ?? '';
+        if ($kind === 'duplicate' && !empty($input['from']) && $module === $input['from']) {
+            throw new InvalidArgumentException('Choose a different module name.');
+        }
+        $new = $action === 'generate' && in_array($kind, ['module','duplicate','install'], true);
+        if ($new) {
+            $id = ModulePath::allocate($module, $taken, !empty($input['qualified']));
+            $parent = $this->modules;
+            foreach (explode('/', $module) as $segment) {
+                $next = "$parent/$segment";
+                if (is_link($next) || is_file($next) || is_file("$next/module.php") || is_link("$next/module.php")
+                    || (is_dir($parent) && !is_dir($next) && in_array(strtolower($segment), array_map('strtolower', scandir($parent)), true))) {
+                    throw new InvalidArgumentException('Choose an unused local module path outside existing modules.');
+                }
+                $parent = $next;
+            }
+            if (is_dir($dir)) {
+                throw new InvalidArgumentException('Directory already exists.');
+            }
+        } elseif (!in_array($module, $modules, true)) {
+            throw new InvalidArgumentException('Select a local module.');
+        }
+        $input['moduleId'] = $new ? $id : $this->ids[$module];
+        $changes = new Changes($this->root, $module);
+        if ($action === 'properties') {
+            $entry = $changes->read('module.php');
+            return ['properties' => Source::properties($entry), 'digest' => hash('sha256', $entry)];
+        }
+        if ($action === 'files') {
+            return ['files' => $this->files($dir)];
+        }
+        if ($action === 'hover') {
+            if ($changes->read($input['file']) === null) {
+                throw new RuntimeException('File unavailable.');
+            }
+            return LanguageServer::hover($this->root, $input['file'], $input);
+        }
+        if ($action === 'history') {
+            return $changes->history($input['file'], $input['revision'] ?? null);
+        }
+        if ($action === 'languages') {
+            $langs = [];
+            foreach ($this->files($dir) as $file) {
+                if (preg_match('~^lang/([\w-]+)\.php$~D', $file, $match)) {
+                    $langs[$match[1]] = Source::translations($changes->read($file));
+                }
+            }
+            return ['languages' => $langs];
+        }
+        if ($action === 'export') {
+            $files = $this->sources($module);
+            return Packages::export($module, $files);
+        }
+        if ($action === 'read' || $action === 'save') {
+            $file = $input['file'];
+            $old = $changes->read($file) ?? throw new RuntimeException('File unavailable.');
+            if ($action === 'save' && $file === ModuleIdentity::FILE) {
+                throw new RuntimeException('Use Rename / Move to change the module identity.');
+            }
+            $hash = hash('sha256', $old);
+            if ($action === 'read') {
+                return ['content' => $old, 'hash' => $hash];
+            }
+            if ($hash !== $input['hash']) {
+                throw new RuntimeException('File changed on disk. Reopen it before editing.');
+            }
+            $body = $input['content'];
+            if (str_contains($old, "\r\n") && !str_contains(str_replace("\r\n", '', $old), "\n")) {
+                $body = str_replace("\n", "\r\n", str_replace("\r\n", "\n", $body));
+            }
+            $result = $changes->apply(['expected' => $hash], [$file => $body], [$file], '');
+            return ['hash' => hash('sha256', $body), 'backup' => "system/Backups/studio/{$result['revision']}/$module/$file.bak"];
+        }
+        if ($action !== 'generate') {
+            throw new InvalidArgumentException('Unknown action.');
+        }
+        $stamp = $input['stamp'] ?? gmdate('Y_m_d_His');
+        if (!preg_match('/^\d{4}_\d\d_\d\d_\d{6}$/D', $stamp)) {
+            throw new InvalidArgumentException('Invalid migration timestamp.');
+        }
+        if (in_array($kind, ['migration','regenerate'], true)) {
+            foreach ($this->files($dir) as $path) {
+                if (preg_match('~^Database/Migrations/(\d{4}_\d{2}_\d{2}_\d{6})_~', $path, $match) && $match[1] >= $stamp) {
+                    $latest = DateTimeImmutable::createFromFormat('Y_m_d_His', $match[1], new DateTimeZone('UTC'));
+                    if ($latest) {
+                        $stamp = $latest->modify('+1 second')->format('Y_m_d_His');
+                    }
+                }
+            }
+        }
+        $replace = [];
+        $ns = 'App\\Modules\\' . str_replace('/', '\\', $module);
+        if ($kind === 'qualify') {
+            if (!str_contains($module, '/') || $changes->read(ModulePath::QUALIFIED) !== null || $changes->read('builder.json') !== null) {
+                throw new RuntimeException('Choose an unqualified handwritten module in a group.');
+            }
+            $target = ModulePath::allocate($module, $taken, true);
+            if (($input['target'] ?? null) !== $target) {
+                throw new RuntimeException("Confirm the new module ID $target.");
+            }
+            $files = [ModulePath::QUALIFIED => ''];
+        } elseif ($kind === 'properties') {
+            $entry = $changes->read('module.php');
+            if (hash('sha256', $entry) !== ($input['digest'] ?? null)) {
+                throw new RuntimeException('Module changed. Reopen module details.');
+            }
+            $files = ['module.php' => Source::properties($entry, $input['values'])];
+            $replace = ['module.php'];
+        } elseif ($kind === 'undo') {
+            $files = $changes->rollback($input['revision']);
+            $replace = array_keys($files);
+        } elseif ($kind === 'regenerate') {
+            $files = Schema::regenerate($input, $stamp, $ns, $changes);
+            $blueprint = json_decode($files['builder.json'] ?? '{}', true);
+            $replace = ['builder.json', 'Http/Records.php', 'Model/' . ($blueprint['modelClass'] ?? $input['moduleId']) . '.php'];
+        } elseif (in_array($kind, ['route','permission','translation','test'], true)) {
+            if ($kind === 'route') {
+                $runtime = (new Development($this->root))->run(['action' => 'inspect'], $modules);
+                if (empty($input['remove']) && $input['permission'] !== '' && !in_array($input['permission'], $runtime['capabilities'], true)) {
+                    throw new RuntimeException('Declare this capability in Permissions first.');
+                }
+                $fullPath = '/' . trim(trim($input['prefix'] ?? '', '/') . '/' . trim($input['path'], '/'), '/');
+                foreach ($runtime['routes'] as $route) {
+                    if (!empty($input['remove']) || (!empty($input['original']) && $route['name'] === $input['original'] && $route['module'] === $input['moduleId'])) {
+                        continue;
+                    }
+                    if ($input['name'] === $route['name'] || ($fullPath === $route['path'] && strtoupper($input['method']) === $route['method'])) {
+                        throw new RuntimeException('Route name or method and path already registered.');
+                    }
+                }
+            }
+            $files = Source::component($input, $changes, $ns);
+            $replace = $kind === 'translation' ? array_keys($files) : ['module.php'];
+        } elseif ($kind === 'duplicate') {
+            $from = $input['from'];
+            if (!in_array($from, $modules, true)) {
+                throw new InvalidArgumentException('Choose a source module.');
+            }
+            $source = $this->sources($from);
+            $blueprint = json_decode($source['builder.json'] ?? '{}', true);
+            unset($source[ModulePath::QUALIFIED], $source[ModuleIdentity::FILE]);
+            $old = $this->ids[$from];
+            $id = $input['moduleId'];
+            $snake = static fn($name) => strtolower(preg_replace('/(?<=[a-z0-9])(?=[A-Z])/', '_', $name));
+            $table = $blueprint['table'] ?? $snake($old);
+            $next = ($input['table'] ?? '') ?: $snake($id);
+            if (!preg_match('/^[a-z][a-z0-9_]{0,62}$/D', $next) || $table === $next) {
+                throw new InvalidArgumentException('Choose a new lowercase table name.');
+            }
+            $originalNamespace = 'App\\Modules\\' . str_replace('/', '\\', $from);
+            $oldSlug = str_replace('_', '-', $table);
+            $slug = str_replace('_', '-', $next);
+            $map = [$originalNamespace => $ns, $old => $id, $table => $next];
+            $files = [];
+            $namespace = preg_quote($originalNamespace, '~');
+            $class = preg_quote($old, '~');
+            $tableName = preg_quote($table, '~');
+            $route = preg_quote($oldSlug, '~');
+            // Keep SQL identifiers separate from URL slugs even when the original
+            // table was a single word. Never rewrite method names such as orderBy.
+            $pattern = "~(?<![a-zA-Z0-9])(?:(?<route>$route)(?=\\.(?:index|css)|:run)|(?<url>(?<=/)$route)(?=['\"/])|(?<name>$namespace|$class)(?![a-z0-9])|(?<table>$tableName)(?![a-zA-Z0-9(]))~";
+            $rename = static fn(string $text) => preg_replace_callback($pattern, static function ($match) use ($map, $slug) {
+                return !empty($match['url']) || !empty($match['route']) ? $slug : $map[$match[0]];
+            }, $text);
+            foreach ($source as $file => $text) {
+                $target = $rename($file);
+                if (isset($files[$target])) {
+                    throw new RuntimeException('Duplicate file after renaming.');
+                }
+                $files[$target] = $rename($text);
+            }
+            if (isset($blueprint['crud'])) {
+                $copy = json_decode($files['builder.json'], true, 32, JSON_THROW_ON_ERROR);
+                $copy['module'] = $module;
+                $copy['moduleId'] = $id;
+                $files['builder.json'] = Schema::blueprint($copy, $files);
+            }
+        } elseif ($kind === 'install' || $kind === 'upgrade') {
+            ['files' => $files, 'manifest' => $manifest] = Packages::unpack($input['archive']);
+            if ($module !== $manifest['module']) {
+                throw new RuntimeException('Module name mismatch.');
+            }
+            $versions = [];
+            foreach ($modules as $installed) {
+                $version = Packages::metadata((new Changes($this->root, $installed))->read('module.php'))['version'];
+                foreach ([$this->ids[$installed], ...($identities[$installed]['aliases'] ?? [])] as $key) {
+                    $versions[$key] = $version;
+                }
+            }
+            $package = isset($files[ModuleIdentity::FILE]) ? ModuleIdentity::from(json_decode($files[ModuleIdentity::FILE], true, 32, JSON_THROW_ON_ERROR)) : null;
+            $packageId = $package?->id ?? ModulePath::id($module, isset($files[ModulePath::QUALIFIED]));
+            if ($kind === 'upgrade' && $package?->toArray() !== ($identities[$module] ?? null)) {
+                throw new RuntimeException('Package would replace the module identity.');
+            }
+            if ($package && $kind === 'install' && (in_array($package->uuid, array_column($identities, 'uuid'), true)
+                || array_intersect(array_map('strtolower', $taken), array_map('strtolower', [$package->id, ...$package->aliases])))) {
+                throw new RuntimeException('Package identity or alias is already installed.');
+            }
+            if ($kind === 'install') {
+                $input['moduleId'] = $package?->id ?? ModulePath::allocate($module, $taken, isset($files[ModulePath::QUALIFIED]));
+            }
+            if ($packageId !== $input['moduleId']) {
+                throw new RuntimeException('Package ID conflicts with the installed modules. Preserve the original module ID.');
+            }
+            Packages::check($manifest, $versions, $kind === 'upgrade', $packageId);
+            if ($kind === 'upgrade') {
+                foreach ($files as $file => $text) {
+                    if (str_starts_with($file, 'Database/Migrations/') && $changes->read($file) !== null && $changes->read($file) !== $text) {
+                        throw new RuntimeException("Cannot replace migration $file.");
+                    }
+                }
+                $replace = array_keys($files);
+            }
+        } else {
+            $files = $this->plan($input, $stamp);
+        }
+        if (in_array($kind, ['module','duplicate'], true) && $input['moduleId'] !== basename($module)) {
+            $files[ModulePath::QUALIFIED] = '';
+        }
+        $uuid = null;
+        if (in_array($kind, ['module','duplicate'], true) && basename($module) !== 'Shared') {
+            $uuid = $input['uuid'] ?? ModuleIdentity::uuid();
+            if (in_array($uuid, array_column($identities, 'uuid'), true)) {
+                throw new RuntimeException('Duplicate module UUID.');
+            }
+            $files[ModuleIdentity::FILE] = ModuleIdentity::from(['id' => $input['moduleId'], 'uuid' => $uuid, 'aliases' => []])->json();
+        }
+        return $changes->apply(array_intersect_key($input, ['apply' => true]), $files, $replace, $stamp) + ['uuid' => $uuid];
+    }
+
+    private function sources(string $module): array
+    {
+        $files = [];
+        $changes = new Changes($this->root, $module);
+        $size = 0;
+        foreach ($this->files("$this->modules/$module") as $file) {
+            $files[$file] = $changes->read($file);
+            $size += strlen($files[$file]);
+            if ($size > 6000000 || count($files) > 350) {
+                throw new RuntimeException('Package exceeds 350 sources or 6 MB.');
+            }
+        }
+        return $files;
+    }
+
+    private function index(array $modules, ?string $query, array $known): array
+    {
+        $counts = array_count_values($this->ids);
+        $catalog = $matches = $symbols = [];
+        foreach ($modules as $module) {
+            $changes = new Changes($this->root, $module);
+            $files = $this->files("$this->modules/$module");
+            $entry = $changes->read('module.php') ?? '';
+            $catalog[$module] = Packages::metadata($entry) + ['files' => $files, 'problems' => []];
+            $id = $this->ids[$module];
+            if ($counts[$id] > 1) {
+                $catalog[$module]['problems'][] = "Duplicate ID $id. Open Module details on the new grouped module to qualify it.";
+            }
+            $catalog[$module]['managedRoutes'] = array_keys(Source::registrations($entry));
+            foreach ($catalog[$module]['dependencies'] as $required => $constraint) {
+                if (!in_array($required, $known, true)) {
+                    $catalog[$module]['problems'][] = "Cannot find $required $constraint locally";
+                }
+            }
+            if (in_array('builder.json', $files, true)) {
+                $blueprint = json_decode($changes->read('builder.json'), true);
+                foreach (($blueprint['generated'] ?? []) as $generated => $digest) {
+                    if (!in_array($generated, $files, true)) {
+                        $catalog[$module]['problems'][] = "Missing $generated";
+                    } elseif (hash('sha256', $changes->read($generated)) !== $digest) {
+                        $catalog[$module]['customized'][] = $generated;
+                    }
+                }
+            }
+            foreach ($files as $file) {
+                if ($query === null && !str_ends_with($file, '.php')) {
+                    continue;
+                }
+                try {
+                    $source = $changes->read($file);
+                } catch (RuntimeException $error) {
+                    $catalog[$module]['problems'][] = $error->getMessage();
+                    continue;
+                }
+                if ($query === null) {
+                    try {
+                        token_get_all($source, TOKEN_PARSE);
+                    } catch (ParseError $error) {
+                        $catalog[$module]['problems'][] = "$file: " . $error->getMessage() . ' at line ' . $error->getLine();
+                    }
+                }
+                foreach (explode("\n", $source) as $number => $text) {
+                    $line = $number + 1;
+                    if ($query !== null && $query !== '' && stripos($text, $query) !== false) {
+                        $matches[] = compact('module', 'file', 'line') + ['text' => mb_substr(trim($text), 0, 180)];
+                        if (count($matches) >= 250) {
+                            return compact('matches');
+                        }
+                    } elseif ($query === null && preg_match('/\b(?:class|function|interface|enum|trait)\s+(\w+)/', $text, $capture)) {
+                        $symbols[] = compact('module', 'file', 'line') + ['name' => $capture[1]];
+                    }
+                }
+            }
+        }
+        return compact('catalog', 'matches', 'symbols');
+    }
+
+    private function plan(array $input, string $stamp): array
+    {
+        $module = $input['module'];
+        $id = $input['moduleId'];
+        $ns = 'App\\Modules\\' . str_replace('/', '\\', $module);
+        $kind = $input['kind'];
+        if ($kind === 'migration') {
+            return Schema::migration($input, $stamp);
+        }
+        if ($kind === 'module') {
+            $parts = $input['parts'];
+            if (array_diff($parts, ModuleMakeCommand::PARTS) || (in_array('seeder', $parts) && !in_array('database', $parts))) {
+                throw new InvalidArgumentException('Select database when generating a seeder.');
+            }
+            if (!empty($input['crud'])) {
+                $files = Schema::crud($input, $stamp, $ns);
+            } else {
+                $files = ModuleScaffold::files($id, $ns, $parts, $stamp);
+            }
+            $files['module.php'] = Source::metadata($files['module.php'], $input);
+            if (!empty($input['crud'])) {
+                $files['builder.json'] = Schema::blueprint($input, $files);
+            }
+            if (!empty($input['test'])) {
+                $files["Tests/{$id}Test.php"] = strtr(file_get_contents(__DIR__ . '/test.stub'), ['{{ns}}' => $ns, '{{id}}' => $id]);
+            }
+            return $files;
+        }
+        $name = $input['name'];
+        if (!ModuleScaffold::validName($kind, $name)) {
+            throw new InvalidArgumentException('Use a valid component name. Classes start uppercase and seeders use lowercase.');
+        }
+        [$file, $body] = ModuleScaffold::starter($kind, $name, $id, $ns);
+        return [$file => $body];
+    }
+
+}

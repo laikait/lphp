@@ -9,7 +9,7 @@ use App\Engine\Support\Path;
 /**
  * Holds what discovery found, in a deterministic order.
  *
- * Order is Shared first, then every other module by directory name,
+ * Order is Shared first, then every other module by ID,
  * case-sensitively. It is never filesystem order:
  * readdir() ordering varies between filesystems and platforms, and a framework
  * whose behaviour depends on it is a framework that behaves differently in
@@ -40,12 +40,47 @@ final class ModuleRegistry
 
     private bool $sorted = true;
 
+    /** @var array<string,string> */
+    private array $aliases = [];
+
+    /** @var array<string,string> */
+    private array $uuids = [];
+
+    public function canonical(string $id): string
+    {
+        return $this->aliases[$id] ?? $id;
+    }
+
+    public function byUuid(string $uuid): ?ModuleDefinition
+    {
+        return isset($this->uuids[$uuid]) ? $this->definitions[$this->uuids[$uuid]] : null;
+    }
+
     public function add(ModuleDefinition $definition): void
     {
         $existing = $this->definitions[$definition->id] ?? null;
 
         if ($existing !== null && $existing->path !== $definition->path) {
             throw ModuleException::duplicateId($definition->id, $existing->path, $definition->path);
+        }
+
+        $identity = $definition->identity;
+        if (isset($this->aliases[$definition->id])) {
+            throw new ModuleException("Module ID $definition->id is reserved by a previous name.");
+        }
+        if ($identity !== null) {
+            if (isset($this->uuids[$identity->uuid]) && $this->uuids[$identity->uuid] !== $definition->id) {
+                throw new ModuleException("Duplicate module UUID for $definition->id.");
+            }
+            foreach ($identity->aliases as $alias) {
+                if (isset($this->definitions[$alias]) || ($this->aliases[$alias] ?? $definition->id) !== $definition->id) {
+                    throw new ModuleException("Ambiguous module alias $alias.");
+                }
+            }
+            $this->uuids[$identity->uuid] = $definition->id;
+            foreach ($identity->aliases as $alias) {
+                $this->aliases[$alias] = $definition->id;
+            }
         }
 
         $this->definitions[$definition->id] = $definition;
@@ -56,7 +91,7 @@ final class ModuleRegistry
     /** Installed, whether or not it is enabled. */
     public function has(string $id): bool
     {
-        return isset($this->definitions[$id]);
+        return isset($this->definitions[$this->canonical($id)]);
     }
 
     /**
@@ -68,17 +103,17 @@ final class ModuleRegistry
      */
     public function isEnabled(string $id): bool
     {
-        return $this->has($id) && !isset($this->disabled[$id]);
+        return $this->has($id) && !isset($this->disabled[$this->canonical($id)]);
     }
 
     public function isDisabled(string $id): bool
     {
-        return isset($this->disabled[$id]);
+        return isset($this->disabled[$this->canonical($id)]);
     }
 
     public function definition(string $id): ?ModuleDefinition
     {
-        return $this->definitions[$id] ?? null;
+        return $this->definitions[$this->canonical($id)] ?? null;
     }
 
     /**
@@ -106,7 +141,7 @@ final class ModuleRegistry
 
         return \array_values(\array_filter(
             \array_keys($this->definitions),
-            fn(string $id): bool => !isset($this->disabled[$id]),
+            fn(string $id): bool => !isset($this->disabled[$this->canonical($id)]),
         ));
     }
 
@@ -129,7 +164,7 @@ final class ModuleRegistry
 
         return \array_values(\array_filter(
             \array_keys($this->definitions),
-            fn(string $id): bool => isset($this->disabled[$id]),
+            fn(string $id): bool => isset($this->disabled[$this->canonical($id)]),
         ));
     }
 
@@ -146,7 +181,7 @@ final class ModuleRegistry
             throw ModuleException::unknownDisabledModule($id, \array_keys($this->definitions));
         }
 
-        $this->disabled[$id] = true;
+        $this->disabled[$this->canonical($id)] = true;
         $this->order = null;
     }
 
@@ -181,7 +216,7 @@ final class ModuleRegistry
 
     public function context(string $id): ?ModuleContext
     {
-        return $this->contexts[$id] ?? null;
+        return $this->contexts[$this->canonical($id)] ?? null;
     }
 
     /**
@@ -210,6 +245,7 @@ final class ModuleRegistry
 
     public function clear(): void
     {
+        $this->aliases = $this->uuids = [];
         $this->definitions = [];
         $this->contexts = [];
         $this->disabled = [];
@@ -233,7 +269,7 @@ final class ModuleRegistry
      * assets/ and a Templates/ directory -- filesystem facts, found by the same
      * walk, and the reason a boot from this cache probes no module directory.
      *
-     * @return list<array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true}>
+     * @return list<array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true, identity?: array{uuid:string,id:string,aliases:list<string>}}>
      */
     public function toArray(): array
     {
@@ -244,7 +280,7 @@ final class ModuleRegistry
     }
 
     /**
-     * @param list<array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true}> $data
+     * @param list<array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true, identity?: array{uuid:string,id:string,aliases:list<string>}}> $data
      */
     public function loadArray(array $data): void
     {
@@ -337,7 +373,7 @@ final class ModuleRegistry
             }
         }
 
-        /** @var list<array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true}> $data */
+        /** @var list<array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true, identity?: array{uuid:string,id:string,aliases:list<string>}}> $data */
         $this->loadArray($data);
 
         return true;
