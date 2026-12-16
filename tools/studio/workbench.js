@@ -125,7 +125,20 @@ async function dashboard() {
     cols.className = 'columns';
     panel.append(cols);
     const start = article('Start building', cols);
-    start.append(node('p', 'Create a module, extend a table or open an existing project file.'));
+    start.append(node('p', 'Studio ' + project.studioVersion));
+    const tour = node('details');
+    tour.append(
+        node('summary', 'First project walkthrough'),
+        node(
+            'p',
+            'Start with Orders in the Visual builder. Try create and Fulfill order in the preview, then review the generated files. Apply only in your development checkout. Check pending migrations in Commands before running them.'
+        ),
+        node(
+            'p',
+            'For a shared page, open Templates. Choose the project destination, enter client/shop as the folder and home as the view name. Add a heading, preview both desktop and mobile, then review the source.'
+        )
+    );
+    start.append(tour);
     bar(
         start,
         button('New module', () => build(true)),

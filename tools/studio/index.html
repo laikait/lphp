@@ -24,11 +24,11 @@
         <aside>
             <header><span class="logo">L</span>LPHP <b>Studio</b></header>
             <button id="new">＋ New module</button>
-            <nav id="tools"></nav>
+            <nav aria-label="Studio tools" id="tools"></nav>
             <h3 id="moduleRoot" title="Drop a module here to move it to the top level">
                 Application modules
             </h3>
-            <nav id="modules"></nav>
+            <nav aria-labelledby="moduleRoot" id="modules"></nav>
             <div class="local">● &nbsp; Local development</div>
         </aside>
         <main>
@@ -241,22 +241,22 @@
                 </div>
                 <div id="tabs"></div>
                 <div class="workspace">
-                    <nav id="files"></nav>
+                    <nav aria-label="Module files" id="files"></nav>
                     <div id="code" aria-label="Source code"></div>
                 </div>
             </section>
         </main>
-        <dialog id="palette">
+        <dialog id="palette" aria-label="Quick actions">
             <input id="find" aria-label="Find" placeholder="Type a filename or action" />
             <nav id="results"></nav>
         </dialog>
-        <dialog id="preferences">
+        <dialog id="preferences" aria-label="Studio settings and actions">
             <div id="settings"></div>
             <div id="settingsActions">
                 <button class="primary" id="done">Done</button>
             </div>
         </dialog>
-        <dialog id="review">
+        <dialog id="review" aria-labelledby="reviewTitle">
             <div class="bar">
                 <strong id="reviewTitle">Review files</strong><button id="cancel">Cancel</button
                 ><button class="primary" id="apply">Create files</button>

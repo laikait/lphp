@@ -3,6 +3,18 @@
 Studio is a local module builder, editor and development console. It runs
 without booting application modules, so you can edit a module with a PHP error. Generated modules run without Studio.
 
+## Version history and compatibility
+
+Studio **1.0.0-beta.1** targets LPHP 3.2.7, PHP 8.2–8.5 and builder
+schema 2. Use the Studio ZIP from the matching framework release. The
+manifest records both versions and a hash for each shipped file.
+
+This beta adds the visual module and template builders, grouped module
+management, workflow simulation, role editing, dependency analysis and
+generated asset upgrades. Earlier format 2 module blueprints retain their
+custom source. Review changes in a disposable checkout before upgrading.
+Older generated assets without hashes stay untouched.
+
 ## Start in a trusted development checkout
 
 A Git checkout includes Studio. For a release installation, download the

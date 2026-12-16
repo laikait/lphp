@@ -30,7 +30,7 @@ foreach (glob(__DIR__ . '/*') as $source) {
         throw new RuntimeException("Cannot add $path");
     }
 }
-$zip->addFromString('tools/studio/manifest.json', json_encode(['framework' => App\Engine\Core\Application::VERSION,'files' => $hashes], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+$zip->addFromString('tools/studio/manifest.json', json_encode(['studio'=>Studio::VERSION,'schema'=>Registry::VERSION,'framework' => App\Engine\Core\Application::VERSION,'files' => $hashes], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
 if (!$zip->close() || $zip->open($target, ZipArchive::RDONLY) !== true) {
     throw new RuntimeException('Cannot verify archive.');
 }

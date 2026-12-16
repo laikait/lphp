@@ -99,6 +99,7 @@ jobs:
           npm --prefix tools/studio ci --ignore-scripts --no-audit --no-fund
           npm --prefix tools/studio run build
           git diff --exit-code -- tools/studio/editor.bundle.js tools/studio/editor.LICENSE.txt
+          node tools/studio/fresh-test.mjs
           for browser in chromium firefox webkit; do node tools/studio/browser-test.mjs "$browser"; done
       - name: Chromium and Android emulation
         run: npm --prefix tools/editor run test:release -- chromium

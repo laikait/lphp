@@ -14,6 +14,7 @@ foreach (['Registry','Workspace','MappedApi','StudioMedia','RecordRules', 'Schem
 
 final class Studio
 {
+    public const VERSION = '1.0.0-beta.1';
     private string $modules;
 
     public function __construct(private string $root)
@@ -104,7 +105,7 @@ final class Studio
             return (new Refactor($this->root, $this->ids))->run($input);
         }
         if ($action === 'list') {
-            return ['defaults'=>Workspace::defaults($this->root),'modules' => $modules, 'ids' => $this->ids, 'reserved' => $reserved, 'identities' => $identities, 'parts' => ModuleMakeCommand::PARTS, 'commands' => Development::commands(),
+            return ['studioVersion'=>self::VERSION,'defaults'=>Workspace::defaults($this->root),'modules' => $modules, 'ids' => $this->ids, 'reserved' => $reserved, 'identities' => $identities, 'parts' => ModuleMakeCommand::PARTS, 'commands' => Development::commands(),
                 'php' => PHP_VERSION, 'version' => \App\Engine\Core\Application::VERSION];
         }
         if (in_array($action, ['workflowRuns','command','inspect','request','database','format','logs','cache'], true)) {
