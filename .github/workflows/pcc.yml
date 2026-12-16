@@ -5,6 +5,7 @@ on:
     branches:
       - beta
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,7 +30,7 @@ jobs:
           php-version: ${{ matrix.php }}
           # pcntl and posix: the system tests that send and ignore signals run
           # only with them, and would otherwise skip without anybody noticing.
-          extensions: intl, json, mbstring, pdo, pdo_sqlite, fileinfo, pcntl, posix
+          extensions: intl, json, mbstring, pdo, pdo_sqlite, zip, fileinfo, pcntl, posix
           coverage: none
           tools: composer:v2
 
@@ -51,6 +52,11 @@ jobs:
       - name: Tests
         run: composer run test
 
+      - name: Studio generation and recovery
+        run: |
+          vendor/bin/phpunit tools/studio/StudioTest.php
+          php tools/studio/database-test.php
+
       # Informational, on one version, and never a failure. A shared runner's
       # timings move by a third between runs, so a threshold here would fail
       # builds at random and teach everybody to ignore it. What must never
@@ -71,7 +77,7 @@ jobs:
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
           php-version: '8.4'
-          extensions: intl, mbstring, pdo_sqlite, fileinfo, gd, curl, simplexml
+          extensions: intl, mbstring, pdo_sqlite, zip, fileinfo, gd, curl, simplexml
           coverage: none
       - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda
       - name: Check editor tests and shipped assets
@@ -87,6 +93,12 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/editor-s3/node_modules" npm --prefix tools/editor run test:storage
       - name: Install browsers
         run: tools/editor/node_modules/.bin/playwright install --with-deps --only-shell chromium firefox webkit
+      - name: Studio shipped editor and browser workflow
+        run: |
+          npm --prefix tools/studio ci --ignore-scripts --no-audit --no-fund
+          npm --prefix tools/studio run build
+          git diff --exit-code -- tools/studio/editor.bundle.js tools/studio/editor.LICENSE.txt
+          node tools/studio/browser-test.mjs
       - name: Chromium and Android emulation
         run: npm --prefix tools/editor run test:release -- chromium
       - name: Firefox
@@ -275,3 +287,8 @@ jobs:
           tests/Unit/Cache/StoreConformanceTest.php
           tests/Unit/Queue/StoreConformanceTest.php
           tests/Unit/Logging/DatabaseWriterTest.php
+
+      - name: Studio migrations and relationships on MySQL and PostgreSQL
+        run: |
+          STUDIO_TEST_DSN="$DB_TEST_MYSQL_DSN" STUDIO_TEST_USER="$DB_TEST_MYSQL_USERNAME" STUDIO_TEST_PASSWORD="$DB_TEST_MYSQL_PASSWORD" php tools/studio/database-test.php
+          STUDIO_TEST_DSN="$DB_TEST_PGSQL_DSN" STUDIO_TEST_USER="$DB_TEST_PGSQL_USERNAME" STUDIO_TEST_PASSWORD="$DB_TEST_PGSQL_PASSWORD" php tools/studio/database-test.php

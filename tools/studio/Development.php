@@ -108,7 +108,21 @@ final class Development
         return $data;
     }
 
-    private function process(array $args, string $stdin = ''): array
+    public function git(string $module): array
+    {
+        $scope = 'modules/' . $module;
+        $run = function (array $args) use ($scope) {
+            $result = $this->process(['--no-optional-locks','--no-pager',...$args,'--',$scope], '', 'git');
+            if ($result['exit'] !== 0) {
+                throw new RuntimeException('Git could not read this working tree. Check that Git is installed and this checkout is a repository.');
+            }
+            return $result['output'];
+        };
+        $diff = ['diff','--no-color','--no-ext-diff','--no-textconv'];
+        return ['status' => $run(['status','--short','--untracked-files=all']), 'working' => $run($diff), 'staged' => $run([...$diff,'--cached'])];
+    }
+
+    private function process(array $args, string $stdin = '', string $program = PHP_BINARY): array
     {
         $in = tmpfile();
         $out = tmpfile();
@@ -116,7 +130,7 @@ final class Development
         rewind($in);
         $env = getenv();
         unset($env['STUDIO_KEY'], $env['STUDIO_HOST']);
-        $process = proc_open([PHP_BINARY, ...$args], [$in, $out, ['redirect', 1]], $pipes, $this->root, $env);
+        $process = proc_open([$program, ...$args], [$in, $out, ['redirect', 1]], $pipes, $this->root, $env);
         $start = microtime(true);
         do {
             usleep(20000);

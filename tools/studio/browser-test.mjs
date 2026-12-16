@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 const root = mkdtempSync(join(tmpdir(), 'lphp-studio-'));
 const project = process.cwd();
 mkdirSync(root + '/modules');
+execFileSync('git', ['init', '-q'], { cwd: root });
 mkdirSync(root + '/vendor');
 cpSync('tools/studio', root + '/tools/studio', {
     recursive: true,
@@ -206,7 +207,7 @@ try {
     writeFileSync(root + '/modules/Legacy/Invoice/module.php', '<?php return static function ($context) {};');
     await page.goto(url);
     await page.reload();
-    await page.locator('#modules').getByText('Legacy/Invoice', { exact: true }).click();
+    await page.locator('[data-module="Legacy/Invoice"]').click();
     await page.click('#properties');
     await page.getByText('Review ID change to Legacy_Invoice').click();
     await page.click('#apply');
@@ -214,6 +215,7 @@ try {
     await page.waitForFunction(() => document.querySelector('#status').textContent.includes('Applied'));
     assert.match(laika('module:list'), /Legacy_Invoice/);
     await page.locator('#modules').getByText('Product', { exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('title').textContent === 'Product');
     await page.click('#renameModule');
     await page.getByLabel('Module path under modules/').fill('Shop/Catalog');
     await page.getByLabel('Runtime ID', { exact: true }).fill('CatalogItem');
@@ -228,6 +230,63 @@ try {
     await page.click('#addField');
     await page.locator('[aria-label=Column]').last().fill('new_notes');
     await apply();
+    await page.click('#designView');
+    await page.getByText('Invoice layout', { exact: true }).click();
+    await page.locator('.viewCanvas').getByText('Invoice INV-204', { exact: true }).waitFor();
+    await page.getByLabel('View name', { exact: true }).fill('invoice');
+    await page.getByLabel('Optional new GET page').fill('/billing/summary');
+    await page.getByLabel('Content', { exact: true }).fill('Receipt {{number}}');
+    await page.locator('.viewCanvas').getByText('Receipt INV-204', { exact: true }).waitFor();
+    await page.getByText('Review PHP view', { exact: true }).click();
+    await page.click('#apply');
+    await page.waitForSelector('#editor');
+    const viewFile = root + '/modules/Shop/Catalog/Templates/invoice.php';
+    assert.match(readFileSync(viewFile, 'utf8'), /Receipt/);
+    assert.match(laika('route:list'), /billing\/summary/);
+    assert.match(
+        readFileSync(root + '/modules/Shop/Catalog/Http/ShowInvoicePage.php', 'utf8'),
+        /@CatalogItem\/invoice/
+    );
+    await page.click('#designView');
+    await page.getByLabel('Content', { exact: true }).fill('Updated {{number}}');
+    await page.getByText('Review PHP view', { exact: true }).click();
+    await page.click('#apply');
+    await page.waitForSelector('#editor');
+    assert.match(readFileSync(viewFile, 'utf8'), /Updated/);
+    await page.click('[data-tool="Backups"]');
+    await page.getByText('Restore now', { exact: true }).first().click();
+    await page.getByText(/Recovery backup/).waitFor();
+    assert.match(readFileSync(viewFile, 'utf8'), /Receipt/);
+    execFileSync('git', ['add', 'modules/Shop/Catalog'], { cwd: root });
+    await page.click('[data-tool="Dependencies"]');
+    await page.getByLabel('Requires', { exact: true }).selectOption('Invoice');
+    await page.getByText('Review requirement', { exact: true }).click();
+    await page.click('#apply');
+    await page.waitForSelector('#editor');
+    assert.match(readFileSync(root + '/modules/Shop/Catalog/module.php', 'utf8'), /requires\('Invoice'/);
+    await page.click('[data-tool="Git"]');
+    await page
+        .locator('.gitPatch')
+        .getByText(/Invoice/)
+        .first()
+        .waitFor();
+    await page.locator('[data-module="Shop/Catalog"]').dragTo(
+        page
+            .locator('#modules summary')
+            .filter({ hasText: /^Billing$/ })
+            .first()
+    );
+    await page.waitForSelector('#preferences[open]');
+    assert.equal(await page.getByLabel('Module path under modules/').inputValue(), 'Billing/Catalog');
+    await page.click('#done');
+    await page.click('#new');
+    await page.selectOption('#preset', 'Catalog template');
+    await page.click('#savePreset');
+    await page.getByLabel('Template name', { exact: true }).fill('Stock');
+    await page.getByText('Save current settings', { exact: true }).click();
+    await page.selectOption('#preset', 'saved:Stock');
+    assert.equal(await page.locator('#fields tr').count(), 3);
+    assert.equal(await page.inputValue('#module'), '');
     assert.deepEqual(errors, []);
     console.log('Browser checks passed');
 } catch (error) {
@@ -235,7 +294,7 @@ try {
         await page?.evaluate(() => [
             document.querySelector('#status')?.textContent,
             document.querySelector('#error')?.textContent,
-            document.body.innerText.slice(0, 700),
+            document.body.innerText.slice(-340),
         ])
     );
     throw error;

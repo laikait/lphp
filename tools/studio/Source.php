@@ -63,6 +63,48 @@ final class Source
         return substr_replace($entry, "\n$block\n", $closure->getEndFilePos(), 0);
     }
 
+    public static function dependency(string $text, string $target, string $constraint, bool $remove): string
+    {
+        if (!\App\Engine\Module\Dependency::isValidId($target)) {
+            throw new InvalidArgumentException('Choose a valid dependency ID.');
+        }
+        \App\Engine\Module\VersionConstraint::parse($constraint);
+        $closure = self::declaration($text);
+        $method = "requires('$target', " . var_export($constraint, true) . ')';
+        foreach ($closure->stmts as $statement) {
+            if (!$statement instanceof Node\Stmt\Expression) {
+                continue;
+            }
+            $call = $statement->expr;
+            while ($call instanceof Node\Expr\MethodCall) {
+                $root = $call->var;
+                while ($root instanceof Node\Expr\MethodCall) {
+                    $root = $root->var;
+                }
+                $arg = $call->args[0]->value ?? null;
+                if ($root instanceof Node\Expr\Variable && $root->name === $closure->params[0]->var->name
+                    && $call->name instanceof Node\Identifier && $call->name->name === 'requires'
+                    && $arg instanceof Node\Scalar\String_ && $arg->value === $target) {
+                    if (isset($call->args[1]) && !$call->args[1]->value instanceof Node\Scalar\String_) {
+                        throw new RuntimeException('Edit dynamic dependencies in the source editor.');
+                    }
+                    $start = $call->var->getEndFilePos() + 1;
+                    $end = $call->getEndFilePos();
+                    if ($remove && $call === $statement->expr && $call->var === $root) {
+                        $start = $statement->getStartFilePos();
+                        $end = $statement->getEndFilePos();
+                    }
+                    return substr_replace($text, $remove ? '' : "->$method", $start, $end - $start + 1);
+                }
+                $call = $call->var;
+            }
+        }
+        if ($remove || isset(Packages::metadata($text)['dependencies'][$target])) {
+            throw new RuntimeException('Edit this declaration in the source editor.');
+        }
+        return self::append($text, "    \$module->$method;");
+    }
+
     public static function properties(string $entry, ?array $values = null): array|string
     {
         $closure = self::declaration($entry);

@@ -463,3 +463,113 @@ small {
 .diagramHandle:active {
     cursor: grabbing;
 }
+#modules details {
+    border: 0;
+    margin: 0 0 0 5px;
+    padding: 0 0 0 7px;
+    border-left: 1px solid #354765;
+    min-width: 100px;
+}
+#modules summary,
+#moduleRoot {
+    cursor: pointer;
+    color: #b3c8f1;
+    padding: 7px 5px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+#moduleRoot {
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    cursor: default;
+}
+#modules .dropHere,
+#moduleRoot.dropHere {
+    background: #315dca;
+    border-radius: 5px;
+    color: white;
+}
+#modules button {
+    overflow-wrap: anywhere;
+}
+.viewStudio {
+    display: grid;
+    grid-template-columns: minmax(146px, 0.72fr) minmax(260px, 2.6fr) minmax(210px, 1fr);
+    gap: 12px;
+    align-items: start;
+}
+#panel .viewStudio article {
+    min-width: 0;
+    margin: 0;
+    padding: 15px;
+}
+.viewStudio textarea {
+    width: 100%;
+    resize: vertical;
+    min-height: 80px;
+}
+.viewStudio .bar {
+    gap: 6px;
+}
+.viewStudio button {
+    padding: 7px 9px;
+}
+.viewStudio input[type='color'] {
+    width: 56px;
+    height: 38px;
+    padding: 4px;
+}
+.viewStudio label {
+    min-width: 0;
+}
+.viewStudio .blockList {
+    display: grid;
+    gap: 4px;
+    margin: 18px 0;
+}
+.blockList button {
+    text-align: left;
+    cursor: grab;
+    border-color: transparent;
+    background: var(--page);
+    font-weight: 500;
+}
+.blockList button.selected {
+    border-color: var(--accent);
+    background: var(--hover);
+    color: var(--accent);
+}
+.viewCanvas {
+    margin: 18px auto;
+    border: 1px solid var(--line);
+    box-shadow: 0 4px 18px #1c345312;
+    border-radius: 8px;
+    overflow: hidden;
+    background: white;
+    min-height: 110px;
+}
+.gitPatch .added {
+    background: #23925925;
+    color: var(--ink);
+}
+.gitPatch .removed {
+    background: #e8464625;
+    color: var(--ink);
+}
+@media (max-width: 1140px) {
+    .viewStudio {
+        grid-template-columns: 160px minmax(0, 1fr);
+    }
+    .viewStudio article:last-child {
+        grid-column: 1/-1;
+    }
+}
+@media (max-width: 650px) {
+    .viewStudio {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .viewStudio .blockList {
+        display: flex;
+        flex-wrap: wrap;
+    }
+}

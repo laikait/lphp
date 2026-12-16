@@ -5,7 +5,7 @@ declare(strict_types=1);
 /** Every preview binds the selected module, source versions, outputs and deletions. */
 final class Changes
 {
-    public const SOURCE = '~^module\.qualified$|^(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_][\w.-]*\.(?:php|twig|css|js|json|md|html|txt)$~D';
+    public const SOURCE = '~^(?:[A-Z][A-Za-z0-9_]*/)*module\.qualified$|^(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_][\w.-]*\.(?:php|twig|css|js|json|md|html|txt)$~D';
 
     public function __construct(private string $root, private string $module) {}
 
@@ -45,6 +45,54 @@ final class Changes
             }
         }
         return $path;
+    }
+
+    public function moves(): array
+    {
+        $identity = \App\Engine\Module\ModuleDiscovery::identity("$this->root/modules/$this->module");
+        if (!$identity) {
+            return [];
+        }
+        $items = [];
+        foreach (array_reverse(glob($this->backupRoot() . '/rename-*/restore.json') ?: []) as $file) {
+            if (realpath($file) !== $file) {
+                continue;
+            }
+            $record = json_decode(file_get_contents($file), true);
+            if (($record['target'] ?? null) !== 'modules/' . $this->module || ($record['args']['uuid'] ?? null) !== $identity->uuid
+                || ($record['args']['new'] ?? null) !== $identity->id || ($record['source'] === $record['target'] && $record['args']['old'] === $identity->id)) {
+                continue;
+            }
+            $items[] = ['backup' => basename(dirname($file)),'from' => substr($record['source'], 8),'id' => $record['args']['old']];
+        }
+        return $items;
+    }
+
+    public function revisions(): array
+    {
+        $items = [];
+        foreach (array_reverse(glob($this->backupRoot() . '/*/changes.json') ?: []) as $file) {
+            if ($file !== realpath($file)) {
+                continue;
+            }
+            $record = json_decode(file_get_contents($file), true);
+            if (($record['module'] ?? null) !== $this->module) {
+                continue;
+            }
+            $id = basename(dirname($file));
+            try {
+                $this->rollback($id);
+                $reason = '';
+            } catch (Throwable $e) {
+                $reason = $e->getMessage();
+            }
+            $items[] = ['revision' => $id,'files' => array_keys($record['after']),'reason' => $reason,
+                'creates' => in_array(false, $record['existing'], true)];
+            if (count($items) >= 50) {
+                break;
+            }
+        }
+        return $items;
     }
 
     public function history(string $file, ?string $revision = null): array

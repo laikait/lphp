@@ -19,9 +19,9 @@ final class Packages
         return compact('version', 'dependencies');
     }
 
-    public static function export(string $module, array $files): array
+    public static function export(string $module, array $files, bool $group = false): array
     {
-        $manifest = self::metadata($files['module.php']) + ['module' => $module, 'format' => 1,
+        $manifest = ($group ? [] : self::metadata($files['module.php'])) + ['module' => $module, 'format' => $group ? 2 : 1,
             'php' => '8.2.0', 'files' => array_map(static fn($body) => hash('sha256', $body), $files)];
         $path = tempnam(sys_get_temp_dir(), 'lphp-zip');
         try {
@@ -70,9 +70,9 @@ final class Packages
             $zip->close();
             $manifest = json_decode($files['studio-manifest.json'] ?? '{}', true, 12, JSON_THROW_ON_ERROR);
             unset($files['studio-manifest.json']);
-            if (($manifest['format'] ?? null) !== 1 || !isset($files['module.php']) || version_compare(PHP_VERSION, $manifest['php'], '<')
+            if (!in_array($manifest['format'] ?? null, [1,2], true) || version_compare(PHP_VERSION, $manifest['php'], '<')
                 || $manifest['files'] !== array_map(static fn($body) => hash('sha256', $body), $files)
-                || array_intersect_key($manifest, ['version' => 1, 'dependencies' => 1]) != self::metadata($files['module.php'])) {
+                || ($manifest['format'] === 1 && (!isset($files['module.php']) || array_intersect_key($manifest, ['version' => 1, 'dependencies' => 1]) != self::metadata($files['module.php'])))) {
                 throw new RuntimeException('Package format, requirements or checksums do not match.');
             }
             return compact('files', 'manifest');

@@ -62,6 +62,66 @@ formatter and test runner come from the Composer development installation.
    development application separately with `composer serve`. Open the generated
    route as a user with the appropriate [permissions](../reference/auth.md).
 
+## Visual template builder
+
+Open **Templates** in the sidebar or **Design view** from a module's editor.
+Choose a module, give the view a filename such as `invoice`, and start from
+**Invoice layout**, **Simple page** or **Blank page**.
+
+- Insert titles, headings, text, columns, tables, callouts, dividers, local
+  images and links. Drag a block in the list or preview, or use the arrow
+  buttons. Select a block to edit it. Undo and redo cover layout edits.
+- Use `{{number}}` and `{{customer.name}}` to bind scalar values and nested
+  arrays. The generated PHP view escapes them with LPHP's `$e` helper.
+  Enter table columns as a comma-separated list of keys such as
+  `description, quantity, amount`. Tables iterate over `$rows`.
+- Adjust the accent and spacing, switch between desktop and mobile width,
+  and edit the preview's sample JSON. Images show a placeholder. The sample
+  data stays out of the generated PHP and layout files.
+- To create a sign-in-required page, supply an unused GET path such as
+  `/billing/summary`. The preview includes a new HTTP handler and the
+  registration in `module.php`. Pass real application data in the handler
+  when the view needs it. Leave this field blank to generate only the view.
+- Review and apply the diff. Commit both `Templates/invoice.php` and
+  `Templates/invoice.studio.json`. Reopen the design from the dropdown or
+  use **Copy to module**. Studio checks the source hash before regenerating.
+  Save under another name if the PHP was customized. Use the source editor
+  for handwritten views and Twig. Unapplied design edits are temporary.
+
+For example, a handler can render the saved layout with the module's ID.
+
+```php
+$html = $this->templates->render('@Invoice/invoice', [
+    'number' => 'INV-204',
+    'customer' => ['name' => 'Northwind Studio'],
+    'due' => '15 Jan',
+    'rows' => [['description' => 'Design', 'quantity' => 2, 'amount' => '$360']],
+    'total' => '$360',
+]);
+```
+
+**Save as template** in the module wizard saves a reusable set of components,
+form settings and fields in browser storage for this Studio origin. Choose it
+under **Start from** and set the new module name, table and route. Export the
+JSON for use with **Blueprint** in another browser or on another port.
+Do not include secrets or private records in saved presets.
+
+## Working across modules
+
+Expand a sidebar group to see nested modules. Drop a module on a group or
+on **Application modules** to open a move preview. **Rename / Move** also
+accepts new group paths. Review and confirm before any files move.
+
+**Dependencies** shows literal requirements. Select the owning module and
+target, set a version constraint, then review the addition, change or removal.
+Studio checks local versions and cycles in the detected graph. Check generated
+changes and run `php laika module:list` after editing. Use the source editor
+for computed declarations, optional dependencies and external modules.
+
+**Git** reads status and staged and unstaged diffs for the selected module
+using the installed Git CLI. Untracked files appear in status. Studio does
+not stage, commit, push or discard changes.
+
 ## Schema and form design
 
 - New tables get an auto-incrementing id. Optional timestamps are maintained by
@@ -273,6 +333,12 @@ test commands. Jobs run synchronously with a 180-second and 4 MB output limit.
 
 ## Export, install and undo
 
+**Export group ZIP** in **Packages** includes nested modules and their
+identities. Import through **Studio ZIP** in another checkout. Studio verifies
+the archive, checks module IDs, versions and UUIDs, and previews the entire
+group. The destination group must be absent. Review `modules.paths` after
+installing. The same file and size limits apply to the whole group.
+
 **Packages** exports supported module sources and a manifest to ZIP. Review
 the list before sharing. Binary assets, links, unsupported paths and larger
 files are excluded. The limit is 350 sources and 6 MB. **Duplicate** copies
@@ -289,6 +355,38 @@ Use the change ID in **Packages** to preview undo. Studio checks that the files
 still match the applied versions. Undo restores source files only. Roll back
 database changes separately before removing migration files.
 
+## Upgrade and recovery
+
+1. Start from a clean branch and back up the development database. Keep
+   `config/database.php`, local environment files and `system/Backups/`
+   private. Stop the running Studio process.
+2. Update the checkout and run `composer install` including development
+   dependencies. Studio uses `nikic/php-parser` for structured source edits,
+   `ext-zip` for packages and PDO for the selected database. The committed
+   editor bundle works without Node. Keep existing identity files and
+   qualified markers. Legacy modules need no bulk conversion.
+3. Clear stale caches with `php laika cache:clear` on the development copy.
+   Check `php laika module:list`, `php laika route:list`,
+   `php laika migrate:status` and `php laika migrate --pretend` before
+   deciding whether to run migrations. Restart Studio with a fresh link.
+4. Review the Git diff and run the checks below. Test application-specific
+   handlers, data bindings and access rules before deploying.
+
+**Backups** lists the latest 50 source changes for the selected module.
+**Restore now** restores an unchanged set of previously existing files and
+makes a recovery backup. Changes that would delete a file require a preview.
+If a file changed again, use **History** in its editor to compare the earlier
+version. **Review reverse move** starts a new refactor using an earlier
+path and ID. It preserves subsequent edits. It does not replay the old backup.
+
+If an upgrade or rename was interrupted, stop other writers. Compare
+`system/Backups/studio/rename-…/restore.json` with the checkout and the
+default migration table. Restore the original folder and affected sources
+from the recorded before-images or the matching Git revision. Restore the
+corresponding database backup if history changed. Clear caches and repeat the
+module, route and migration checks. Never run a migration again solely because
+a renamed ID appears pending.
+
 ## Development checks
 
 From the project root, run the Studio PHP tests and the Chromium smoke test.
@@ -297,8 +395,16 @@ project with its own SQLite database.
 
 ```sh
 vendor/bin/phpunit tools/studio/StudioTest.php
+php tools/studio/database-test.php
+npm ci --prefix tools/editor
+tools/editor/node_modules/.bin/playwright install chromium
 node tools/studio/browser-test.mjs
 ```
+
+The database check uses in-memory SQLite by default. To run against an
+isolated MySQL or PostgreSQL test database, set `STUDIO_TEST_DSN`,
+`STUDIO_TEST_USER` and `STUDIO_TEST_PASSWORD`. It creates and drops test
+tables. CI uses disposable services. Never point it at a production database.
 
 To rebuild the local editor and its license notices, run the following.
 

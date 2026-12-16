@@ -3,6 +3,10 @@ const panel = $('panel');
 const tools = {
     Dashboard: '▦',
     Search: '⌕',
+    Templates: '▧',
+    Dependencies: '⇢',
+    Git: '⑂',
+    Backups: '↶',
     Database: '▤',
     Routes: '⇄',
     'API client': '↗',
@@ -175,6 +179,12 @@ async function tool(name, option) {
         await updateIndex();
     if ($('title').textContent !== name) return;
     if (name === 'Dashboard') return dashboard();
+    if (name === 'Templates') return viewDesigner(option);
+    if (name === 'Git' || name === 'Backups') return moduleHistory(name === 'Git');
+    if (name === 'Dependencies') {
+        await updateIndex();
+        return dependencyManager();
+    }
     if (name === 'Search') {
         const box = article('Search application modules');
         const input = field(box, 'Find text');
@@ -655,6 +665,36 @@ function packages() {
             $('copy').value = module.value;
         })
     );
+    const groups = [
+        ...new Set(
+            project.modules.flatMap((path) =>
+                path
+                    .split('/')
+                    .slice(1)
+                    .map((_, idx) =>
+                        path
+                            .split('/')
+                            .slice(0, idx + 1)
+                            .join('/')
+                    )
+            )
+        ),
+    ];
+    if (groups.length) {
+        const row = bar(box),
+            group = field(row, 'Group', groups[0], groups);
+        row.append(
+            button('Export group ZIP', async () => {
+                const { archive } = await api('exportGroup', { group: group.value });
+                download(
+                    group.value.replaceAll('/', '-') + '.zip',
+                    new Blob([Uint8Array.from(atob(archive), (c) => c.charCodeAt(0))], {
+                        type: 'application/zip',
+                    })
+                );
+            })
+        );
+    }
     const pick = field(box, 'Studio ZIP', '', null, 'file');
     pick.accept = '.zip';
     const info = node('div');
@@ -669,6 +709,13 @@ function packages() {
             reader.readAsDataURL(pick.files[0]);
         });
         const { manifest, installed } = await api('package', { archive });
+        if (manifest.format === 2) {
+            info.append(
+                node('p', 'Group · ' + manifest.module),
+                button('Review group installation', () => reviewGroup(manifest.module, archive))
+            );
+            return;
+        }
         info.append(
             node('pre', JSON.stringify(manifest, null, 2)),
             button(installed ? 'Review upgrade' : 'Review installation', () =>
@@ -750,6 +797,7 @@ document.addEventListener(
     },
     true
 );
+updateLibrary();
 run(refresh)();
 
 function relationshipMap(parent, edges, open) {
@@ -933,4 +981,235 @@ function tableDiagram(parent, db, module, open) {
         }
     }
     reset();
+}
+
+function moduleTree(modules, selected, handler) {
+    const root = $('modules');
+    root.replaceChildren();
+    const branches = new Map([['', root]]);
+    function dropTarget(el, group) {
+        el.ondragover = (e) => {
+            if (e.dataTransfer.types.includes('application/x-lphp-module')) {
+                e.preventDefault();
+                el.classList.add('dropHere');
+            }
+        };
+        el.ondragleave = () => el.classList.remove('dropHere');
+        el.ondrop = run((e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            el.classList.remove('dropHere');
+            const from = e.dataTransfer.getData('application/x-lphp-module');
+            if (!modules.includes(from)) return;
+            const path = [group, from.split('/').pop()].filter(Boolean).join('/');
+            if (path !== from) renameDialog(from, path);
+        });
+    }
+    dropTarget($('moduleRoot'), '');
+    for (const path of modules) {
+        const parts = path.split('/'),
+            leaf = parts.pop();
+        let group = '';
+        for (const part of parts) {
+            const parent = branches.get(group);
+            group = group ? group + '/' + part : part;
+            if (branches.has(group)) continue;
+            const branch = node('details'),
+                summary = node('summary', part),
+                key = 'collapsed:' + group;
+            branch.open = selected.startsWith(group + '/') || localStorage.getItem(key) !== 'yes';
+            branch.ontoggle = () => localStorage.setItem(key, branch.open ? 'no' : 'yes');
+            summary.title = 'Drop a module here to preview a move to ' + group;
+            dropTarget(summary, group);
+            branch.append(summary);
+            parent.append(branch);
+            branches.set(group, branch);
+        }
+        const leafButton = button(leaf, () => handler(path));
+        leafButton.dataset.module = path;
+        leafButton.title = path + ' · ' + project.ids[path];
+        leafButton.classList.toggle('selected', path === selected);
+        leafButton.draggable = project.ids[path] !== 'Shared';
+        leafButton.ondragstart = (e) => e.dataTransfer.setData('application/x-lphp-module', path);
+        branches.get(group).append(leafButton);
+    }
+}
+function dependencyManager() {
+    const box = article('Module dependencies');
+    const controls = bar(box);
+    const owner = chooseModule(controls),
+        options = node('div'),
+        chart = node('div');
+    box.append(options, chart);
+    function draw() {
+        const module = owner.value,
+            source = project.ids[module],
+            edges = [];
+        options.replaceChildren();
+        chart.replaceChildren();
+        const existing = index.catalog[module]?.dependencies || {};
+        const ids = Object.values(project.ids).filter((id) => id !== source);
+        const targets = [...new Set([...Object.keys(existing), ...ids])];
+        if (!targets.length) {
+            options.append(node('p', 'Create a second module to connect it.'));
+            return;
+        }
+        const form = bar(options);
+        const target = field(form, 'Requires', targets[0], targets);
+        const version = field(form, 'Version constraint', '*');
+        const edit = (remove) =>
+            generate({
+                module,
+                kind: 'dependency',
+                target: target.value,
+                constraint: version.value.trim() || '*',
+                remove,
+            });
+        const remove = button('Remove requirement', () => edit(true));
+        form.append(
+            button('Review requirement', () => edit(false)),
+            remove
+        );
+        target.onchange = () => {
+            version.value = existing[target.value] || '*';
+            remove.disabled = !(target.value in existing);
+        };
+        target.onchange();
+        for (const [path, meta] of Object.entries(index.catalog)) {
+            for (const to of Object.keys(meta.dependencies)) edges.push({ from: project.ids[path], to });
+        }
+        if (!edges.length)
+            chart.append(node('p', 'No literal requirements found. Add a requirement to start the diagram.'));
+        else {
+            chart.append(
+                node(
+                    'p',
+                    'Select a source or destination to edit a connection. Computed and optional requirements stay in the source editor.'
+                )
+            );
+            relationshipMap(chart, edges, (id) => {
+                if ([...target.options].some((opt) => opt.value === id) && id in existing) {
+                    target.value = id;
+                    target.onchange();
+                    return;
+                }
+                const match = project.modules.find((path) => project.ids[path] === id);
+                if (match) {
+                    owner.value = match;
+                    draw();
+                }
+            });
+        }
+    }
+    owner.onchange = draw;
+    draw();
+}
+async function moduleHistory(isGit) {
+    const box = article(isGit ? 'Git · local module changes' : 'Restore source backups');
+    const owner = chooseModule(box);
+    const output = node('div');
+    box.append(output);
+    async function load() {
+        const module = owner.value;
+        if (!module) return;
+        const data = await api(isGit ? 'git' : 'backups', { module });
+        if (module !== owner.value) return;
+        output.replaceChildren();
+        if (isGit) {
+            output.append(
+                node(
+                    'p',
+                    'Read-only working tree and staged changes. New, untracked files appear in status.'
+                ),
+                node('pre', data.status || 'No local changes.')
+            );
+            for (const [key, label] of [
+                ['working', 'Working tree'],
+                ['staged', 'Staged'],
+            ]) {
+                if (!data[key]) continue;
+                output.append(node('h3', label));
+                const diff = node('pre');
+                diff.className = 'gitPatch';
+                for (const line of data[key].split('\n')) {
+                    const span = node('span', line + '\n');
+                    span.className = line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
+                    diff.append(span);
+                }
+                output.append(diff);
+            }
+            return;
+        }
+        output.append(
+            node(
+                'p',
+                'Restoring creates a new backup. Changes that remove files require review. Roll back applied database migrations separately.'
+            )
+        );
+        for (const item of data.moves) {
+            const row = article(item.backup, output);
+            row.append(
+                node(
+                    'p',
+                    'Return to ' +
+                        item.from +
+                        ' · ' +
+                        item.id +
+                        '. This runs a new refactor and preserves subsequent edits.'
+                ),
+                button('Review reverse move', () => renameDialog(module, item.from, item.id))
+            );
+        }
+        if (!data.moves.length && !data.items.length)
+            output.append(node('p', 'No source backups for this module.'));
+        for (const item of data.items) {
+            const row = article(item.revision, output);
+            row.append(node('p', item.files.join(' · ')));
+            if (item.reason) {
+                row.append(node('p', item.reason));
+                continue;
+            }
+            const request = { module, kind: 'undo', revision: item.revision };
+            const actions = bar(
+                row,
+                button('Review restore', () => generate(request))
+            );
+            if (!item.creates)
+                actions.append(
+                    button('Restore now', async () => {
+                        cacheTab();
+                        for (const path of item.files) {
+                            const tab = tabs.get(module + '/' + path);
+                            if (tab && tab.state.doc.toString() !== tab.original)
+                                throw new Error('Close edited tabs before restoring.');
+                        }
+                        const { apply, stamp } = await api('generate', request);
+                        const result = await api('generate', { ...request, apply, stamp });
+                        for (const path of item.files) tabs.delete(module + '/' + path);
+                        await refresh();
+                        await load();
+                        message('Restored ' + item.revision + ' · Recovery backup ' + result.revision);
+                    })
+                );
+        }
+    }
+    owner.onchange = run(load);
+    bar(box, button('Refresh', load));
+    await load();
+}
+async function reviewGroup(group, archive) {
+    const { files, before, apply } = await api('installGroup', { group, archive });
+    review(
+        files,
+        before,
+        async () => {
+            await api('installGroup', { group, archive, apply });
+            $('review').close();
+            await refresh();
+            await tool('Dashboard');
+            message('Installed ' + group + '. Check modules.paths before booting the group.');
+        },
+        'Install group'
+    );
+    $('reviewTitle').textContent = 'Install modules/' + group + ' · ' + Object.keys(files).length + ' files';
 }

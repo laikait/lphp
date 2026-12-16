@@ -66,6 +66,8 @@ CODE);
         self::assertFileExists("$this->root/config/Sales.php");
         self::assertFileDoesNotExist("$this->root/config/Invoice.php");
         self::assertDirectoryDoesNotExist("$folder/Invoice");
+        $backups = $this->studio->handle(['action' => 'backups','module' => 'Shop/Billing/Receipt']);
+        self::assertSame('Invoice', $backups['moves'][0]['from']);
         self::assertSame($uuid, $result['uuid']);
         self::assertStringContainsString("->requires('Sales'", file_get_contents("$folder/Order/module.php"));
         $text = file_get_contents("$folder/Order/Link.php");
@@ -203,6 +205,71 @@ CODE;
         self::assertSame(['id','code'], array_keys($db->select('SELECT * FROM items')[0]));
         $this->expectExceptionMessage('Confirm the permanent data loss');
         $make('drop');
+    }
+
+    public function test_visual_design_renders_data_and_protects_custom_source(): void
+    {
+        $this->generate([]);
+        $design = ['blocks' => [
+            ['type' => 'Title','text' => 'Hi {{customer.name}}'],
+            ['type' => 'Text','text' => '<example>'],
+            ['type' => 'Table','text' => 'title, price'],
+            ['type' => 'Link','text' => 'More','url' => '/shop'],
+        ]];
+        $options = ['kind' => 'design','name' => 'catalog','design' => $design];
+        $this->generate($options);
+        $folder = "$this->root/modules/StudioExample/Templates";
+        $customer = ['name' => 'A & B'];
+        $rows = [['title' => 'Paper','price' => 20]];
+        $e = static fn($value) => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        ob_start();
+        require "$folder/catalog.php";
+        $html = ob_get_clean();
+        self::assertStringContainsString('Hi A &amp; B', $html);
+        self::assertStringContainsString('&lt;example&gt;', $html);
+        self::assertStringContainsString('Paper', $html);
+        self::assertStringContainsString('Hi A &amp; B', ViewDesigner::render($design, compact('customer', 'rows')));
+        $options['revision'] = hash_file('sha256', "$folder/catalog.studio.json");
+        file_put_contents("$folder/catalog.php", "\n<!-- custom -->", FILE_APPEND);
+        $this->expectExceptionMessage('changed outside the designer');
+        $this->generate($options);
+    }
+
+    public function test_group_round_trip_preserves_module_uuids_and_dependencies(): void
+    {
+        $this->generate(['module' => 'Billing/Invoice','version' => '1.2.0']);
+        $this->generate(['module' => 'Billing/Nested/Order','requires' => 'Invoice ^1.1','qualified' => true]);
+        $package = $this->studio->handle(['action' => 'exportGroup','group' => 'Billing']);
+        mkdir("$this->root/target/modules", 0750, true);
+        $target = new Studio("$this->root/target");
+        $request = ['action' => 'installGroup','archive' => $package['archive'],'group' => 'Billing'];
+        $preview = $target->handle($request);
+        self::assertSame([], $target->handle(['action' => 'list'])['modules']);
+        $target->handle($request + ['apply' => $preview['apply']]);
+        self::assertSame($this->studio->handle(['action' => 'list'])['identities'], $target->handle(['action' => 'list'])['identities']);
+        self::assertSame(['Invoice' => '^1.1'], $target->handle(['action' => 'index'])['catalog']['Billing/Nested/Order']['dependencies']);
+        $this->expectExceptionMessage('Group already exists');
+        $target->handle($request);
+    }
+
+    public function test_dependency_edits_preserve_fluent_calls_and_refuse_cycles(): void
+    {
+        $this->generate(['module' => 'Bill']);
+        $this->generate(['module' => 'Order']);
+        $options = ['kind' => 'dependency','module' => 'Bill','target' => 'Order','constraint' => '*'];
+        $this->generate($options);
+        try {
+            $this->generate(['module' => 'Order','target' => 'Bill'] + $options);
+            self::fail('Must block dependency cycles');
+        } catch (RuntimeException $e) {
+            self::assertStringContainsString('cycle', $e->getMessage());
+        }
+        $this->generate(['constraint' => '^0.1'] + $options);
+        self::assertSame(['Order' => '^0.1'], $this->studio->handle(['action' => 'index'])['catalog']['Bill']['dependencies']);
+        $this->generate(['remove' => true] + $options);
+        self::assertSame([], $this->studio->handle(['action' => 'index'])['catalog']['Bill']['dependencies']);
+        $source = '<?php return function ($m){$m->name("A")->requires("Order")->version("1.0.0");};';
+        self::assertSame(str_replace('->requires("Order")', '', $source), Source::dependency($source, 'Order', '*', true));
     }
 
     private function generate(array $options): array
@@ -343,11 +410,12 @@ CODE;
         require $folder . '/Commands/StudioExampleCommand.php';
         $app = $this->application([
             'modules' => ['paths' => [$folder]],
-            'database' => ['connections' => ['default' => ['dsn' => 'sqlite::memory:']]],
+            'database' => ['default' => 'studio_test', 'connections' => ['studio_test' => ['dsn' => 'sqlite::memory:']]],
             'security' => ['key' => Signer::generate()],
         ])->boot();
         self::assertSame(401, $app->handle(Request::create('GET', '/studio-products'))->status());
         $db = $app->container()->get(ConnectionManager::class)->connection();
+        self::assertSame('sqlite', $db->driver());
         $migration = require $folder . '/' . $paths[0];
         $migration->up($db->tables());
         $handler = $app->container()->make(App\Modules\StudioExample\Http\Records::class);

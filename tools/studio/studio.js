@@ -43,9 +43,9 @@ function message(text = '', bad = false) {
     $('status').classList.toggle('bad', bad);
 }
 function run(fn) {
-    return async () => {
+    return async (...args) => {
         try {
-            await fn();
+            await fn(...args);
         } catch (error) {
             if ($('review').open) $('error').textContent = error.message;
             else message(error.message, true);
@@ -122,8 +122,10 @@ function button(text, handler) {
 function field(parent, label, value = '', options = null, type = 'text') {
     const box = node('label', label);
     const input = node(options ? 'select' : 'input');
-    if (options) for (const option of options) input.add(new Option(option, option));
-    else input.type = type;
+    if (options) {
+        input.setAttribute('aria-label', label);
+        for (const option of options) input.add(new Option(option, option));
+    } else input.type = type;
     if (type === 'checkbox') {
         input.checked = !!value;
         box.className = 'option';
@@ -143,6 +145,7 @@ function download(name, blob) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function menu(id, values, selected, handler) {
+    if (id === 'modules') return moduleTree(values, selected, handler);
     $(id).replaceChildren(
         ...values.map((value) => {
             const button = node('button', value);
@@ -290,6 +293,7 @@ function build(create) {
 }
 function preset() {
     const value = $('preset').value;
+    if (value.startsWith('saved:')) return useModuleTemplate(value);
     $('table').value = '';
     $('module').value = '';
     $('sample').checked = $('existing').checked = false;
@@ -327,7 +331,7 @@ function blueprint(data, edit = false) {
     build(!edit);
     regeneration = edit;
     $('module').value = data.module || '';
-    $('crud').checked = true;
+    $('crud').checked = edit || data.crud !== false;
     for (const id of ['table', 'pivot', 'slug', 'composite']) $(id).value = data[id] || '';
     for (const id of ['timestamps', 'apiOnly', 'existing', 'soft', 'unique']) $(id).checked = !!data[id];
     $('generateTest').checked = !!data.test;
@@ -364,6 +368,7 @@ function sync() {
     const kind = $('kind').value;
     groupHint();
     $('schema').hidden = !(crud || regeneration || (!create && kind === 'migration'));
+    $('savePreset').hidden = (!create && !regeneration) || $('preset').value === 'Duplicate';
     $('steps').hidden = !crud;
     $('crudOptions').hidden = $('access').hidden = !crud;
     $('change').hidden = create || regeneration;
@@ -687,7 +692,11 @@ async function generate(data) {
             }
             await openModule(
                 data.module,
-                files['module.php'] ? 'module.php' : Object.keys(files).find((p) => files[p] !== null)
+                data.kind === 'design'
+                    ? 'Templates/' + data.name + '.php'
+                    : files['module.php']
+                      ? 'module.php'
+                      : Object.keys(files).find((p) => files[p] !== null)
             );
             let note = 'Applied ' + result.created.length + ' file(s). Change ' + result.revision + '.';
             if (data.module.includes('/'))
@@ -839,20 +848,22 @@ $('sample').onchange =
 for (const step of $('steps').children)
     step.onclick = () => $(step.dataset.to).scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-$('renameModule').onclick = run(() => {
+$('designView').onclick = run(() => tool('Templates', { view: file.replace(/\.php$/, '.studio.json') }));
+$('savePreset').onclick = run(() => moduleTemplate());
+$('renameModule').onclick = run(() => renameDialog(current, current));
+function renameDialog(module, path, previousId) {
     cacheTab();
     if ([...tabs.values()].some((tab) => tab.state.doc.toString() !== tab.original))
         throw new Error('Save or close edited tabs before moving modules.');
-    const module = current,
-        old = project.ids[module],
+    const old = project.ids[module],
         identity = project.identities[module],
         box = $('settings');
     box.replaceChildren(
         node('h2', 'Rename / Move · ' + module),
         node('p', identity ? 'UUID ' + identity.uuid : 'A UUID will be assigned on the first rename.')
     );
-    const destination = field(box, 'Module path under modules/', module);
-    const newId = field(box, 'Runtime ID', old);
+    const destination = field(box, 'Module path under modules/', path);
+    const newId = field(box, 'Runtime ID', previousId || old);
     box.append(
         node(
             'p',
@@ -934,4 +945,4 @@ $('renameModule').onclick = run(() => {
         })
     );
     $('preferences').showModal();
-});
+}

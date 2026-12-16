@@ -13,7 +13,7 @@ header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-in
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 $path = $_SERVER['REQUEST_URI'];
-$assets = ['/editor.bundle.js' => 'text/javascript', '/workbench.js' => 'text/javascript', '/workbench.css' => 'text/css', '/' => 'text/html', '/studio.js' => 'text/javascript', '/studio.css' => 'text/css'];
+$assets = ['/designer.js' => 'text/javascript','/editor.bundle.js' => 'text/javascript', '/workbench.js' => 'text/javascript', '/workbench.css' => 'text/css', '/' => 'text/html', '/studio.js' => 'text/javascript', '/studio.css' => 'text/css'];
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($assets[$path])) {
     header("Content-Type: $assets[$path]; charset=utf-8");
     readfile(__DIR__ . ($path === '/' ? '/index.html' : $path));

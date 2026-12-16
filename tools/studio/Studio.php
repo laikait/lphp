@@ -8,7 +8,7 @@ use App\Engine\Module\ModuleDiscovery;
 use App\Engine\Module\ModuleIdentity;
 use App\Engine\Module\ModulePath;
 
-foreach (['Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor'] as $service) {
+foreach (['Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor','ViewDesigner'] as $service) {
     require_once __DIR__ . "/$service.php";
 }
 
@@ -56,6 +56,12 @@ final class Studio
         }
         $taken = [...array_values($this->ids), ...$reserved];
         $action = $input['action'];
+        if (in_array($action, ['exportGroup','installGroup'], true)) {
+            return $this->group($input, $taken, $identities);
+        }
+        if ($action === 'renderDesign') {
+            return ['html' => ViewDesigner::render($input['design'], $input['sample'] ?? [])];
+        }
         if ($action === 'rename') {
             return (new Refactor($this->root, $this->ids))->run($input);
         }
@@ -100,6 +106,12 @@ final class Studio
         }
         $input['moduleId'] = $new ? $id : $this->ids[$module];
         $changes = new Changes($this->root, $module);
+        if ($action === 'git') {
+            return (new Development($this->root))->git($module);
+        }
+        if ($action === 'backups') {
+            return ['items' => $changes->revisions(),'moves' => $changes->moves()];
+        }
         if ($action === 'properties') {
             $entry = $changes->read('module.php');
             return ['properties' => Source::properties($entry), 'digest' => hash('sha256', $entry)];
@@ -168,7 +180,17 @@ final class Studio
         }
         $replace = [];
         $ns = 'App\\Modules\\' . str_replace('/', '\\', $module);
-        if ($kind === 'qualify') {
+        if ($kind === 'design') {
+            $files = ViewDesigner::plan($changes, $input);
+            $replace = array_keys($files);
+            if (!empty($input['page'])) {
+                $files += $this->page($input, $changes, $ns, $modules);
+                $replace[] = 'module.php';
+            }
+        } elseif ($kind === 'dependency') {
+            $files = $this->dependency($input, $identities, $changes);
+            $replace = array_keys($files);
+        } elseif ($kind === 'qualify') {
             if (!str_contains($module, '/') || $changes->read(ModulePath::QUALIFIED) !== null || $changes->read('builder.json') !== null) {
                 throw new RuntimeException('Choose an unqualified handwritten module in a group.');
             }
@@ -255,7 +277,7 @@ final class Studio
             }
         } elseif ($kind === 'install' || $kind === 'upgrade') {
             ['files' => $files, 'manifest' => $manifest] = Packages::unpack($input['archive']);
-            if ($module !== $manifest['module']) {
+            if ($manifest['format'] !== 1 || $module !== $manifest['module']) {
                 throw new RuntimeException('Module name mismatch.');
             }
             $versions = [];
@@ -304,6 +326,172 @@ final class Studio
             $files[ModuleIdentity::FILE] = ModuleIdentity::from(['id' => $input['moduleId'], 'uuid' => $uuid, 'aliases' => []])->json();
         }
         return $changes->apply(array_intersect_key($input, ['apply' => true]), $files, $replace, $stamp) + ['uuid' => $uuid];
+    }
+
+    private function page(array $input, Changes $changes, string $ns, array $modules): array
+    {
+        $view = $input['name'];
+        $path = trim($input['page']);
+        if (!preg_match('~^/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$~D', $path)) {
+            throw new InvalidArgumentException('Use a static page path such as /billing/summary.');
+        }
+        $handler = 'Show' . str_replace(' ', '', ucwords(str_replace(['-','_'], ' ', $view))) . 'Page';
+        $id = $input['moduleId'];
+        $name = strtolower("$id.$view.page");
+        if ($changes->read("Http/$handler.php") !== null) {
+            throw new RuntimeException("Http/$handler.php already exists. Choose another view name.");
+        }
+        $runtime = (new Development($this->root))->run(['action' => 'inspect'], $modules);
+        foreach ($runtime['routes'] as $route) {
+            if ($route['name'] === $name || ($route['method'] === 'GET' && $route['path'] === $path)) {
+                throw new RuntimeException('This route already exists.');
+            }
+        }
+        $files = Source::component([
+            'kind' => 'route','name' => $name,'path' => $path,'handler' => $handler,'method' => 'GET',
+            'auth' => true,'openapi' => false,'rate' => '','permission' => '','module' => $input['module'],'moduleId' => $id,
+        ], $changes, $ns);
+        $starter = ModuleScaffold::files($id, $ns, ['http','templates'])['Http/Index.php'];
+        $files["Http/$handler.php"] = str_replace(['final class Index', "@$id/index"], ["final class $handler", "@$id/$view"], $starter);
+        return $files;
+    }
+
+    private function dependency(array $input, array $identities, Changes $changes): array
+    {
+        $owner = $input['moduleId'];
+        $target = $input['target'];
+        $remove = !empty($input['remove']);
+        $graph = $aliases = [];
+        foreach ($this->ids as $path => $id) {
+            $graph[$id] = Packages::metadata((new Changes($this->root, $path))->read('module.php'));
+            foreach ($identities[$path]['aliases'] ?? [] as $alias) {
+                $aliases[$alias] = $id;
+            }
+        }
+        $canonical = $aliases[$target] ?? $target;
+        $constraint = $input['constraint'] ?: '*';
+        if (!$remove) {
+            if (!isset($graph[$canonical]) || $owner === 'Shared') {
+                throw new RuntimeException('Choose an installed application dependency for a non-Shared module.');
+            }
+            $pending = [$canonical];
+            $visited = [];
+            while ($pending) {
+                $id = array_pop($pending);
+                if ($id === $owner) {
+                    throw new RuntimeException('This dependency would create a cycle.');
+                }
+                if (!isset($visited[$id])) {
+                    $visited[$id] = true;
+                    foreach (array_keys($graph[$id]['dependencies'] ?? []) as $dep) {
+                        $pending[] = $aliases[$dep] ?? $dep;
+                    }
+                }
+            }
+            Packages::check(['dependencies' => [$canonical => $constraint]], [$canonical => $graph[$canonical]['version']], false, $owner);
+        }
+        $before = $changes->read('module.php');
+        $files = ['module.php' => Source::dependency($before, $target, $constraint, $remove)];
+        if (($raw = $changes->read('builder.json')) !== null) {
+            $bp = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
+            if (($bp['format'] ?? null) === 2) {
+                $lines = [];
+                foreach (Packages::metadata($files['module.php'])['dependencies'] as $key => $version) {
+                    $lines[] = "$key $version";
+                }
+                $bp['requires'] = implode("\n", $lines);
+                if (($bp['generated']['module.php'] ?? null) === hash('sha256', $before)) {
+                    $bp['generated']['module.php'] = hash('sha256', $files['module.php']);
+                }
+                $files['builder.json'] = json_encode($bp, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+            }
+        }
+        return $files;
+    }
+
+    private function group(array $input, array $known, array $identities): array
+    {
+        $group = $input['group'];
+        if (!ModulePath::valid($group)) {
+            throw new RuntimeException('Choose a valid module group.');
+        }
+        if ($input['action'] === 'exportGroup') {
+            $files = [];
+            foreach ($this->ids as $module => $id) {
+                if (str_starts_with($module, "$group/")) {
+                    $folder = substr($module, strlen($group) + 1);
+                    foreach ($this->sources($module) as $path => $body) {
+                        $files["$folder/$path"] = $body;
+                    }
+                }
+            }
+            if (!$files || count($files) > 350 || array_sum(array_map('strlen', $files)) > 6000000) {
+                throw new RuntimeException('Select a group with 1–350 source files up to 6 MB.');
+            }
+            return Packages::export($group, $files, true);
+        }
+        $dir = $this->modules;
+        foreach (explode('/', $group) as $part) {
+            if (is_dir($dir) && in_array(strtolower($part), array_map('strtolower', scandir($dir)), true) && !in_array($part, scandir($dir), true)) {
+                throw new RuntimeException('Use the same case as the existing group.');
+            }
+            $dir .= "/$part";
+            if (is_link($dir) || is_file($dir) || is_file("$dir/module.php")) {
+                throw new RuntimeException('Choose a group outside any existing module.');
+            }
+        }
+        if (file_exists($dir)) {
+            throw new RuntimeException('Group already exists. Group installation only creates new groups.');
+        }
+        ['manifest' => $manifest,'files' => $files] = Packages::unpack($input['archive']);
+        if ($manifest['format'] !== 2 || $manifest['module'] !== $group) {
+            throw new RuntimeException('Group mismatch.');
+        }
+        $versions = $members = [];
+        $uuids = array_column($identities, 'uuid');
+        foreach ($this->ids as $path => $id) {
+            $version = Packages::metadata((new Changes($this->root, $path))->read('module.php'))['version'];
+            foreach ([$id,...($identities[$path]['aliases'] ?? [])] as $key) {
+                $versions[$key] = $version;
+            }
+        }
+        foreach ($files as $file => $body) {
+            if (basename($file) !== 'module.php') {
+                continue;
+            }
+            $path = dirname($file);
+            if (!ModulePath::valid($path)) {
+                throw new RuntimeException('Each module must have a valid group path.');
+            }
+            $identity = isset($files["$path/module.identity.json"]) ? ModuleIdentity::from(json_decode($files["$path/module.identity.json"], true, 32, JSON_THROW_ON_ERROR)) : null;
+            if ($identity && in_array($identity->uuid, $uuids, true)) {
+                throw new RuntimeException('A module UUID is already installed.');
+            }
+            if ($identity) {
+                $uuids[] = $identity->uuid;
+            }
+            $id = $identity?->id ?? ModulePath::id("$group/$path", isset($files["$path/module.qualified"]));
+            $members[$path] = Packages::metadata($body);
+            foreach ([$id,...($identity?->aliases ?? [])] as $key) {
+                if (in_array(strtolower($key), array_map('strtolower', $known), true) || $key === 'Shared') {
+                    throw new RuntimeException("Conflicting module ID $key.");
+                }
+                $known[] = $key;
+                $versions[$key] = $members[$path]['version'];
+            }
+        }
+        foreach ($files as $file => $body) {
+            if (count(array_filter(array_keys($members), static fn($member) => str_starts_with($file, "$member/"))) !== 1) {
+                throw new RuntimeException("Unowned or nested module file $file.");
+            }
+        }
+        foreach ($members as $member => $meta) {
+            Packages::check($meta, $versions, false, $member);
+        }
+        if (!$members) {
+            throw new RuntimeException('Empty group.');
+        }
+        return (new Changes($this->root, $group))->apply(array_intersect_key($input, ['apply' => true]), $files, [], '');
     }
 
     private function sources(string $module): array

@@ -7,13 +7,16 @@
     <link rel="stylesheet" href="/workbench.css" />
     <script defer src="/editor.bundle.js"></script>
     <script defer src="/studio.js"></script>
+    <script defer src="/designer.js"></script>
     <script defer src="/workbench.js"></script>
     <body>
         <aside>
             <header><span class="logo">L</span>LPHP <b>Studio</b></header>
             <button id="new">＋ New module</button>
             <nav id="tools"></nav>
-            <h3>Application modules</h3>
+            <h3 id="moduleRoot" title="Drop a module here to move it to the top level">
+                Application modules
+            </h3>
             <nav id="modules"></nav>
             <div class="local">● &nbsp; Local development</div>
         </aside>
@@ -194,7 +197,10 @@
                     <button id="viewForm">Preview layout</button><button id="saveBlue">Save blueprint</button>
                     <div id="layout"></div>
                 </div>
-                <footer><button class="primary" id="preview">Preview files →</button></footer>
+                <footer>
+                    <button id="savePreset">Save as template</button
+                    ><button class="primary" id="preview">Preview files →</button>
+                </footer>
             </section>
             <section id="editor" hidden>
                 <div class="bar">
@@ -203,10 +209,10 @@
                     ><button class="primary" id="save" disabled>Review edits</button>
                 </div>
                 <div class="bar" id="editActions">
-                    <button id="format">Format</button><button id="hover">Type info</button
-                    ><button id="definition">Definition · F12</button><button id="versions">History</button
-                    ><button id="regenerate">Edit blueprint</button><button id="export">Export ZIP</button
-                    ><button id="reload">Reload file</button>
+                    <button id="designView">Design view</button><button id="format">Format</button
+                    ><button id="hover">Type info</button><button id="definition">Definition · F12</button
+                    ><button id="versions">History</button><button id="regenerate">Edit blueprint</button
+                    ><button id="export">Export ZIP</button><button id="reload">Reload file</button>
                 </div>
                 <div id="tabs"></div>
                 <div class="workspace">
