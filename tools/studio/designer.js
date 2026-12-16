@@ -277,6 +277,10 @@ async function viewDesigner(option) {
     rail.append(list);
     const controls = bar(sheet);
     const size = field(controls, 'Preview', 'Desktop', ['Desktop', 'Tablet', 'Mobile']);
+    const pixels = field(controls, 'Custom width (px)', '', null, 'number');
+    pixels.min = 240;
+    pixels.max = 2560;
+    pixels.onchange = preview;
     const snap = field(controls, 'Resize grid', 'Free', ['Free', '4 columns', '8 columns', '12 columns']);
     const guides = field(controls, 'Alignment guides', false, null, 'checkbox');
     const density = field(controls, 'Spacing', 'Comfortable', ['Comfortable', 'Compact']);
@@ -573,7 +577,16 @@ async function viewDesigner(option) {
             'Edit the structured design to update the canvas. Generated PHP and Twig remain read-only here.'
         )
     );
-    sheet.append(code);
+    const duo = node('div');
+    canvas.before(duo);
+    const viewport = node('div');
+    viewport.style.overflow = 'auto';
+    viewport.append(canvas);
+    duo.append(viewport, code);
+    controls.append(button('Split source', () => {
+        code.open = duo.classList.toggle('studioSplit');
+        preview();
+    }));
     code.ontoggle = () => {
         if (code.open) preview();
     };
@@ -839,11 +852,13 @@ async function viewDesigner(option) {
                 });
         }
         designAudit(audit, design);
-        canvas.dataset.device = size.value;
+        const custom = pixels.value && Math.min(2560, Math.max(240, Number(pixels.value)));
+        canvas.dataset.device = custom ? (custom <= (design.mobile || 540) ? 'Mobile' : custom <= (design.tablet || 900) ? 'Tablet' : 'Desktop') : size.value;
+        canvas.style.width = custom ? custom + 'px' : '';
 
         const ticket = ++seq;
         canvas.style.maxWidth =
-            size.value === 'Mobile' ? '360px' : size.value === 'Tablet' ? '768px' : '100%';
+            custom ? custom + 'px' : size.value === 'Mobile' ? '360px' : size.value === 'Tablet' ? '768px' : '100%';
         updateGuides();
         clearTimeout(timer);
         timer = setTimeout(async () => {
@@ -1090,6 +1105,10 @@ async function viewDesigner(option) {
                 bind('repeat', 'Repeat collection');
                 bind('flow', 'Container layout', ['Grid', 'Row', 'Stack', 'Free']);
                 bind('columns', 'Fixed grid columns', ['', '1', '2', '3', '4', '5', '6', '8', '12']);
+                if (b.flow === 'Row') {
+                    bind('direction', 'Flex direction', ['', 'row', 'row-reverse', 'column', 'column-reverse']);
+                    bind('wrap', 'Flex wrapping', ['', 'wrap', 'nowrap', 'wrap-reverse']);
+                }
                 bind('justify', 'Justify content', ['', 'start', 'center', 'end', 'space-between']);
                 bind('cross', 'Align items', ['', 'stretch', 'start', 'center', 'end']);
                 bind('height', 'Free canvas height', ['400', '200', '600', '800', '1000']);

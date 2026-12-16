@@ -129,6 +129,13 @@ async function extensionPanel() {
             result.replaceChildren(node('p', e.message));
         }
     });
+    const scaffold=bar(assistant);
+    const entity=field(scaffold,'Entity name'), columns=field(scaffold,'Fields and types');
+    scaffold.append(button('Prepare module prompt',()=>{
+        task.value='module';
+        prompt.value='Create a module for '+entity.value+' with these fields and types. '+columns.value+'. Use only the supported fields in the Studio schema.';
+        prompt.focus();
+    }));
     ask.disabled = !registry.assistant;
     assistant.append(
         node(

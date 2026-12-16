@@ -8,7 +8,7 @@ use App\Engine\Module\ModuleDiscovery;
 use App\Engine\Module\ModuleIdentity;
 use App\Engine\Module\ModulePath;
 
-foreach (['Registry','Workspace','MappedApi','StudioMedia','RecordRules', 'Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor','ViewLibrary','ViewDesigner'] as $service) {
+foreach (['ProjectEdits','PortalLogic','Portal','Registry','Workspace','MappedApi','StudioMedia','RecordRules', 'Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor','ViewLibrary','ViewDesigner'] as $service) {
     require_once __DIR__ . "/$service.php";
 }
 
@@ -81,6 +81,21 @@ final class Studio
             return $this->group($input, $taken, $identities);
         }
         $library = new ViewLibrary($this->root, $this->ids);
+        if ($action === 'simulatePortal') {
+            $portal = $input['portal'];
+            if ($input['role'] === '' || $input['role'] !== $portal['role']) return ['allowed'=>false];
+            $dev = new Development($this->root);
+            $cards = [];
+            Portal::plan($input + ['moduleId'=>'Preview'], 'Preview', $library, static function ($plan) use ($dev, $modules, &$cards, $portal) {
+                $result = $dev->run(['action'=>'dataView','plan'=>$plan], $modules);
+                $rows = [];
+                foreach ($result['rows'] as $row) $rows[] = array_combine(str_replace('.', '_', array_keys($row)), array_values($row));
+                $cards[] = $rows;
+                return $result;
+            });
+            foreach ($cards as $i=>$rows) $cards[$i] = Portal::transform($rows, $portal['widgets'][$i]['steps']);
+            return ['allowed'=>true, 'cards'=>$cards];
+        }
         if ($action==='registry') return Registry::catalog($this->root);
         if ($action==='assist') return (new Development($this->root))->assist($input);
         if ($action==='projectDefaults') return Workspace::defaults($this->root,$input);
@@ -125,7 +140,7 @@ final class Studio
             return (new Refactor($this->root, $this->ids))->run($input);
         }
         if ($action === 'list') {
-            return ['studioVersion'=>self::VERSION,'defaults'=>Workspace::defaults($this->root),'modules' => $modules, 'ids' => $this->ids, 'reserved' => $reserved, 'identities' => $identities, 'parts' => ModuleMakeCommand::PARTS, 'commands' => Development::commands(),
+            return ['workspace'=>hash('sha256',$this->root),'studioVersion'=>self::VERSION,'defaults'=>Workspace::defaults($this->root),'modules' => $modules, 'ids' => $this->ids, 'reserved' => $reserved, 'identities' => $identities, 'parts' => ModuleMakeCommand::PARTS, 'commands' => Development::commands(),
                 'php' => PHP_VERSION, 'version' => \App\Engine\Core\Application::VERSION];
         }
         if (in_array($action, ['dataView','workflowRuns','command','inspect','request','database','format','logs','cache'], true)) {
@@ -140,6 +155,12 @@ final class Studio
             return ['manifest' => $package['manifest'], 'installed' => in_array($package['manifest']['module'], $modules, true)];
         }
         $module = $input['module'];
+        if ($action === 'generate' && in_array($input['kind'], ['replaceSources','moveSources'], true)
+            && ($module === ViewLibrary::PROJECT || isset($this->ids[$module]))) {
+            $dir = $module === ViewLibrary::PROJECT ? "$this->root/templates" : "$this->modules/$module";
+            if (!is_dir($dir) || realpath($dir) !== $dir) throw new RuntimeException('Choose a local source directory.');
+            return ProjectEdits::edit($input, new Changes($this->root,$module), $this->files($dir));
+        }
         if ($module === ViewLibrary::PROJECT) {
             $changes = new Changes($this->root, $module);
             if ($action === 'read' && str_ends_with($input['file'], '.studio.json')) {
@@ -196,6 +217,7 @@ final class Studio
             }
             return ['hash'=>hash_final($hash)];
         }
+        if ($action === 'selectCommit') return (new Development($this->root))->selectCommit($module,$input);
         if ($action === 'git') {
             return (new Development($this->root))->git($module);
         }
@@ -489,7 +511,13 @@ final class Studio
                 $replace = array_keys($files);
             }
         } else {
-            $files = $this->plan($input, $stamp);
+            if ($kind === 'module' && isset($input['portal'])) {
+                $dev = new Development($this->root);
+                $files = Portal::plan($input, $ns, $library, static fn($plan) =>
+                    $dev->run(['action'=>'dataView','plan'=>$plan,'compile'=>true], $modules));
+            } else {
+                $files = $this->plan($input, $stamp);
+            }
         }
         $files += $summaryFiles;
         if (in_array($kind, ['module','duplicate'], true) && $input['moduleId'] !== basename($module)) {

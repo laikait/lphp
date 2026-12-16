@@ -398,7 +398,7 @@ final class ViewDesigner
 
     private static function container(array $block, string $color, ?array $sample, ?ViewLibrary $library, array $stack, bool $twig, string $prefix, array $points): string
     {
-        $inner = ['tablet'=>$points['Tablet'], 'mobile'=>$points['Mobile'], 'blocks' => $block['children'], 'accent' => $color, 'space' => $block['space'] ?? '16', 'flow' => $block['flow'] ?? 'Grid'] + array_intersect_key($block, array_flip(['height','columns','justify','cross']));
+        $inner = ['tablet'=>$points['Tablet'], 'mobile'=>$points['Mobile'], 'blocks' => $block['children'], 'accent' => $color, 'space' => $block['space'] ?? '16', 'flow' => $block['flow'] ?? 'Grid'] + array_intersect_key($block, array_flip(['height','columns','justify','cross','direction','wrap']));
         $render = static fn(?array $data) => self::render($inner, $data, $library, $stack, $twig, [], $prefix);
         if (($block['repeat'] ?? '') === '') {
             return $render($sample);

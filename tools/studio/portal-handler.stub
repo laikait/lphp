@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Http;
+
+use App\Engine\Auth\AuthManager;
+use App\Engine\Database\ConnectionManager;
+use App\Engine\Http\Request;
+use App\Engine\Http\Response;
+use App\Engine\Security\Csrf;
+use App\Engine\Template\TemplateManager;
+
+final class Portal
+{
+    private const PAGE = {{config}};
+
+    public function __construct(
+        private readonly AuthManager $auth,
+        private readonly ConnectionManager $db,
+        private readonly Csrf $csrf,
+        private readonly TemplateManager $templates,
+    ) {}
+
+    use PortalLogic;
+
+    public function account(Request $request): Response
+    {
+        return $this->page($request, [], true);
+    }
+
+    public function __invoke(Request $request): Response
+    {
+        $user = $this->auth->identity();
+        if ($user->isGuest() || !$user->hasRole(self::PAGE['role'])) return new Response('Forbidden', 403);
+        $cards = [];
+        foreach (self::PAGE['widgets'] as $widget) {
+            $query = $widget['query'];
+            $keys = str_replace('.', '_', $query['labels']);
+            $rows = [];
+            foreach ($this->db->connection()->select($query['sql'], $query['bindings']) as $row) {
+                $rows[] = array_combine($keys, array_values($row));
+            }
+            $rows = self::transform($rows, $widget['steps']);
+            $html = empty($widget['view']) ? '' : $this->templates->render($widget['view'], [
+                'rows'=>$rows, 'record'=>$rows[0] ?? [], 'count'=>count($rows),
+            ]);
+            $cards[] = compact('rows', 'html') + $widget;
+        }
+        return $this->page($request, $cards, false);
+    }
+
+    private function page(Request $request, array $cards, bool $account): Response
+    {
+        $user = $this->auth->identity();
+        return (new Response($this->templates->render('@{{id}}/index', [
+            'cards'=>$cards, 'account'=>$account, 'guest'=>$user->isGuest(), 'displayName'=>$user->name,
+            'base'=>$request->basePath(), 'token'=>$this->csrf->token($request),
+            'title'=>self::PAGE['title'], 'forms'=>self::PAGE['forms'], 'links'=>self::PAGE['links'],
+        ])))->withContentType('text/html');
+    }
+}

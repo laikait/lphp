@@ -815,3 +815,12 @@ body.studioFocus #quick, body.studioFocus #crumb {display:none}
 #panel [aria-invalid=true] {outline:2px solid #d14635}
 #panel .fieldProblem {color:#b12a20;font-weight:600}
 [data-theme=dark] #panel .fieldProblem {color:#ffb4ac}
+.studioSplit {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.studioSplit > details {max-height:75vh;overflow:auto}
+.studioSplit pre {white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:960px){.studioSplit {grid-template-columns:minmax(0,1fr)}}
+@media print {
+    body:has(.printDocument) :is(aside, .top, #crumb, #title, #status, #panel > :not(.printDocument)) {display:none!important}
+    body:has(.printDocument),body:has(.printDocument) main,body:has(.printDocument) #panel,.printDocument {display:block!important;margin:0!important;padding:0!important;max-width:none!important;width:100%!important;height:auto!important;overflow:visible!important;border:0!important}
+}
+#panel textarea {max-width:100%}

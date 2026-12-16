@@ -1,0 +1,43 @@
+<h1><?= $e($title) ?></h1>
+<?php if ($account): ?>
+    <?php if (!$guest): ?><p><?= $e($displayName) ?></p><?php endif ?>
+    <?php foreach ($forms as $label => $action):
+        if ($guest !== in_array($label, ['Login','Register','Recovery'], true)) continue; ?>
+        <form method="post" action="<?= $e($base . $action) ?>">
+            <input type="hidden" name="_token" value="<?= $e($token) ?>">
+            <?php if ($guest): ?><label>Email <input type="email" name="email" required></label><?php endif ?>
+            <?php if (in_array($label, ['Profile','Register'], true)): ?>
+                <?php if ($action === '/accounts/me' || $action === '/accounts/register'): ?>
+                    <?php if ($action === '/accounts/me'): ?><input type="hidden" name="_method" value="PATCH"><?php endif ?>
+                    <label>First name <input name="first_name" required></label>
+                    <label>Last name <input name="last_name"></label>
+                <?php else: ?>
+                    <label>Name <input name="name" required></label>
+                <?php endif ?>
+            <?php endif ?>
+            <?php if (in_array($label, ['Login','Register'], true)): ?>
+                <label>Password <input type="password" name="password" required></label>
+            <?php endif ?>
+            <button><?= $e($label) ?></button>
+        </form>
+    <?php endforeach ?>
+<?php else: ?>
+    <nav><a href="<?= $e($base) ?>{{path}}/account">Account</a>
+        <?php foreach ($links as $label=>$url): ?><a href="<?= $e($base . $url) ?>"><?= $e((string) $label) ?></a> <?php endforeach ?>
+    </nav>
+    <?php foreach ($cards as $card): $rows = $card['rows']; ?>
+        <section><h2><?= $e($card['title']) ?></h2>
+            <?php if (!empty($card['view'])): ?><?= $card['html'] ?>
+            <?php elseif (!$rows): ?><p>No records</p>
+            <?php elseif ($card['kind'] === 'KPI'): ?><strong><?= $e((string) array_values($rows[0])[count($rows[0])-1]) ?></strong>
+            <?php elseif ($card['kind'] === 'Bars'):
+                $max = max(1, ...array_map(static fn($row) => abs((float) end($row)), $rows));
+                foreach ($rows as $row): ?>
+                <p><?= $e((string) reset($row)) ?> <meter max="<?= $max ?>" value="<?= abs((float) end($row)) ?>"></meter> <?= $e((string) end($row)) ?></p>
+            <?php endforeach; else: ?>
+                <table><thead><tr><?php foreach (array_keys($rows[0]) as $key): ?><th><?= $e($key) ?></th><?php endforeach ?></tr></thead>
+                <tbody><?php foreach ($rows as $row): ?><tr><?php foreach ($row as $value): ?><td><?= $e((string) $value) ?></td><?php endforeach ?></tr><?php endforeach ?></tbody></table>
+            <?php endif ?>
+        </section>
+    <?php endforeach ?>
+<?php endif ?>

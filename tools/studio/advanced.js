@@ -87,6 +87,13 @@ async function mediaManager() {
     const { media } = await api('viewLibrary');
     const row = bar(box);
     const existing = field(row, 'Library image', '', ['', ...media.filter((p) => !p.endsWith('.svg'))]);
+    const search = field(row,'Filter assets');
+    search.oninput=()=>{
+        const options=media.filter(path=>!path.endsWith('.svg') && path.toLowerCase().includes(search.value.toLowerCase()));
+        existing.replaceChildren(new Option('Choose an image',''),...options.map(path=>new Option(path,path)));
+        existing.dispatchEvent(new Event('change'));
+    };
+    row.append(button('Download asset inventory',()=>downloadData('assets.json',media)));
     const upload = field(row, 'New image', '', null, 'file');
     upload.accept = 'image/png,image/jpeg,image/webp';
     const name = field(row, 'Save under /assets/core/studio/', 'gallery/photo.webp');
@@ -393,6 +400,7 @@ function runtimePanel(box, path) {
 async function integrationBuilder() {
     const { sources } = await api('viewLibrary');
     const box = article('JSON endpoint builder');
+    responseMapper(box);
     const names = Object.keys(sources);
     box.append(
         node(

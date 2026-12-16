@@ -69,6 +69,7 @@ let importedScreen = {};
 const tabs = new Map();
 const code = createEditor($('code'), () => {
     $('save').disabled = code.value === original;
+    keepDraft();
     paintTabs();
 });
 function dirty() {
@@ -102,6 +103,7 @@ function paintTabs() {
         close.setAttribute('aria-label', 'Close ' + key);
         close.onclick = run(async () => {
             if (changed && !confirm('Discard unsaved edits to ' + key + '?')) return;
+            sessionStorage.removeItem(sourceKey(tab.module,tab.file));
             tabs.delete(key);
             if (key === current + '/' + file) {
                 $('editor').hidden = true;
@@ -203,8 +205,13 @@ async function openModule(name, first, line = 0, reload = false) {
     hash = data.hash;
     show('editor', name, 'Modules / Editor');
     $('path').textContent = file;
+    const draftKey = sourceKey(name,target);
+    const recovered = !cached && JSON.parse(sessionStorage.getItem(draftKey) || 'null');
     code.open(file, data.content, cached?.state);
     original = cached ? cached.original : code.value;
+    if (recovered && !reload && recovered.hash === hash && recovered.text !== original
+        && confirm('Restore unsaved changes to '+target+'?')) code.value = recovered.text;
+    if (!cached) keepDraft();
     $('save').disabled = !dirty();
     $('renameModule').hidden = project.ids[name] === 'Shared' || project.reserved.includes(project.ids[name]);
     $('editVisual').hidden = $('regenerate').hidden = !files.includes('builder.json');
@@ -826,6 +833,7 @@ $('save').onclick = run(async () => {
             });
             hash = result.hash;
             original = content;
+            keepDraft();
             $('save').disabled = true;
             paintTabs();
             $('review').close();

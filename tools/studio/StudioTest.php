@@ -14,6 +14,74 @@ final class StudioTest extends TestCase
     private string $root;
     private Studio $studio;
 
+    public function test_source_moves_and_replacement_keep_backups_and_detect_concurrent_edits(): void
+    {
+        $this->generate([]);
+        $path = "$this->root/modules/StudioExample";
+        mkdir("$path/Notes");
+        file_put_contents("$path/Notes/test.md", 'draft');
+        file_put_contents("$path/Notes/test.txt", 'draft');
+        $move = ['action'=>'generate','kind'=>'moveSources','module'=>'StudioExample','from'=>'Notes','to'=>'Archive/Notes'];
+        $preview = $this->studio->handle($move);
+        self::assertCount(4,$preview['files']);
+        $revision = $this->studio->handle($move + $preview)['revision'];
+        self::assertFileDoesNotExist("$path/Notes/test.md");
+        self::assertSame('draft',file_get_contents("$path/Archive/Notes/test.md"));
+        $changes = new Changes($this->root,'StudioExample');
+        $restore = $changes->rollback($revision);
+        $undo = $changes->apply([],$restore,array_keys($restore),'');
+        $changes->apply($undo,$restore,array_keys($restore),'');
+        self::assertSame('draft',file_get_contents("$path/Notes/test.md"));
+        $replace = ['action'=>'generate','kind'=>'replaceSources','module'=>'StudioExample','find'=>'draft','replacement'=>'ready'];
+        $preview = $this->studio->handle($replace);
+        file_put_contents("$path/Notes/test.md",'draft changed');
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Preview changed');
+        $this->studio->handle($replace + $preview);
+    }
+
+    public function test_application_pages_generate_standalone_code_and_share_preview_rules(): void
+    {
+        $page = ['role'=>'manager','title'=>'Sales','path'=>'/sales','widgets'=>[],
+            'forms'=>['Login'=>'/login','Recovery'=>'/forgot'],'links'=>['Home'=>'/home']];
+        $this->generate(['module'=>'Office/Overview','portal'=>$page,'qualified'=>true]);
+        $folder = "$this->root/modules/Office/Overview";
+        require "$folder/Http/PortalLogic.php";
+        require "$folder/Http/Portal.php";
+        $registry = new \App\Engine\Template\TemplateRegistry();
+        $registry->add('Office_Overview', "$folder/Templates");
+        $manager = new \App\Engine\Template\TemplateManager($registry, new \App\Engine\Asset\AssetManager(
+            new \App\Engine\Asset\AssetRegistry(), new \App\Engine\Asset\AssetResolver(), '', \App\Engine\Asset\AssetVersioning::None,
+        ));
+        $manager->addEngine(new \App\Engine\Template\PhpTemplateEngine());
+        $cards = [];
+        foreach (['Table','KPI','Bars'] as $kind) {
+            $cards[] = ['title'=>$kind, 'kind'=>$kind, 'rows'=>[['team'=>'A & B','amount'=>42]]];
+        }
+        $html = $manager->render('@Office_Overview/index', [
+            'base'=>'/app','title'=>'Sales','links'=>$page['links'],'cards'=>$cards,'account'=>false,
+        ]);
+        self::assertStringContainsString('A &amp; B',$html);
+        self::assertStringContainsString('<strong>42</strong>',$html);
+        self::assertStringContainsString('<meter max="42" value="42">',$html);
+        self::assertStringContainsString('/app/home',$html);
+        $rules = [
+            ['left'=>'state','op'=>'Keep','right'=>'"Open','out'=>'unused'],
+            ['left'=>'price','op'=>'*','right'=>'qty','out'=>'amount'],
+            ['left'=>'amount','op'=>'>','right'=>'5','out'=>'band','yes'=>'large','no'=>'small'],
+        ];
+        $rows = [['state'=>'Open','price'=>3,'qty'=>2],['state'=>'Closed','price'=>5,'qty'=>3]];
+        $result = Portal::transform($rows, $rules);
+        self::assertSame('large',$result[0]['band']);
+        self::assertCount(1,$result);
+        self::assertSame($result, App\Modules\Office\Overview\Http\Portal::transform($rows,$rules));
+        self::assertFalse($this->studio->handle(['action'=>'simulatePortal','portal'=>$page,'role'=>'guest'])['allowed']);
+        $page['forms']['Register']='//example.org';
+        $this->expectException(InvalidArgumentException::class);
+        $this->generate(['module'=>'Other','portal'=>$page]);
+    }
+
+
     protected function setUp(): void
     {
         $this->root = sys_get_temp_dir() . '/studio-' . bin2hex(random_bytes(8));
@@ -736,6 +804,8 @@ PHP);
         $result=DataWorkbench::run($db,$plan);
         self::assertSame([['teams.title'=>'Sales','SUM'=>48]],$result['rows']);
         self::assertStringNotContainsString('Open',$result['sql']);
+        $compiled = DataWorkbench::run($db, $plan, true);
+        self::assertSame(48, (int) $db->select($compiled["sql"],$compiled["bindings"])[0]["metric1"]);
         $fields=[['name'=>'state','type'=>'string','size'=>40,'widget'=>'select','choices'=>'Open,Closed']];
         $this->generate(['fields'=>$fields,'table'=>'sample_items','parts'=>['database','http','templates'],'crud'=>true]);
         $this->generate(['kind'=>'scheduleBatch','column'=>'state','from'=>'Open','to'=>'Closed','limit'=>1,'cron'=>'0 8 * * *','job'=>'CloseBatch']);

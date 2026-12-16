@@ -104,6 +104,102 @@ minute. Studio stores query definitions and filter values in project
 snapshots and reads fresh results from the default connection. Avoid
 sensitive data. These tools operate in Studio with developer database access.
 
+### Publish an application page
+
+1. In **Query builder**, select the fields the audience should see, join a
+   related table if needed, and pin the query. Repeat for each table, bar
+   chart or KPI.
+2. Open **Application pages** and choose an unused module path and URL,
+   for example `Billing/Overview` and `/billing/summary`. Choose a role
+   recognized by your application. Enter navigation links such as
+   `Orders=/orders, Invoices=/invoices`.
+3. Select **Publish widget** for each query to include. Each widget uses
+   the saved filters, sort and limit. A custom PHP or Twig template can
+   consume `rows`, `record` and `count`. Column names use underscores,
+   for example `orders.total` becomes `orders_total`. Include any external
+   templates and their modules when you deploy.
+4. Add logic steps, drag the handles or use Earlier and Later. Each step
+   runs once per returned row. Multiply `orders_total` by `1.2` into
+   `gross`, then compare `gross` with `100` and assign a label in each
+   branch. For text comparisons prefix the value with a double quote,
+   for example `"Open`. Keep and Exclude filter the result after the SQL
+   limit. A zero divisor or nonnumeric arithmetic input produces null.
+   Limits are 12 widgets, 100 rows per widget and 24 steps per widget.
+5. Try the required role and a different role in **Simulate dashboard**.
+   The simulation reads local data. The preview table shows intermediate
+   columns too. Review the generated module, apply and download its ZIP.
+   The dashboard uses the database dialect and schema present at generation.
+   It reads directly from the default connection. Everyone with the selected
+   role sees the same results. Add project-specific record and tenant
+   restrictions before deploying where individual access differs.
+6. The generated `/billing/summary/account` page accepts local account
+   endpoints. **Use LPHP Accounts routes** fills them from the
+   [Accounts starter](starter-modules.md#accounts). Enable it, migrate and
+   configure registration, signing and mail first. The starter returns JSON
+   and handles identity, recovery and verification. Applications that need a
+   custom redirect or two-factor journey should connect their own handlers.
+   Blank endpoints hide those forms. The profile preset submits PATCH.
+   Check the real application with a test user before distribution.
+
+**Load journey simulator** reads an existing records blueprint and runtime
+role grants. Supply initial field values as JSON and arrange view, create,
+update and action steps with different roles. The trace shows changes to the
+sample record. It does not execute validators, policies, side effects or
+database writes. Use **Test studio** for browser scenarios against an
+actual application.
+
+### Design and reuse application assets
+
+- In **Database**, select the matching module and table and choose
+  **Compare module schema**. Review missing fields as an additive migration.
+  The comparison preserves database-only columns and flags differences in
+  type and nullability. It leaves relationships, indexes, defaults and
+  destructive changes for a separate migration. Review pending SQL before
+  applying migrations.
+- **Visual builder → Quotations** combines multiple steps, dependent
+  offices, nested line items and a calculation of unit price times quantity.
+  Pricing uses the separate pricing inputs. The list of items is descriptive.
+- Save named application blueprints in **Application builder**. Loading
+  restores the group, view engine, starters, dependencies and approval roles.
+  Pick a new directory before generating another copy.
+- **Templates** offers a custom pixel width, flex direction and wrapping,
+  and **Split source** for comparing the design with generated PHP or Twig.
+  **Workspace** shows the module graph and saved template usage.
+- Use **Workspace** to drag editable module files or folders onto a
+  destination or enter a new path. Review every move. Empty directories,
+  binary assets, migrations and module metadata stay in place. Update PHP
+  namespaces, paired design files and references as needed.
+- In **Search**, find literal replacements across modules and shared
+  templates. Review and apply each directory separately. Keep generated
+  sources and their design metadata consistent. Use **Backups** to undo.
+- The source editor keeps unsaved text in browser session storage per project
+  and file. Reopen a file after reloading the tab to restore it if its disk
+  hash still matches. Closing the browser can clear session storage.
+- **Translations** lists missing keys per locale. **Media** filters the
+  image collection and downloads an inventory of asset paths.
+
+### Documents, integrations and operations
+
+**Documents** builds email and report views. Choose blocks, sample JSON or
+a pinned query, and preview. Download a sample HTML document or select
+**Print or save PDF** in a browser with PDF support. Saving a project view
+writes its PHP or Twig template and design metadata. The application supplies
+runtime data and sends any mail. Review links and client compatibility before
+sending. Preview exports include only the first 20 table rows.
+
+**Integrations** maps JSON paths such as `customer.name` into flat output
+keys. Paste a sample, preview and export the JavaScript adapter. This is a
+local transformation. Supply your own API transport. **Operations** shows
+queue and scheduler output on demand or every 30 seconds and links to failed
+jobs. Profile repeatable local guest GET requests, compare median and p95
+latency, SQL time and peak memory, and export the measurements. Each sample
+runs in a separate application worker.
+
+**Documentation** can download a combined Markdown reference for local
+modules, routes, fields, rules and view dependencies. **Extensions** can
+prepare a structured module prompt for the configured optional assistant.
+Review the provider output in the visual builder before generating files.
+
 ### Shared styles and navigation
 
 In **Templates**, enable **Alignment guides** to see the percentage ruler.
@@ -649,8 +745,11 @@ dependencies and hand-written includes require a source review.
 using the installed Git CLI. Untracked files appear in status. Create a
 local branch from HEAD or switch to an existing local branch. Switching
 affects the entire checkout and reloads Studio. Save open edits and commit
-or stash working tree changes first. Studio does
-not stage, commit, push or discard changes.
+or stash working tree changes first. For repositories with an initial commit, select
+changed tracked source files and enter a message. Review the diff from HEAD
+before committing. The commit includes the entire working copy of each
+selected file, including unstaged edits. Other staged paths stay staged.
+Stage new files separately. Studio does not push commits.
 
 ## Schema and form design
 

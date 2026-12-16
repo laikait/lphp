@@ -78,7 +78,7 @@ try {
         case 'dataView':
             require_once __DIR__.'/DataWorkbench.php';
             $connection=$db->connection();
-            $data=isset($input['plan']) ? DataWorkbench::run($connection,$input['plan']) : ['tables'=>DataWorkbench::catalog(Explorer::browse($connection,[])['tables'])];
+            $data=isset($input['plan']) ? DataWorkbench::run($connection,$input['plan'], !empty($input['compile'])) : ['tables'=>DataWorkbench::catalog(Explorer::browse($connection,[])['tables'])];
             break;
         case 'database':
             $data = Explorer::browse($db->connection(), $input);

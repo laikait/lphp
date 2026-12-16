@@ -36,6 +36,11 @@ const screenStarters = {
         ['Total', 'Calculated amount'],
         ['Status', 'Choice', 'Draft,Pending,Fulfilled'],
     ],
+    Quotations: [
+        ['Customer'], ['Region', 'Choice', 'North,South'], ['Office', 'Choice', 'North hub,South hub'],
+        ['Items', 'Nested rows'], ['Unit price', 'Amount'], ['Quantity', 'Whole number'],
+        ['Total', 'Calculated amount'],
+    ],
     Inventory: [
         ['Product name'],
         ['SKU'],
@@ -1425,6 +1430,10 @@ async function visualBuilder(owner) {
         fields = screenStarters[preset].map(([label, kind, choices], i) =>
             screenField(label, kind, choices, i === 0)
         );
+        if (preset === 'Quotations') {
+            fields = starterFields(preset);
+            layout.value = 'steps';
+        }
         if (preset === 'Orders') {
             fields[1].required = fields[2].required = true;
             fields[1].minimum = '0';

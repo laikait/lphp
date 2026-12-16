@@ -190,6 +190,29 @@ try {
     await page.getByLabel('Presentation').selectOption('KPI');
     await page.getByText('Pin to dashboard', { exact: true }).click();
     await page.locator('.studioWidgets meter, .studioWidgets h2').first().waitFor();
+    await page.click('[data-tool="Application pages"]');
+    await page.getByText('Load journey simulator', { exact: true }).click();
+    await page.getByText('Simulate workflow', { exact: true }).click();
+    await page.getByRole('columnheader', { name: 'permission', exact: true }).waitFor();
+    await page.getByLabel('Login endpoint').fill('/accounts/sign-in');
+    await page.getByLabel('Publish widget').check();
+    await page.getByText('Add logic step', { exact: true }).click();
+    await page.getByText('Simulate dashboard', { exact: true }).click();
+    await page.getByText('Access granted', { exact: true }).waitFor();
+    await page.getByText('Review application module', { exact: true }).click();
+    await page.waitForSelector('#apply');
+    assert.match(await page.locator('#diff').innerText(), /PortalLogic/);
+    await page.click('#apply');
+    await page.getByText('Application module created', { exact: true }).waitFor();
+    const [publicPage, privatePage] = await page.evaluate(async () => {
+        const visit = (path) => api('request', { path, method: 'GET', confirm: 'request', html: true });
+        return [await visit('/overview/account'), await visit('/overview')];
+    });
+    assert.equal(publicPage.status, 200, publicPage.exception || publicPage.body.slice(0, 200));
+    assert.match(publicPage.body, /Overview/);
+    assert.match(publicPage.body, /accounts\/sign-in/);
+    assert.ok([302, 303, 401, 403].includes(privatePage.status), String(privatePage.status));
+    await page.click('[data-tool="Live dashboard"]');
     await page.locator('.studioWidgets').getByText('Remove', { exact: true }).click();
     await page.getByText('Pin a query to add the first widget.').waitFor();
     await page.click('[data-tool="Release preparation"]');
@@ -944,6 +967,58 @@ try {
     const scenarioPath = await scenario.path();
     assert.match(readFileSync(scenarioPath, 'utf8'), /Approved/);
     execFileSync(process.execPath, ['--check', '--input-type=module'], { input: readFileSync(scenarioPath) });
+    await page.click('[data-tool="Documents"]');
+    await builder.getByLabel('Document type').selectOption('Report');
+    await builder.getByText('Preview document', { exact: true }).click();
+    await builder.getByText('Subscription', { exact: true }).waitFor();
+    await builder.getByText('Review project template', { exact: true }).click();
+    await page.waitForSelector('#apply');
+    await page.click('#cancel');
+    await page.click('[data-tool="Operations"]');
+    await builder.getByLabel('Samples', { exact: true }).selectOption('1');
+    await builder.getByText('Profile requests', { exact: true }).click();
+    await builder.getByText(/median .*p95/).waitFor();
+    await page.click('[data-tool="Integrations"]');
+    await builder.getByText('Preview mapping', { exact: true }).click();
+    await builder.getByRole('cell', { name: 'Example', exact: true }).first().waitFor();
+    await page.click('[data-tool="Visual builder"]');
+    await builder.getByLabel('Start with').selectOption('Quotations');
+    await builder.getByText('Review module', { exact: true }).first().click();
+    await page.waitForSelector('#apply');
+    await page.click('#cancel');
+    if (engine === 'chromium') {
+        const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+        git('config', 'user.name', 'Studio Fixture');
+        git('config', 'user.email', 'studio@example.invalid');
+        git('config', 'commit.gpgSign', 'false');
+        git('add', 'modules/Reports/Overview');
+        git('commit', '-qm', 'Fixture');
+        const one = 'modules/Reports/Overview/module.php',
+            two = 'modules/Reports/Overview/Http/Portal.php';
+        for (const path of [one, two])
+            writeFileSync(root + '/' + path, readFileSync(root + '/' + path, 'utf8') + '\n// Local change\n');
+        git('add', two);
+        const result = await page.evaluate(async (one) => {
+            const data = { module: 'Reports/Overview', selected: [one], message: 'Review product metadata' };
+            const { apply } = await api('selectCommit', data);
+            return api('selectCommit', { ...data, apply });
+        }, one);
+        assert.match(result.output, /Review product metadata/);
+        assert.equal(git('diff', '--cached', '--name-only'), two);
+        assert.equal(git('show', '--format=', '--name-only', 'HEAD'), one);
+        await page.evaluate(async () => {
+            await openModule('Reports/Overview', 'module.php', 0, true);
+            code.value += '\n// Browser draft';
+        });
+        await page.reload();
+        await page.waitForSelector('.cards');
+        assert.ok(
+            await page.evaluate(async () => {
+                await openModule('Reports/Overview', 'module.php');
+                return code.value.endsWith('// Browser draft');
+            })
+        );
+    }
     assert.deepEqual(errors, []);
     console.log('Browser checks passed');
 } catch (error) {

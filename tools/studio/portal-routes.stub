@@ -1,0 +1,15 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Engine\Module\ModuleContext;
+use App\Engine\Routing\RouteCollector;
+use {{ns}}\Http\Portal;
+
+return static function (ModuleContext $module): void {
+    $module->name('{{id}}')->version('0.1.0');
+    $module->routes(static function (RouteCollector $routes): void {
+        $routes->get('{{path}}', Portal::class)->name('{{id}}.portal')->meta(['auth' => true]);
+        $routes->get('{{path}}/account', [Portal::class, 'account'])->name('{{id}}.account');
+    });
+};

@@ -274,6 +274,7 @@ async function moduleManual() {
         row = bar(box),
         owner = chooseModule(row),
         body = node('div');
+    row.append(button('Download application reference',applicationManual));
     box.append(body);
     await updateIndex();
     const runtime = await api('inspect');

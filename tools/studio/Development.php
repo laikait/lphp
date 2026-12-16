@@ -152,6 +152,29 @@ final class Development
         return compact('active','names');
     }
 
+    public function selectCommit(string $module, array $input): array
+    {
+        $prefix = "modules/$module/";
+        $run = function (array $args): string {
+            $res = $this->process(['--literal-pathspecs','--no-pager',...$args], '', 'git');
+            if ($res['exit']) throw new RuntimeException($res['output'] ?: 'Git command failed.');
+            return $res['output'];
+        };
+        if ($this->process(["rev-parse","--verify","HEAD"], "", "git")["exit"]) return ["paths"=>[]];
+        $paths = array_filter(explode("\0", $run(['diff','--name-only','--no-renames','-z','HEAD','--',$prefix])),
+            static fn($path)=>str_starts_with($path, $prefix) && preg_match(Changes::SOURCE, substr($path,strlen($prefix))));
+        $paths = array_values($paths);
+        if (!isset($input['selected'])) return ['paths'=>$paths];
+        $selected = array_values(array_unique($input['selected']));
+        $message = trim($input['message']);
+        if (!$selected || array_diff($selected,$paths) || !$message || strlen($message)>200) throw new InvalidArgumentException('Choose changed files and a short commit message.');
+        $diff = $run(['diff','--no-ext-diff','--no-textconv','--no-color','--binary','HEAD','--',...$selected]);
+        $apply = hash('sha256',serialize([$run(['rev-parse','HEAD']),$selected,$message,$diff]));
+        if (!isset($input['apply'])) return compact('diff','apply');
+        if ($apply !== $input['apply']) throw new RuntimeException('The selection changed. Preview again.');
+        return ['output'=>$run(['commit','--only','-m',$message,'--',...$selected])];
+    }
+
     public function git(string $module): array
     {
         $scope = 'modules/' . $module;

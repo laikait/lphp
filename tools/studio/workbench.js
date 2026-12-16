@@ -3,6 +3,7 @@ const panel = $('panel');
 const tools = {
     Dashboard: '▦',
     'Application builder': '⬡',
+    'Application pages': '▤',
     'Query builder': '⌕',
     'Live dashboard': '▥',
     'Scheduled workflows': '◷',
@@ -10,6 +11,7 @@ const tools = {
     'Release preparation': '⇧',
     'Visual builder': '✧',
     Search: '⌕',
+    Workspace: '▦',
     Templates: '▧',
     Media: '▣',
     Dependencies: '⇢',
@@ -19,6 +21,8 @@ const tools = {
     Routes: '⇄',
     'Workflow runs': '↻',
     Documentation: '☷',
+    Documents: '▧',
+    Operations: '◷',
     Integrations: '⇆',
     'API client': '↗',
     Permissions: '◇',
@@ -207,6 +211,7 @@ async function tool(name, option) {
         await updateIndex();
     if ($('title').textContent !== name) return;
     if (name === 'Application builder') return applicationBuilder();
+    if (name === 'Application pages') return applicationPages();
     if (name === 'Scheduled workflows') return batchBuilder();
     if (name === 'Query builder' || name === 'Live dashboard') return analytics(name === 'Live dashboard');
     if (name === 'Test studio') return testStudio();
@@ -214,6 +219,8 @@ async function tool(name, option) {
     if (name === 'Dashboard') return dashboard();
     if (name === 'Visual builder') return visualBuilder(option);
     if (name === 'Workflow runs') return workflowRuns();
+    if (name === 'Documents') return documentsStudio();
+    if (name === 'Operations') return operationsStudio();
     if (name === 'Documentation') return moduleManual();
     if (name === 'Integrations') return integrationBuilder();
     if (name === 'Media') return mediaManager();
@@ -223,6 +230,7 @@ async function tool(name, option) {
         await updateIndex();
         return dependencyManager((await api('viewLibrary')).views);
     }
+    if (name === 'Workspace') return projectWorkspace();
     if (name === 'Search') {
         const box = article('Search application modules');
         const input = field(box, 'Find text');
@@ -243,6 +251,7 @@ async function tool(name, option) {
             if (e.key === 'Enter') search();
         };
         box.append(button('Search', search));
+        projectChanges(box,input);
         input.focus();
         return;
     }
@@ -488,6 +497,7 @@ async function database() {
         return;
     }
     const table = field(box, db.driver + ' · table', names[0], names);
+    schemaSync(box, db, table, module);
     const output = article('Columns');
     let page = 0;
     const rows = article('Records · selected columns');
@@ -1202,10 +1212,11 @@ async function moduleHistory(isGit) {
         output.replaceChildren();
         if (isGit) {
             await gitBranches(output);
+            await gitSelection(output,module);
             output.append(
                 node(
                     'p',
-                    'Read-only working tree and staged changes. New, untracked files appear in status.'
+                    'Working tree and staged changes. New, untracked files appear in status.'
                 ),
                 node('pre', data.status || 'No local changes.')
             );

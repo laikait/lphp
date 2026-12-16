@@ -23,7 +23,7 @@ final class DataWorkbench
         return $available;
     }
 
-    public static function run(Connection $db, array $plan): array
+    public static function run(Connection $db, array $plan, bool $compile = false): array
     {
         $schema = Explorer::browse($db, []);
         $tables = self::catalog($schema['tables']);
@@ -95,6 +95,7 @@ final class DataWorkbench
             $sql .= ' GROUP BY ' . implode(', ', $group);
         }
         $sql .= ' ORDER BY ' . count($select) . (!empty($plan['descending']) ? ' DESC' : ' ASC') . ' LIMIT ' . min(100, max(1, (int) ($plan['limit'] ?? 25)));
+        if ($compile) return compact("sql", "bindings", "labels");
         $rows = [];
         foreach ($db->select($sql, $bindings) as $row) {
             $rows[] = array_combine($labels, array_map(static fn($v) => is_string($v) ? mb_substr($v, 0, 500) : $v, array_values($row)));

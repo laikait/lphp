@@ -13,6 +13,7 @@ function setExperience() {
             ![
                 'Dashboard',
                 'Application builder',
+                'Application pages',
                 'Visual builder',
                 'Templates',
                 'Media',

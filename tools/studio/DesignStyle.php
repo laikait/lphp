@@ -76,6 +76,13 @@ final class DesignStyle
             $count = self::number($design['columns'], 1, 12);
             $flow = "display:grid;grid-template-columns:repeat($count,minmax(0,1fr))";
         }
+        if (($design['flow'] ?? '') === 'Row') {
+            foreach (['direction'=>['row','column','row-reverse','column-reverse'], 'wrap'=>['wrap','nowrap','wrap-reverse']] as $key=>$allowed) {
+                if (empty($design[$key])) continue;
+                if (!in_array($design[$key], $allowed, true)) throw new InvalidArgumentException('Choose a valid flex option.');
+                $flow .= ";flex-$key:" . $design[$key];
+            }
+        }
         foreach (['justify'=>'justify-content','cross'=>'align-items'] as $key=>$property) {
             if (!empty($design[$key])) {
                 if (!in_array($design[$key], ['start','center','end','space-between','stretch'], true)) {

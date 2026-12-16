@@ -4,6 +4,13 @@ function starterFields(preset) {
     const fields = screenStarters[preset].map(([label, kind, options], i) =>
         screenField(label, kind, options, !i)
     );
+    if (preset === 'Quotations') {
+        fields.forEach((f,i)=>f.section=i<3?'Customer':i===3?'Item details':'Pricing');
+        Object.assign(fields[2],{dependsOn:'region',choiceParents:['North','South']});
+        Object.assign(fields[4],{required:true,nullable:false,minimum:'0'});
+        Object.assign(fields[5],{required:true,nullable:false,minimum:'1'});
+        fields[6].formula={left:'unit_price',op:'*',right:'quantity'};
+    }
     if (preset === 'Orders') {
         Object.assign(fields[3], {
             formula: { left: 'unit_price', op: '*', right: 'quantity' },
@@ -107,6 +114,7 @@ function applicationBuilder() {
     add('Contacts', 'Contacts');
     add('Orders', 'Orders');
     items[1].requires.selectedIndex = 1;
+    blueprintLibrary(box,group,engine,items,add,list);
     bar(
         box,
         button('Add module', () => add('Inventory', 'Inventory')),
