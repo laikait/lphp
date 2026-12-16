@@ -57,7 +57,7 @@ final class DataWorkbench
         $value = '';
         if ($calc !== '') {
             $rhs = $column($plan['operand']);
-            $value = '(' . $column($plan['measure']) . " $calc " . ($calc === '/' ? "NULLIF($rhs,0)" : $rhs) . ')';
+            $value = ($calc === '/' ? '(1.0 * ' : '(') . $column($plan['measure']) . " $calc " . ($calc === '/' ? "NULLIF($rhs,0)" : $rhs) . ')';
         }
         if ($agg !== '') {
             if (!$value) {

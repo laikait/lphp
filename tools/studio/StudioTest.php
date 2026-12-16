@@ -748,6 +748,19 @@ PHP);
         DataWorkbench::run($db,['columns'=>['sample_items.password']]+$plan);
     }
 
+    public function test_linked_palette_keeps_project_and_module_colors_in_sync(): void
+    {
+        $design=['accent'=>'#213a86','projectPalette'=>true,'blocks'=>[['type'=>'Heading','accentText'=>true,'text'=>'Sales']]];
+        $request=['action'=>'generate','module'=>'@templates','kind'=>'palette','design'=>$design];
+        $this->studio->handle($request+$this->studio->handle($request));
+        $preview=$this->studio->handle(['action'=>'renderDesign','sample'=>[],'design'=>$design]);
+        self::assertStringContainsString('--studio-accent:#213a86',$preview['html']);
+        foreach (['php','twig'] as $engine) {
+            $result=$this->studio->handle(['action'=>'generate','kind'=>'design','module'=>'@templates','engine'=>$engine,'name'=>'client/palette','design'=>$design]);
+            self::assertStringContainsString('studio-palette.css',$result['files']["client/palette.$engine"]);
+        }
+    }
+
     public function test_navigation_uses_explicit_permission_flags(): void
     {
         $design=['blocks'=>[['type'=>'Menu','navigation'=>'Sidebar','links'=>[

@@ -470,7 +470,14 @@ final class ViewDesigner
         };
         $padding = !empty($design['partial']) || $layout !== '' || $tag !== 'section' ? '0' : '5%';
         $start = "<$tag style=\"max-width:{$width}px;margin:auto;padding:$padding;background:$background;color:$ink;font:16px/1.55 system-ui;display:grid;gap:{$gap}px;grid-template-columns:minmax(0,1fr)\">\n";
-        $start = DesignStyle::theme($design, $start);
+        if (!empty($design['projectPalette'])) {
+            $css = $library?->palette() ?? throw new RuntimeException('Choose a local project palette.');
+            $asset = $twig ? "{{ view.asset().template('studio-palette.css') }}" : "<?= \$e(\$view->asset()->template('studio-palette.css')) ?>";
+            $link = $sample === null ? '<link rel="stylesheet" href="' . $asset . '">' : "<style>$css</style>";
+            $start = $link . str_replace(["<$tag style=", "background:$background;color:$ink;"], ["<$tag data-studio-palette style=", "background:var(--studio-background,$background);color:var(--studio-ink,$ink);"], $start);
+        } else {
+            $start = DesignStyle::theme($design, $start);
+        }
         if ($prefix !== '') {
             $space = $design['space'] ?? '16';
             if (!in_array((string) $space, ['0','8','16','24','32','48'], true)) {

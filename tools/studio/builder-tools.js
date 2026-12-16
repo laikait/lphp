@@ -2,8 +2,37 @@
 
 // Keep local drafts separate from file backups. Only recover against the same saved revision.
 let flushBuilderDraft = () => {};
+// Session history stores design data only. Disk changes still use review and Backups.
+const pastDesigns = [],
+    futureDesigns = [];
+let activeJournal = null,
+    replaying = false;
+async function travelDesigns(forward) {
+    if (replaying) return;
+    flushBuilderDraft();
+    const from = forward ? futureDesigns : pastDesigns,
+        to = forward ? pastDesigns : futureDesigns;
+    if (!from.length) {
+        message('No more builder edits in this session.');
+        return;
+    }
+    const entry = from.at(-1);
+    replaying = true;
+    try {
+        if (activeJournal?.key() !== entry.key) await tool(entry.page, entry.option);
+        if (activeJournal?.key() !== entry.key) {
+            from.pop();
+            throw Error('This design has a newer saved revision. Use Backups to review earlier files.');
+        }
+        activeJournal.replay(forward ? entry.after : entry.before);
+        to.push(from.pop());
+        message((forward ? 'Redid' : 'Undid') + ' an edit in ' + entry.page + '. Review to save.');
+    } finally {
+        replaying = false;
+    }
+}
 window.addEventListener('pagehide', () => flushBuilderDraft());
-function builderJournal(parent, workspace, type, identity, read, restore) {
+function builderJournal(parent, workspace, type, identity, read, restore, destination) {
     const box = node('details');
     box.append(node('summary', 'Drafts and presets'));
     const line = bar(box);
@@ -19,8 +48,33 @@ function builderJournal(parent, workspace, type, identity, read, restore) {
             return [];
         }
     };
-    let previous, current, timer;
+    let previous, current, timer, last, lastEdit;
+    const undo = [],
+        redo = [];
+    function track() {
+        if (type === 'template' || !parent.isConnected || current !== key()) return;
+        const serial = JSON.stringify(read());
+        if (last === serial) return;
+        if (last !== undefined) undo.push(last);
+        if (undo.length > 50) undo.shift();
+        last = serial;
+        redo.length = 0;
+    }
+    function travel(from, to) {
+        clearTimeout(lastEdit);
+        track();
+        if (!from.length) return;
+        to.push(last);
+        last = from.pop();
+        restore(JSON.parse(last));
+        last = JSON.stringify(read());
+        schedule();
+    }
     function refresh() {
+        if (current !== key()) {
+            last = JSON.stringify(read());
+            undo.length = redo.length = 0;
+        }
         current = key();
         previous = JSON.stringify(read());
         const drafts = entries(current);
@@ -36,6 +90,11 @@ function builderJournal(parent, workspace, type, identity, read, restore) {
         const data = read(),
             serial = JSON.stringify(data);
         if (previous === serial) return;
+        if (!replaying && previous !== undefined) {
+            pastDesigns.push({ key: current, ...destination(), before: previous, after: serial });
+            if (pastDesigns.length > 40) pastDesigns.shift();
+            futureDesigns.length = 0;
+        }
         try {
             const drafts = entries(current);
             const now = Date.now();
@@ -49,6 +108,8 @@ function builderJournal(parent, workspace, type, identity, read, restore) {
         }
     }
     function schedule() {
+        clearTimeout(lastEdit);
+        lastEdit = setTimeout(track, 60);
         clearTimeout(timer);
         timer = setTimeout(save, 300);
     }
@@ -87,8 +148,24 @@ function builderJournal(parent, workspace, type, identity, read, restore) {
     sharedDrafts(box, key, read, restore, save, schedule);
     box.append(status);
     parent.append(box);
+    bar(
+        box,
+        button('Undo across builders', () => travelDesigns(false)),
+        button('Redo across builders', () => travelDesigns(true))
+    );
+    activeJournal = {
+        key,
+        replay: (serial) => {
+            clearTimeout(timer);
+            clearTimeout(lastEdit);
+            restore(JSON.parse(serial));
+            last = JSON.stringify(read());
+            undo.length = redo.length = 0;
+            save();
+        },
+    };
     flushBuilderDraft = save;
-    return { refresh, schedule, save };
+    return { refresh, schedule, save, undo: () => travel(undo, redo), redo: () => travel(redo, undo) };
 }
 
 function builderSamples(columns, n = 3) {

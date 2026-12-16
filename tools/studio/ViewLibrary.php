@@ -25,6 +25,13 @@ final class ViewLibrary
 
     public function __construct(private string $root, private array $ids) {}
 
+    public function palette(): string
+    {
+        $css=(new Changes($this->root,self::PROJECT))->read(DesignStyle::PALETTE);
+        if (!$css || !DesignStyle::isPalette($css)) throw new RuntimeException('Publish the project palette before linking it.');
+        return $css;
+    }
+
     public static function name(string $name): string
     {
         if (!preg_match('~^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}(?:/[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}){0,11}$~D', $name)

@@ -69,7 +69,7 @@ final class Studio
                 $names[strtolower($name)]=true;
                 $table=strtolower(str_replace('/','_',$group).'_'.$name);
                 $plan=$this->handle(['action'=>'generate','kind'=>'module','module'=>"$group/$name",'qualified'=>true,
-                    'table'=>$table,'fields'=>$item['fields'],'parts'=>['database','templates','http'],'test'=>true,
+                    'table'=>$table,'fields'=>$item['fields'],'parts'=>['database','templates','http','model'],'test'=>true,
                     'engine'=>$input['engine'],'screen'=>['title'=>$name,'rules'=>$item['rules']??[]],'crud'=>true,'split'=>true,
                     'requires'=>!empty($item['requires']) ? ModulePath::id("$group/".$item['requires'],true).' *':'']);
                 foreach ($plan['files'] as $key=>$body) $files["$name/$key"]=$body;
@@ -156,6 +156,7 @@ final class Studio
             $files = match ($input['kind']) {
                 'restoreFile'=>Workspace::restore($changes,$input),
                 'installViews' => $library->installBundle($changes, $input['bundle']),
+                'palette' => DesignStyle::publishPalette($changes,$input['design']),
                 'templateSet' => ViewDesigner::templateSet($changes, $input, $library),
                 'design' => ViewDesigner::plan($changes, $input, $library),
                 'undo' => $changes->rollback($input['revision']),
@@ -718,8 +719,9 @@ final class Studio
             foreach($files as $name=>$body)if(str_ends_with($name,'.twig'))Changes::validateTwig($name,$body);
             return count($files).' source files';
         });
-        $check('Runtime',function(){
+        $check('Runtime',function()use($id){
             $runtime=(new Development($this->root))->run(['action'=>'inspect'],array_keys($this->ids));
+            if(!in_array($id,$runtime['moduleIds'],true)) throw new RuntimeException('Module not discovered. Check configured paths.');
             return count($runtime['routes']).' registered routes';
         });
         $ready=!in_array('Failed',array_column($checks,'result'),true);

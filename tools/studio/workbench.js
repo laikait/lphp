@@ -38,6 +38,7 @@ for (const [name, icon] of Object.entries(tools)) {
     b.dataset.tool = name;
     $('tools').append(b);
 }
+setExperience();
 function theme(value) {
     document.documentElement.dataset.theme = value;
     localStorage.setItem('studioTheme', value);
@@ -831,6 +832,37 @@ document.addEventListener(
     (e) => {
         if (document.querySelector('dialog[open]')) return;
         const k = e.key.toLowerCase();
+        if (e.key === 'Escape' && document.body.classList.contains('studioFocus')) {
+            focusStudio(false);
+            return;
+        }
+        if (e.key === 'F2') {
+            e.preventDefault();
+            $('focusStudio').click();
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && e.altKey && ['z', 'y'].includes(k)) {
+            e.preventDefault();
+            e.stopPropagation();
+            run(() => travelDesigns(k === 'y' || e.shiftKey))();
+            return;
+        }
+        if ((e.ctrlKey || e.metaKey) && builderKeys && !$('panel').hidden) {
+            const edit = e.composedPath()[0];
+            if (k === 's') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (edit.matches('input,textarea') || edit.isContentEditable) edit.blur();
+                builderKeys.review.click();
+                return;
+            }
+            if (['z', 'y'].includes(k) && !edit.matches('input,textarea,select') && !edit.isContentEditable) {
+                e.preventDefault();
+                e.stopPropagation();
+                builderKeys[k === 'y' || e.shiftKey ? 'redo' : 'undo'].click();
+                return;
+            }
+        }
         if (e.key === 'F12' && !$('editor').hidden) {
             e.preventDefault();
             $('definition').click();

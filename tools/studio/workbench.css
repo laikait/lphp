@@ -802,3 +802,16 @@ dialog.designPreview {
 .studioRuler {display:flex; margin:12px auto 0; font:11px monospace; overflow:hidden}
 .studioRuler span{flex:1; border-left:1px solid currentColor; padding:3px;min-width:0}
 .viewCanvas.guided{position:relative}
+.top {flex-wrap:wrap;align-items:center}
+.top > :is(select,button) {margin-block:0; height:40px; min-height:40px; box-sizing:border-box}
+.top > select {width:auto}
+body.studioFocus {display:block}
+body.studioFocus aside {display:none}
+body.studioFocus main {max-width:none; padding:14px}
+body.studioFocus .top {margin-bottom:8px}
+body.studioFocus #quick, body.studioFocus #crumb {display:none}
+.studioHint {padding:10px 12px;border-left:3px solid var(--accent);background:var(--hover);font-size:13px}
+.studioGuide [aria-current=step] {background:#2549b1;color:white}
+#panel [aria-invalid=true] {outline:2px solid #d14635}
+#panel .fieldProblem {color:#b12a20;font-weight:600}
+[data-theme=dark] #panel .fieldProblem {color:#ffb4ac}

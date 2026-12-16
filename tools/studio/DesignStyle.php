@@ -4,6 +4,31 @@ declare(strict_types=1);
 
 final class DesignStyle
 {
+    public const PALETTE = 'assets/studio-palette.css';
+
+    public static function palette(array $design): string
+    {
+        $css = '[data-studio-palette]{';
+        foreach (['background'=>'#ffffff','ink'=>'#182b45','accent'=>'#3455cf'] as $key=>$fallback) {
+            $value = $design[$key] ?? $fallback;
+            if (!preg_match('/^#[a-f0-9]{6}$/iD', $value)) throw new InvalidArgumentException('Choose a six-digit palette color.');
+            $css .= "--studio-$key:$value;";
+        }
+        return $css . "}\n";
+    }
+
+    public static function publishPalette(Changes $changes, array $design): array
+    {
+        $old=$changes->read(self::PALETTE);
+        if ($old!==null && !self::isPalette($old)) throw new RuntimeException('Project palette was customized. Edit the CSS directly.');
+        return [self::PALETTE=>self::palette($design)];
+    }
+
+    public static function isPalette(string $css): bool
+    {
+        return (bool)preg_match('/^\[data-studio-palette\]\{--studio-background:#[a-f0-9]{6};--studio-ink:#[a-f0-9]{6};--studio-accent:#[a-f0-9]{6};\}\n$/iD',$css);
+    }
+
     private static function number(mixed $value, int $min, int $max): int
     {
         if (filter_var($value, FILTER_VALIDATE_INT) === false || $value < $min || $value > $max) {

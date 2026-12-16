@@ -116,6 +116,10 @@ function paintTabs() {
 }
 function show(id, title, crumb) {
     flushBuilderDraft();
+    builderKeys = null;
+    activeJournal = null;
+    helpController?.abort();
+    if (id !== 'panel') focusStudio(false);
     for (const section of ['editor', 'builder', 'panel']) $(section).hidden = section !== id;
     $('title').textContent = title;
     $('crumb').textContent = crumb;

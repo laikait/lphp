@@ -516,6 +516,7 @@ async function visualBuilder(owner) {
         return rows;
     }
     const draftInputs = {
+        starter,
         title,
         group,
         moduleName,
@@ -576,7 +577,8 @@ async function visualBuilder(owner) {
             describe();
             draw();
             sort.value = data.values.sort;
-        }
+        },
+        () => ({ page: 'Visual builder', option: owner || imported || undefined })
     );
     for (const root of [setup, columns, logic])
         for (const event of ['click', 'change', 'input', 'drop'])
@@ -1446,20 +1448,7 @@ async function visualBuilder(owner) {
         draw();
     }
     async function reviewScreen() {
-        const keys = new Set(['id', 'created_at', 'updated_at', 'deleted_at']);
-        if (!title.value.trim() || !fields.length)
-            throw new Error('Enter a screen title and add at least one field.');
-        for (const f of fields) {
-            if (!/^[a-z][a-z0-9_]{0,62}$/.test(f.name) || keys.has(f.name))
-                throw new Error(
-                    'Choose a unique data key for ' +
-                        (f.label || f.name) +
-                        '. Use lowercase letters, numbers and underscores.'
-                );
-            if (f.widget === 'relation' && !f.relation)
-                throw new Error('Select a related module for ' + f.label);
-            keys.add(f.name);
-        }
+        validateGuide();
         const screen = {
             rules,
             pages: pageChoices(),
@@ -1577,6 +1566,33 @@ async function visualBuilder(owner) {
         draw();
     } else start();
     journal.refresh();
+    const validateGuide = moduleGuide({
+        setup,
+        columns,
+        logic,
+        title,
+        label,
+        starter,
+        fields: () => fields,
+        select: (i) => {
+            active = i;
+            draw();
+        },
+        review: reviewButton,
+        actions,
+        journal,
+        canInsert: !imported,
+        saveField: () => fields[active],
+        addField: (data) => {
+            const base = screenKey(data.label) || 'field';
+            let name = base;
+            for (let i = 2; fields.some((f) => f.name === name); i++) name = base + '_' + i;
+            fields.push({ ...data, name, editable: true });
+            active = fields.length - 1;
+            draw();
+            journal.schedule();
+        },
+    });
 }
 function screenReady(data, result, old) {
     current = data.module;

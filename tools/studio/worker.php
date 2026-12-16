@@ -44,6 +44,7 @@ try {
         case 'inspect':
             $data = ['php' => PHP_VERSION, 'connections' => $db->names(), 'routes' => [], 'hooks' => [], 'filters' => []];
             $access = $container->get(\App\Engine\Auth\AccessRegistry::class);
+            $data['moduleIds'] = $container->get(\App\Engine\Module\ModuleRegistry::class)->ids();
             $data['capabilities'] = array_keys($access->permissions());
             $data['roles'] = array_keys($access->roles());
             $data['grants'] = [];

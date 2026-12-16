@@ -20,6 +20,7 @@
     <script defer src="/amount.js"></script>
     <script defer src="/visual.js"></script>
     <script defer src="/project-tools.js"></script>
+    <script defer src="/guidance.js"></script>
     <script defer src="/workbench.js"></script>
     <body>
         <aside>
@@ -35,7 +36,9 @@
         <main>
             <div class="top">
                 <button id="quick">⌕ &nbsp; Find files or actions &nbsp; Ctrl K</button
-                ><button id="studioSettings">Settings</button><button id="theme">◐ Theme</button>
+                ><select id="experience" aria-label="Studio mode"><option>Advanced</option><option>Beginner</option></select>
+                <button id="focusStudio" aria-label="Toggle focus mode" aria-pressed="false">Focus</button>
+                <button id="studioSettings">Settings</button><button id="theme">◐ Theme</button>
             </div>
             <small id="crumb">MODULES / NEW</small>
             <h1 id="title">Create a module</h1>

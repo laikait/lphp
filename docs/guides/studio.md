@@ -46,6 +46,26 @@ The editor bundle is included. Node is only needed to rebuild it or run the
 browser tests. ZIP operations require PHP's ZipArchive. The PHP parser,
 formatter and test runner come from the Composer development installation.
 
+## Choose how to work
+
+Choose **Beginner** in the top bar for a shorter tool list and guided module
+creation. Open **Visual builder**, choose a starter, then use **Next** to
+configure the fields, try the preview, add workflows and review a summary.
+Select **Review files** to inspect the diff. Fix highlighted inputs before
+applying. **Advanced** restores the full tool list. **Guided steps** and
+**Show all steps** switch the current form without clearing edits.
+
+Focus a control to see guidance. Open **Project field library** to save a
+standalone field definition, then insert a copy on another form. Copies
+receive unique keys. Related fields, nested rows and formulas rely on other
+columns and must be configured on the destination form.
+
+**Undo** and **Redo** work in the current visual editor. In **Drafts and
+presets**, use **Undo across builders** to return to a previous module or
+template edit. The current browser session retains up to 40 draft changes.
+Rapid edits may be grouped. The saved revision must still match. Use
+**Backups** for files already applied to disk.
+
 ## Build a sample application
 
 1. Open **Application builder** and keep the Commerce example. Contacts is
@@ -89,7 +109,16 @@ sensitive data. These tools operate in Studio with developer database access.
 In **Templates**, enable **Alignment guides** to see the percentage ruler.
 Use **Project symbols and styles** for reusable layer and page style presets.
 These copy settings when inserted. Insert a linked partial to share future
-content changes across designs. Choose the Menu layer for a horizontal menu,
+content changes across designs.
+
+To share a live color palette, set the background, text and accent colors,
+then select **Review project palette**. Review the CSS in
+`templates/assets/studio-palette.css`. Enable **Link project palette** under
+**Page styles** on each design using it. The palette supplies background,
+text and Theme accent text colors in place of the page theme. Deploy the
+shared stylesheet alongside linked templates.
+
+Choose the Menu layer for a horizontal menu,
 sidebar or breadcrumbs. An optional capability such as `orders.view` checks
 the boolean entry of the same name in the controller-provided `permissions`
 map. Missing entries hide restricted links. Enforce access on the route too.
@@ -781,6 +810,9 @@ Twig, JSON, CSS, JS, Markdown, HTML and text files up to 500 KiB. Use
 | Ctrl or Cmd + Shift + F | Search module source, up to 250 results |
 | Ctrl or Cmd + F | Find and replace inside CodeMirror |
 | Ctrl or Cmd + S | Review the active edit |
+| Ctrl or Cmd + Z / Y | Undo or redo in the active builder outside text inputs |
+| Ctrl or Cmd + Alt + Z / Y | Undo or redo across builders |
+| F2 / Escape | Toggle focus mode or leave it |
 | Ctrl + Space | Complete names and PHP snippets |
 | F12 | Find matching declarations in the module index |
 
@@ -1016,6 +1048,7 @@ for browser in chromium firefox webkit
 do
     node tools/studio/browser-test.mjs "$browser" || exit 1
 done
+node tools/studio/fresh-test.mjs
 ```
 
 The database check uses in-memory SQLite by default. To run against an

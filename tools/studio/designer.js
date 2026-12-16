@@ -284,6 +284,12 @@ async function viewDesigner(option) {
     const themePanel = node('details');
     themePanel.append(node('summary', 'Page styles'));
     sheet.append(themePanel);
+    const linkPalette = field(themePanel, 'Link project palette', false, null, 'checkbox');
+    linkPalette.onchange = () => {
+        remember();
+        design.projectPalette = linkPalette.checked;
+        preview();
+    };
     const styles = bar(themePanel);
     const width = field(styles, 'Max width', 960, [640, 960, 1200, 1600]);
     const background = field(styles, 'Background', '#ffffff', null, 'color');
@@ -424,7 +430,8 @@ async function viewDesigner(option) {
             trail = [];
             selected = design.blocks.length ? 0 : -1;
             draw();
-        }
+        },
+        () => ({ page: 'Templates', option: { module: module.value, view: open.value } })
     );
     for (const root of [header, board]) {
         for (const event of ['input', 'change', 'drop', 'click'])
@@ -619,11 +626,11 @@ async function viewDesigner(option) {
         ({ design, selected, trail } = stack.pop());
         draw();
     }
-    bar(
-        rail,
-        button('Undo', () => travel(history, future)),
-        button('Redo', () => travel(future, history))
-    );
+    const undo = button('Undo', () => travel(history, future)),
+        redo = button('Redo', () => travel(future, history));
+    bar(rail, undo, redo);
+    header.append(contextualHelp());
+    builderKeys = { review: reviewButton, undo, redo };
     function move(from, to) {
         if (items()[from]?.locked || from < 0 || to < 0 || to >= items().length || from === to) return;
         remember();
@@ -940,6 +947,7 @@ async function viewDesigner(option) {
         background.value = design.background || '#ffffff';
         ink.value = design.ink || '#182b45';
         partial.checked = !!design.partial;
+        linkPalette.checked = !!design.projectPalette;
         density.value = design.density;
         color.value = design.accent;
         list.replaceChildren();

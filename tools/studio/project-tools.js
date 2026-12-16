@@ -399,6 +399,15 @@ async function designShelf(host, read, current, insert, apply, library) {
             'Linked components follow the source partial. Saved layers and style presets insert independent copies.'
         )
     );
+    box.append(
+        button('Review project palette', () => {
+            const { background, ink, accent } = read();
+            return generate(
+                { module: '@templates', kind: 'palette', design: { background, ink, accent } },
+                () => message('Project palette saved. Link it under Page styles.')
+            );
+        })
+    );
     const label = field(box, 'Preset title'),
         select = field(box, 'Project preset', '', []);
     const scope = 'design.shelf';

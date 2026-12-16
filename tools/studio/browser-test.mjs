@@ -642,7 +642,9 @@ try {
     const layers = page.locator('.blockList button');
     await layers.nth(1).dragTo(layers.first());
     await page.getByText('Up one level', { exact: true }).waitFor();
-    await page.getByText('Record data and dependencies', { exact: true }).click();
+    const recordDetails = page.getByText('Record data and dependencies', { exact: true });
+    await recordDetails.focus();
+    if (!(await page.getByLabel('Record source').isVisible())) await recordDetails.press('Enter');
     await page.getByLabel('Record source').selectOption('Inventory');
     await page.getByText('Generate sample rows', { exact: true }).click();
     await page.getByLabel('Bind field').selectOption('product_name');
@@ -928,6 +930,20 @@ try {
     await page.click('[data-tool="API client"]');
     await builder.getByText('Send request', { exact: true }).click();
     await builder.getByText(/Peak memory/).waitFor();
+    await page.click('[data-tool="Test studio"]');
+    await builder.getByLabel('Label or text').fill('Healthy');
+    await builder.getByText('Run guest check', { exact: true }).click();
+    await builder.getByText(/Passed · HTTP 200/).waitFor();
+    await builder.getByLabel('Test type').selectOption('Workflow');
+    await builder.getByLabel('Label or text').first().fill('Approve');
+    await builder.getByLabel('Label or text').last().fill('Approved');
+    const [scenario] = await Promise.all([
+        page.waitForEvent('download'),
+        builder.getByText('Download browser test', { exact: true }).click(),
+    ]);
+    const scenarioPath = await scenario.path();
+    assert.match(readFileSync(scenarioPath, 'utf8'), /Approved/);
+    execFileSync(process.execPath, ['--check', '--input-type=module'], { input: readFileSync(scenarioPath) });
     assert.deepEqual(errors, []);
     console.log('Browser checks passed');
 } catch (error) {
