@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace {{ns}}\Http;
+namespace {{ns}}\{{folder}};
 
-use App\Engine\Http\JsonResponse;
+{{imports}}use App\Engine\Http\JsonResponse;
 use App\Engine\Http\Request;
 use App\Engine\Http\Response;
 
@@ -12,9 +12,9 @@ final class {{handler}}
 {
     private const MAP = {{map}};
 
-    public function __construct(private readonly Records $records) {}
+    public function __construct(private readonly Records $records{{connection}}) {}
 
-    public function __invoke(Request $request): Response
+{{wrapper}}    {{methodName}}(Request $request): Response
     {
         $method = '{{method}}';
         $query = array_intersect_key($request->query(), array_flip(['page','id','q']));
@@ -37,14 +37,14 @@ final class {{handler}}
             return $response;
         }
         if ($method !== 'GET') {
-            return new JsonResponse(['{{responseKey}}' => $response->data()['id']]);
+            return new JsonResponse({{open}}['{{responseKey}}' => $response->data()['id']]{{close}});
         }
-        return new JsonResponse(array_map(static function (array $record): array {
+        return new JsonResponse({{open}}array_map(static function (array $record): array {
             $out = [];
             foreach (self::MAP as $field => $alias) {
                 $out[$alias] = $record[$field] ?? null;
             }
             return $out;
-        }, $response->data()));
+        }, $response->data()){{close}});
     }
 }

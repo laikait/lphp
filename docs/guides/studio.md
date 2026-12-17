@@ -66,6 +66,462 @@ template edit. The current browser session retains up to 40 draft changes.
 Rapid edits may be grouped. The saved revision must still match. Use
 **Backups** for files already applied to disk.
 
+## Design and verify a records application
+
+1. In the template builder, expand **Page sections**. Click a preset or drag it to a layer.
+   Sections, rows, columns, heroes and feature cards expand into ordinary containers
+   with editable children. Grid columns wrap as the available width changes.
+2. Under **Page styles → Design tokens**, set surface and text colors, inset, corners and type sizes.
+   Choose **Design variant** on a layer. Save a theme for reuse or choose **Review
+   project palette** to publish shared values. A linked page reads its published
+   palette. Unlink it to preview local token changes.
+3. Under **Visual builder → Record pages**, enable separate pages. Select a page,
+   assign its template and arrange fields by dragging them or using the left and
+   right arrows. Selecting the dashboard enables it. Its counts cover the current
+   page of filtered records. Zero and false both count as filled values.
+4. Under **Integrations**, map a records module to an authenticated GET, POST
+   or PUT endpoint. An optional **Success envelope** wraps successful results
+   under one JSON key and appears in the OpenAPI download. **Test mapping offline**
+   projects sample JSON with simulated access. It skips record validation, real
+   authorization and database execution. Review the route before using the API client.
+5. Expand **Arrange workflow** on a rule. Drag nodes or move them with the
+   arrow keys. Click a node to edit its settings. Positions are saved in the
+   blueprint. Earlier and Later determine execution order. Configure effects
+   under **After a matching save**. The queue delay applies to email.
+6. Set operation permissions under **API and permissions**. An optional page role
+   adds a check to the HTML screen and hides its navigation link. **Preview with
+   role** checks a single role name. Record access, downloads, JSON and writes
+   still depend on the route and field policies. Test those separately.
+7. Choose **Preview SQL** on a draft records module or migration. Switch between
+   SQLite, MySQL, PostgreSQL and SQL Server to inspect generated apply and rollback
+   statements. This uses the framework grammar with portable string quoting.
+   The preview cannot detect live schema conflicts, server versions or data loss
+   from rollback. Review pending SQL against a disposable database.
+8. Under **Commands → Command line**, type a listed Laika command, use Tab to
+   complete a unique prefix, then press Enter. Arrow keys recall commands for
+   the current panel. Writes still require confirmation. **Recent requests**
+   replays a guest GET with its original debug setting. Under **Search**, scope
+   a replacement, inspect the affected paths and select files before reviewing
+   each module or the shared template directory. The exported manifest lists
+   all matches from that scan, including files you deselected.
+
+## Edit application configuration
+
+Open **Settings → Config manager** to select a file under `config/`
+or create one with an empty return array. Enter a path like
+`billing/prices.php` to create folders up to six levels deep. The framework
+uses `billing/prices` as the configuration namespace. Studio reads PHP syntax
+using the development dependency `nikic/php-parser` without running the
+file. For example, add an array named `reports`, then add a boolean named
+`enabled` inside it. Removing a list item renumbers later items.
+
+Expand a group to see its children. Use **Edit** for a named scalar or
+**•••** for group actions, including rename, duplicate, move and delete.
+Use **Queue value** to stage literal edits, switch files and choose
+**Review batch**. One review can include up to 25 files with 50 changes
+per file. Choose one PHP branch per file. The queue lasts until you
+apply it, discard it, reload or leave Config manager. Review each file
+and key before applying.
+
+**History** lists local Studio saves with UTC timestamps, operations
+and affected paths. **Review rollback** restores the complete previous
+contents for existing PHP files in a save, including masked values.
+Studio checks current revisions and backup hashes first. If a file has
+changed, compare it in the individual file history. File creation,
+schema writes and environment changes are recorded for manual recovery.
+
+Studio serializes its own settings writes and checks every file before
+replacing it. If a later write fails, it tries to restore earlier files
+without overwriting external changes. A process interruption may leave
+a partial save. Check any pending journals in
+`system/Backups/studio-history/` and the corresponding private backups.
+Avoid concurrent writers. The journal records paths and checksums.
+Backups contain the original unmasked contents.
+
+#### Visual settings
+
+Use **Visual settings** to create or update a configuration file. Choose
+a section, enter the values you want to change and review the resulting
+keys. Empty inputs preserve current values. Use the tree for clearing
+a value, changing an environment binding or selecting a conditional branch.
+
+| Section | File | Examples |
+| --- | --- | --- |
+| Application | `app.php` | Name, environment, time zone, debug and resource limits |
+| Mail | `mail.php` | Transport, sender, SMTP host, port and credentials |
+| Cache | `cache.php` | Store, namespace, lifetime and database table |
+| Session | `session.php` | Store, timeouts and database connection |
+| Filesystem | `storage.php` | Default disk, local directory and S3 settings |
+
+#### Protected settings and environment variables
+
+Choose **Replace** to overwrite a masked string without displaying its
+previous value. A replacement writes a PHP string to disk. To keep a
+secret outside the PHP file, use the environment manager to set the
+variable in `.env`, then choose **Bind** on the setting. Choose a variable
+and a string, integer, boolean or list reader. Binding replaces the
+previous PHP value or expression. Verify the variable is available in
+each deployment. The two files are saved separately.
+
+Enable **Use fallback** to supply a string, integer, boolean or
+comma-separated list of strings when the environment variable is missing
+or empty. Studio writes the fallback directly into PHP. Keep secrets out
+of these defaults. Existing defaults stay masked. Enter a replacement
+when rebinding or disable the option to remove the default.
+
+Studio masks common sensitive names and some credential patterns.
+Unusual names can escape detection and ordinary keys can be hidden.
+Treat exports, backups and the checkout as private.
+
+**Profiles** manages `.env.local`, `.env.testing`, `.env.staging` and
+`.env.production` on the current machine. **Initialize** creates a file
+with only `APP_ENV`. **Copy .env** saves the entire current file into the
+chosen profile, including any secrets and the existing `APP_ENV` value.
+Use **Edit** to customize the profile and **Check** to inspect dependencies.
+**Activate** replaces the complete local `.env` after a masked review.
+It does not deploy to a remote machine. The previous contents are backed
+up under `system/Backups/studio-env/`. Check your project's Git exclusions
+before creating profiles. System environment variables take precedence and
+the framework can load `.env.testing` directly when running tests.
+
+#### Database connections
+
+Open `database.php` and choose **Database connections**. Create a named
+connection or select an existing one. Enter the new address for MySQL,
+PostgreSQL or SQL Server, or a file path or `:memory:` for SQLite.
+Existing addresses are masked. Blank credential fields retain existing
+credentials. Review the connection and optional default selection as
+one change. Saving does not connect to a server.
+
+To test, select a saved connection and choose **Test saved connection**.
+Check the destination in your trusted checkout before confirming. Studio
+uses the stored literal credentials and ignores unsaved fields. The dialog
+lists installed PDO drivers. Network tests use builder-compatible DSNs
+and issue `SELECT 1`. SQLite accepts an in-memory database or an existing
+file inside the project, opened read-only to read the schema version.
+Computed connections and environment-bound credentials require testing
+through your application. The CI database job runs
+`php tools/studio/tests/config-probe.php mysql pgsql sqlsrv` against
+disposable services using the job's existing `DB_TEST_*` variables.
+
+#### PHP source and validation
+
+Expand **Source, schema and transfer**. **PHP source** edits the returned
+array. For a ternary or a simple if/else returning two arrays, select
+**PHP branch** to edit one side while preserving the other and the condition.
+Studio also recognizes an array assigned immediately before returning that
+variable and literal final overrides in `array_merge`, `array_replace` and
+`array_replace_recursive`. The tree shows the editable array only. Inherited
+values and arbitrary control flow are outside this view. Leave the markers for
+hidden values and comments in place. Use **Expression** on a computed
+value to supply a replacement PHP expression. Studio parses the source
+without evaluating it. Only apply trusted PHP because the application
+will execute it when loading configuration.
+
+**Generate schema** proposes required types for named literals.
+Use **Edit schema** to refine the sibling file, such as
+`billing/prices.schema.json`. Start typing a setting path to see
+completions. Studio infers the type, suggests bounds for integer ports
+and offers values for common driver and environment settings. Adjust
+the limits, choices, help and required flag, then choose **Update rule**
+and **Review schema**. You can also edit the JSON directly.
+
+```json
+{
+    "reports.enabled": { "type": "boolean" },
+    "limit": { "type": "integer", "min": 1, "max": 500 },
+    "currency": { "type": "string", "required": false, "choices": ["EUR", "USD"] }
+}
+```
+
+Use dotted paths for nested keys. Choices compare against the displayed
+scalar string. Studio checks the resulting configuration before applying
+edits or restores. The application does not enforce these schemas at runtime.
+
+#### Configuration health and guided renaming
+
+Open **Health** to inspect schema problems, production debug settings,
+cache freshness, installed PDO drivers and references across configuration
+files. The dependency map checks literal names in common environment
+and configuration lookups, including `getenv`, `Env::string`, `$_ENV`,
+`config` and `$settings->get`. The scan covers up to 10 MB. Missing or
+empty variables refer to the selected local file. PHP defaults and system
+variables can still supply values. Dynamic names and runtime conditions
+require manual review.
+
+Choose **Dependency graph** to explore links between configuration
+files and environment variables. Focus a node, search for a setting
+and use **Open** to inspect its destination. Environment readers with
+a default are distinguished from missing settings.
+
+Health also reports repeated literal array keys with line numbers.
+**Possibly unused settings** lists up to 500 candidates without a
+recognized literal reference. The project scan checks up to 5,000 PHP
+and Twig files or 30 MB and skips files over 500 KB. Check dynamic
+callers, framework conventions and module defaults before removing anything.
+
+When renaming a key or group, review the affected files. After saving,
+choose a caller to review and update its matching configuration lookups,
+including descendants. Changes apply to one PHP file per review and
+include matching calls in both branches. Reopen **Health** to update any
+remaining references. Check schema rules and application code separately.
+
+#### Comparison, transfer and recovery
+
+**Snapshots** saves the project's configuration PHP files privately under
+`system/Backups/studio-snapshots/` with per-file checksums. Snapshots
+contain unmasked source. Keep the backup directory private. Select a
+snapshot and file to restore it in full, including a deleted file, or
+choose individual literal settings in a direct return array. Selective
+recovery merges the chosen entries and preserves unrelated changes.
+Schemas and environment files have separate lifecycles.
+
+For a different project, choose **Transfer → Export project**. Inspect the
+JSON before sharing it. This export includes visible literal settings in
+direct return arrays and skips protected values, expressions and unsupported
+files. In the destination, open **Transfer** and select the JSON bundle.
+Choose **Create** or **Merge** for each file and review its changes.
+Reconfigure secrets and environment bindings locally. Imports support
+up to 250 new keys per file in one review.
+
+Use **Compare files** to compare settings by path. **Export JSON** skips
+protected values and expressions. **Import JSON** merges a Studio export
+into the selected file and preserves unlisted settings. Review the diff
+before writing.
+
+**Find usages** searches for quoted references in PHP and Twig files
+under `modules`, `templates`, `app`, `routes` and `engine`. Review
+possible callers when changing a type or removing a path. The scan skips
+files over 500 KB and stops at 5,000 files, 30 MB or 100 matches.
+Dynamic references may be missed. Update callers separately.
+
+If the file changes after review, reload and review again. Studio saves
+the original file under `system/Backups/studio-config/` before replacing it.
+Select **Configuration history → Compare and restore** to see the literal
+changes. Restoring replaces the entire file, including hidden values,
+comments and PHP expressions omitted from the diff. Verify the original
+backup on disk first. **Clear config cache** removes only the generated
+`system/Cache/config.php` file when present. Studio flags a cache older
+than a configuration file or `.env` using file timestamps. Clear it after
+editing and use `php laika config:cache` to rebuild it if needed.
+
+### Compare local environments
+
+Open **Settings → Environment manager** and compare `.env` with the
+read-only `.env.example` or an existing local variant. Missing, empty
+and different values are reported without returning stored values to the
+browser. Use **New variable**, **Replace** or **Remove variable** to review
+a single-line edit. Replacing a line removes its inline comment.
+Studio creates `.env` on the first write if absent. Backups under
+`system/Backups/studio-env/` contain the original plaintext. Check that
+private environment files and backups are excluded from version control.
+Selecting a file does not activate it. The framework normally reads `.env`
+and uses `.env.testing` under test. System variables take precedence.
+
+## Manage an application
+
+Choose **Application builder → Billing starter** for a draft with Customers,
+Invoices, Payments and an Overview page. Invoices require a customer and
+payments require an invoice. The generated migrations create foreign keys
+for `customer_id` and `invoice_id`. After installing the group, enable its
+discovery in `config/modules.php` and run `php laika migrate`.
+
+- For other groups, choose **Requires earlier module** to set load order.
+  Use **Replace text with related record** to turn a text field into a
+  required selector. Choose a display column from the parent screen and an
+  unused foreign key name ending in `_id`. Save the blueprint to reuse these choices.
+- Assign the generated reader or editor roles to accounts in your app.
+  Staff also need access to the parent records shown in a selector. For
+  example, an invoice editor needs access to Customers as well as
+  `billing_invoices.editor`. Review the generated roles before applying.
+- The starter enables reports and exports. The PHP navigation page at
+  `/billing/overview` requires `billing_customers.editor` by default. Clear
+  **Overview access role** to omit the page. Each linked screen checks its own permissions.
+
+Recording a payment does not charge a customer, update invoice balances
+or send reminders. Add those workflows separately.
+
+An **Extensions** starter or a configured assistant can supply an application
+draft. Use schema version 2, type `application`, a group `title` and one to ten
+items. Each item uses a screen starter as its type, a PascalCase module label
+and optionally the label of an earlier dependency. For example,
+
+```json
+{
+  "version": 2,
+  "type": "application",
+  "title": "Sales",
+  "items": [
+    {"type": "Contacts", "label": "Customers"},
+    {"type": "Orders", "label": "Orders", "requires": "Customers"}
+  ]
+}
+```
+
+The application builder opens the suggestion for editing. Generating files
+still requires the normal review and apply steps.
+
+For a custom project panel, download the panel example in **Extensions**.
+Place the JSON file in `tools/studio-extensions/`. A version 2 panel has
+`type` set to `panel`, a unique title and up to 30 items. Each item needs
+a label and a type of `note`, `check` or `tool`. Tool items also need a
+`target` matching a Studio tool name such as `Release preparation`.
+Checkmarks persist in this browser by project, panel title and label.
+Panels open existing tools and contain no executable plugin code.
+
+**Projects** groups modules by folder, including nested folders such as
+`Billing/Sales`. Choose a group to package its modules, or open an individual
+module in its source or visual editor. The offline walkthroughs link to
+the screens for building an order module, publishing a dashboard and
+installing a package. To install, open **Packages**, choose a trusted Studio
+ZIP and review the generated source changes. Configure discovery for the
+target folder, inspect the dependencies, review pending SQL and run release
+checks. A ZIP contains source files. Database contents and environment
+settings stay separate.
+
+**Versions** captures the supported UTF-8 source files in one application
+group, module or shared template folder. The 50 most recent snapshots per
+selection are available under the project's local Studio drafts. Keep each
+snapshot under 500 KB. Compare against disk before restoring. Files added
+later remain unless you explicitly select removal. Studio requires matching
+module membership and preserves module identity files and migrations.
+Use separate database backups. A restore itself creates a normal Studio
+change backup.
+
+**Projects → Start from existing PHP** infers fields from one class with
+typed public properties, including promoted constructor arguments. Select
+the file and review the inferred fields. The result opens as a new draft.
+Private state, methods, custom validation, untyped properties, unions and
+relationships need your review. Import a database table instead when the
+schema is the best description of the model.
+
+### Edit published application pages
+
+Open **Application pages → Edit published page** and choose the installed
+module. Studio reads the literal PAGE array from `Http/Portal.php` without
+executing it. The saved widgets, calculation steps, bindings, account paths
+and navigation are independent of subsequent dashboard changes. Change the
+title or add pinned queries and review the update. The module ID and UUID
+stay unchanged. Change both the module path and route to create a copy.
+
+Studio compares the four generated files with `portal.json` before updating.
+Original beta pages are recognized from their generator signatures. If a
+file has custom edits, Studio preserves it and blocks regeneration. Create a
+copy and merge your changes manually. Arbitrary PHP cannot be round-tripped
+through the visual editor. Reopen a page if its revision changed on disk.
+
+Widgets can bind **Current user ID** and **Identity tenant_id** to columns
+of the base table. The generated handler gets both values from the
+authenticated identity and combines the conditions with AND before
+aggregation. A missing required tenant attribute denies the request.
+Choose these bindings separately for each widget that needs isolation.
+An unbound widget remains shared by everyone with the dashboard role.
+Check joins and application-specific policies separately.
+
+Bind **Exact URL filter** to handle `?filter=Open` or **Record URL key**
+to handle `/overview/record/42` for a page at `/overview`. Widgets with
+missing filter or detail inputs stay hidden. Pagination uses `?page=2`
+and the saved query limit. Simulation accepts explicit example values
+and reads local data. It does not establish a signed-in browser session.
+
+### Workspace controls
+
+- Press **Tab** at page load and choose **Skip to workspace** to move past
+  navigation. In the command palette, use **Up** and **Down** to move between
+  search and results, **Enter** to open a result and **Escape** to dismiss it.
+
+- Use the sidebar button beside search to collapse or restore navigation.
+  **Settings** offers Indigo, Ocean, Forest and Plum accents, plus Comfortable
+  and Compact spacing. Studio remembers these choices, collapsed tool groups
+  and sidebar width in this browser. These preferences affect Studio only.
+- Select **Studio** in the breadcrumb to return to the dashboard. Related
+  tools appear beside **Pin tab**.
+- In a results table, select a column heading to sort, then select it again
+  to reverse the order. **Columns** changes which fields appear. On longer
+  tables, **Results per page** and the arrow buttons control paging through
+  the loaded results. The header checkbox selects the current page. Selections
+  carry across pages. Filtering drops selections outside the matches.
+  **Copy selected** and **Export selected** use JSON with visible text columns
+  and omit interactive cells. The Permissions matrix uses its checkboxes
+  for grants.
+- Under **New module**, choose **Guided setup** to work through the steps
+  for your preset. Enable CRUD to configure fields. Use a bigInteger field
+  with a referenced table for a relationship. **Generation plan** shows
+  selected components, dependencies and relationships. **Preview files**
+  opens the file changes for review before writing. **Show all sections**
+  keeps your inputs and returns to the complete form.
+- In **Templates**, open **Linked components** under Insert to search project
+  and module views. Choose a result to insert a reference. The selected
+  layer toolbar can open its editable source. Drag the panel dividers or
+  focus them and use the arrow keys. Double-click a divider to reset its
+  width. The canvas shows its width before zoom. In **Full preview**, enter
+  a width from 240 to 2560 pixels or choose a device preset.
+
+- Use **Ctrl + K** to find tools and files. Collapse tool categories or use the sidebar width
+  slider. Right-click a tool to pin it or assign an Alt + Shift + letter
+  shortcut. **Studio workspace** lists shortcuts and the cross-builder
+  undo and redo history.
+- **Pin tab** keeps up to eight panels in memory. Drag tabs to reorder
+  them. Closing the browser discards pinned panels. Review source revisions
+  when returning to a draft after an external change.
+- Visual module and template editors retain their local draft histories.
+  Module creation, application groups, application pages, queries, scheduled
+  transitions, documents and test plans also offer **Recover draft** after
+  edits in the same browser session. Recovery excludes document sample
+  data and test input values. Use **Forget draft** on shared computers.
+- In **Visual builder**, open **Connect workflow nodes**. Drag each node
+  into its matching position or activate the button using the keyboard.
+  Set a trigger, condition, target and optional alternate result. Append
+  the rule to the ordered workflow and test it against sample fields.
+  Use field settings for required conditions, ranges and dependent choices.
+- **Relationships** creates migrations for pivot tables, self-referencing
+  edge tables, nested child tables and polymorphic links. Editing the new
+  table name updates the diagram. Focus or hover over a field to trace
+  its connections. A polymorphic
+  link stores a type and target ID. Validate the permitted types and target
+  records in your application. The designer does not generate an ORM.
+- In **Database**, compare a records blueprint against its table.
+  For a database-only column, type the exact `table.column` to review a
+  permanent drop. Studio generates a forward-only migration. Back up the
+  database and check indexes and dependencies before running it.
+
+### Design library and integrations
+
+**Design library** builds a reusable layout with a property, named slot,
+style variant and optional event button. Insert it through **Component**
+in Templates, map the property and choose a template for the slot.
+The event button exposes `data-studio-event` for a click listener supplied
+by your application. HTML import converts a limited set of headings,
+paragraphs, sections, local links and images to editable layers. It drops
+scripts, styles and unsupported behavior. Review the result before saving.
+
+In **Templates**, filter blocks, adjust the layers panel width and save
+a named theme with fonts, colors, spacing and breakpoints. Applying a
+saved theme copies its settings. To synchronize multiple pages, publish
+the project palette with a theme mode and link it under Page styles.
+The linked stylesheet includes font, gap and dark colors. Breakpoints
+remain part of each generated design.
+
+**Documents → Download server PDF** uses Dompdf with remote resources
+disabled and exports the sample preview on A4. Very complex CSS may differ
+from browser printing. **Design library** also generates a PHP campaign
+helper for a selected message template. Its queue method takes up to 100
+opted-in recipients with `email` and optional `data` values, plus an
+optional delay in seconds. Configure the application's mail transport,
+queue and worker. Studio does not send the campaign.
+
+For live JSON samples, set `STUDIO_REST_SOURCES` to a JSON object mapping
+names to public HTTPS endpoints before starting Studio. For example,
+`{"catalog":"https://example.org/catalog.json"}` defines a source named
+`catalog`. **Integrations** asks before making a GET request. Redirects are
+disabled and samples are limited to 500 KB. Avoid embedding credentials.
+The exported adapter maps data supplied by your application.
+
+The optional assistant in **Extensions** can append a selected records
+module's table name, field types and relationships to the editable prompt.
+Review the prompt before submitting it to your configured provider. Refine
+or download its suggested blueprint before opening it in a builder.
+
 ## Build a sample application
 
 1. Open **Application builder** and keep the Commerce example. Contacts is
@@ -91,14 +547,21 @@ Rapid edits may be grouped. The saved revision must still match. Use
 ### Queries and live dashboards
 
 Use **Query builder** against a development database. Select a base table,
-optionally join a second table, and pick grouping columns. For example,
+select a **Join table**, then use **Add join** for up to four joins in total.
+The left side can use any already connected table. Use **Keep unmatched**
+to retain rows without a matching record. Each table may appear once.
+Select grouping columns and an aggregate. For example,
 group Orders by status and choose SUM of unit price multiplied by quantity.
-Add filters and run the query. Inspect the SQL and download the results.
+Filters apply to input rows. **Minimum aggregate** filters totals after
+grouping. Sort by the first column with **Label** or the final column with
+**Value**. Run the query, inspect the SQL and download the results.
 The preview limits output to 100 rows. Division by zero produces NULL.
 
-Choose a table, KPI or bars and pin it to **Live dashboard**. The KPI uses
+Choose a table, KPI, bar chart or line chart and pin it to **Live dashboard**. The KPI uses
 the last column of the first row. Bars use the first column for labels and
-the magnitude of the last for lengths. Reorder widgets by dragging or using
+the magnitude of the last for lengths. Line charts plot the last numeric
+column in query order. Use ascending label order for dates. Under **Widget
+settings**, change the title, chart type or full-row placement. Reorder widgets by dragging or using
 Earlier and Later. A dashboard holds 12 widgets. Refresh manually or every
 minute. Studio stores query definitions and filter values in project
 snapshots and reads fresh results from the default connection. Avoid
@@ -129,9 +592,9 @@ sensitive data. These tools operate in Studio with developer database access.
    The simulation reads local data. The preview table shows intermediate
    columns too. Review the generated module, apply and download its ZIP.
    The dashboard uses the database dialect and schema present at generation.
-   It reads directly from the default connection. Everyone with the selected
-   role sees the same results. Add project-specific record and tenant
-   restrictions before deploying where individual access differs.
+   It reads directly from the default connection. Widgets without identity bindings return the
+   same results to everyone with the selected role. Review each widget's
+   user and tenant bindings before deploying.
 6. The generated `/billing/summary/account` page accepts local account
    endpoints. **Use LPHP Accounts routes** fills them from the
    [Accounts starter](starter-modules.md#accounts). Enable it, migrate and
@@ -153,8 +616,8 @@ actual application.
 - In **Database**, select the matching module and table and choose
   **Compare module schema**. Review missing fields as an additive migration.
   The comparison preserves database-only columns and flags differences in
-  type and nullability. It leaves relationships, indexes, defaults and
-  destructive changes for a separate migration. Review pending SQL before
+  type and nullability. It leaves relationships, indexes and defaults for separate
+  migrations. Dropping a database-only column requires explicit confirmation. Review pending SQL before
   applying migrations.
 - **Visual builder → Quotations** combines multiple steps, dependent
   offices, nested line items and a calculation of unit price times quantity.
@@ -211,7 +674,7 @@ To share a live color palette, set the background, text and accent colors,
 then select **Review project palette**. Review the CSS in
 `templates/assets/studio-palette.css`. Enable **Link project palette** under
 **Page styles** on each design using it. The palette supplies background,
-text and Theme accent text colors in place of the page theme. Deploy the
+text, accent colors and published design tokens. Deploy the
 shared stylesheet alongside linked templates.
 
 Choose the Menu layer for a horizontal menu,
@@ -281,6 +744,11 @@ from **Edit visually** in a module with a compatible blueprint.
    Status and entering `Resolved` for the condition on a resolution note.
 3. Pick sections, tabs or steps. Set the sorting and page size. The preview
    uses example data and supports trying the visibility rules.
+   In steps mode, set **Show only when** and **Equals** on a field and
+   choose **Apply visibility to step** to copy the condition across its section.
+   Choose a field from an earlier step. Review changes to nullability before
+   applying. Steps with no visible fields are skipped. Next validates the
+   current step and the last visible step shows the save action.
 4. Under **Template above the form**, select an existing view or choose
    **Create a summary from list fields**. The latter creates an editable
    `Templates/record_summary.twig` with up to twelve listed fields. Use
@@ -391,6 +859,25 @@ are left as numbers. Review the preview before importing.
 
 ### Drafts and recovery
 
+In the visual screen or template builder, expand **Drafts and presets →
+Live editing**. Open the same design and revision in two local windows.
+Choose distinct author names and join the same room. Studio polls for
+updates and waits while you type. If drafts differ, download a copy before
+choosing which one to keep. Studio does not merge simultaneous edits.
+Review and apply the shared draft separately to change project files.
+
+Other editors' pointers update on each poll. **Lock item** reserves a
+one-based top-level layer or field position in the room. Other editors
+can still change unrelated items. Use **Unlock** before reordering.
+Locks expire after 30 seconds without an update. A lock only controls
+shared draft updates. It cannot prevent a direct file edit.
+Rooms keep 30 comments and five previous revisions. **Load room version**
+replaces your draft and shares it on the next successful update.
+
+Room data stays under `system/Backups/studio-live/` until the last editor
+leaves explicitly. Closing a window unexpectedly can leave a file behind.
+Use a snapshot for durable history and keep Studio on loopback.
+
 **Project settings** sets the module group, template folder, form layout,
 page size and accent for new designs in this checkout. **Share snapshot**
 saves a named copy under `system/Backups/studio-drafts`. Anyone using the
@@ -415,12 +902,32 @@ Save a named preset before starting another design. Presets keep up to 20
 entries per builder in this browser. Editing an existing module has a
 separate list to keep its schema intact.
 
+The visual builders flush pending changes when the page is hidden.
+If a storage warning appears, keep the editor open and review or export
+the changes before leaving. Studio requests a browser warning for pending
+source edits or failed draft writes. Browser settings can suppress it.
+
 Browser storage belongs to a particular host and port. Keep the same Studio
 address for recovery. Drafts may contain text, field defaults and role names.
 Keep private data out of designs. Review and apply writes to project files.
 Use **Backups** for changes that have already been applied.
 
 ### Relationships, calculated amounts and record rules
+
+In **Calculated amount**, use **Add operation** to chain up to 12 more
+steps. Each step uses the previous result and a number or numeric field.
+For nullable editable fields, expand **Additional required conditions**
+and choose whether any or all comparisons must match. The existing
+required setting and **Required when** can still require the field
+independently. Generated forms enforce the conditions on submission.
+
+**Simulation history** retains the last ten completed simulations while
+the builder is open. Download a trace or replay the inputs against the
+current rules. Replay never sends mail or dispatches jobs. Enable **Log
+matching workflow fields** before generating a screen to inspect matches
+in **Workflow runs**. The log in `system/Logs/studio-rules.jsonl` records
+record IDs and rule targets after a write, before effects run. A match
+does not confirm that an effect succeeded.
 
 Choose **Orders** to try a complete example. Enter a unit price and quantity
 in the preview. **Try create** changes Draft to Pending. **Fulfill order**
@@ -457,7 +964,12 @@ trace describes the preview and does not dispatch messages or jobs.
   updates to the target field available.
 - **Add workflow** runs a field assignment on create, update or every save.
   Choose **is** or **is not** for text, or **above** and **below** for numeric comparisons. Rules run in order after
-  calculations. Use **Otherwise set** for the alternate outcome. Later rules see earlier assignments. The target must be an
+  calculations. For a conditional save rule, choose **Add condition** to
+  combine up to eight tests. **Match conditions** accepts **all** (AND)
+  or **any** (OR). For example, require both a quantity below five and
+  a price above two before changing a stock flag. The workflow diagram,
+  form simulation, debugger and generated handler use the same grouping.
+  Use **Otherwise set** for the alternate outcome. Later rules see earlier assignments. The target must be an
   editable, unconditional choice, checkbox or switch. Checkbox and Switch both store 1 for
   on and 0 for off. Change **Control type** between them without a migration.
 - **Add action button** gives an existing record a named field change,
@@ -470,7 +982,18 @@ trace describes the preview and does not dispatch messages or jobs.
 
 ### Events, mail and scheduled jobs
 
-Use **Earlier** and **Later** to arrange rules. Expand **After a matching
+Use **Earlier** and **Later** to arrange rules. **Chain from result** inserts
+a rule that tests the preceding assignment's field and value. It also matches
+if that value was already present. Edit the new condition if needed.
+Use a primary webhook and up to four additional HTTPS destinations, one per
+line. Each destination gets a separate job and idempotency key. Webhook delay
+can be set independently from email delay. For concurrent delivery, use
+multiple workers consuming the same persistent queue. Delivery order is
+unspecified. **Workflow runs** shows the worker command for the chosen
+attempt limit and supports retrying failed jobs. The worker settings are
+a command preview and do not start processes or change configuration.
+
+Expand **After a matching
 save** on a workflow to configure an LPHP event, inbox notification or
 queued email. Effects run after the matching record is saved. An alternate
 assignment does not dispatch them. An event named `approved` on `invoices`
@@ -521,6 +1044,77 @@ configure the host scheduler.
    development application separately with `composer serve`. Open the generated
    route as a user with the appropriate [permissions](../reference/auth.md).
 
+## Review and test changes
+
+Open **Release preparation → Check entire project** to inspect module
+dependencies, cycles, PHP syntax, template links, configuration schemas,
+example environment keys and cache status. Download the report or open
+the recovery tools for modules and configuration. An absent example key
+may be optional or supplied by the host. This local report is separate
+from the per-module release checks below.
+
+Under **Release preparation**, select module or project PHPUnit to include
+tests in a readiness run. Optionally include configuration validation and
+migration status. Enter up to ten guest GET checks such as
+`/health=200, /account=302`. Use a disposable development checkout and test
+database. Tests and requests execute application code. After confirmation,
+Studio collects the results, checks the source digest again and offers the
+ZIP and deployment plan only if all selected checks pass. Review the report
+to see which checks ran. Select **Target environment** and **Save release
+profile** to reuse the checks, required config filenames and migration
+strategy for this module. Use **Load release profile** to restore them.
+Studio checks required PHP files and their sibling schemas when present,
+and includes their hashes in the release
+digest. Profiles guide the deployment plan. They do not switch environments,
+store credentials, run migrations, change CI or deploy the application.
+
+- In the source editor, use **Definition** for indexed PHP declarations and
+  **References** for a whole-word text search. Text matches include comments.
+  **Snippets** saves reusable text in the current browser by project and file
+  extension. Press Ctrl + Space for Twig or PHP suggestions.
+  **Whole words** also applies to case-sensitive replacements. Review
+  each affected directory before applying.
+- For standard two-sided Git conflicts, choose **Resolve markers**. Compare
+  the left and right sides of each conflict and choose Left, Right or Both.
+  **Update editor buffer** leaves the result open for editing. Review the
+  file before saving and staging it. Nested and diff3 markers need manual edits.
+- Under **Visual builder → Workflow debugger and regression cases**, enter
+  up to 100 examples with `input` and `expected` objects. Try the Orders starter
+  with `[{"input":{"status":"Draft"},"expected":{"status":"Pending"}}]`.
+  **Suggest branch cases** generates up to 100 examples for the selected
+  event, including values on either side of numeric thresholds. Inspect
+  the suggestions before choosing **Use suggested cases**, which replaces
+  the current test input. Expected values reflect the current workflow.
+  Check them against business requirements before keeping them as regression
+  tests. Run the cases to see actual coverage.
+  **Single step** pauses before each rule. **Continue** runs to the next
+  breakpoint or the end. Coverage counts branches exercised in the selected
+  event. This simulation covers ordered field assignments on normalized
+  values. Test actual validation, access, calculations and side effects
+  separately. **Save assignments** keeps conditions and assignments for
+  reuse with the same field names. Notification settings stay separate.
+- In **Test studio**, build up to 20 guest GET cases using **Add guest case**.
+  **Run regression suite** makes real local requests. Use repeatable routes
+  on a disposable application. Export results before leaving the tool.
+- In **Integrations**, choose **Download OpenAPI** to validate a proposed
+  endpoint and download a draft OpenAPI 3.1 contract for its mapped fields.
+  Check application-specific formats, validation and authentication before
+  sharing the contract.
+- **Translations → Compare translations** checks the current draft against
+  a saved locale. Filter for missing entries and placeholder differences.
+- Under **Operations**, profile a guest path without query parameters to save
+  median and p95 timings locally in the browser. Compare under similar load.
+- **Versions → Review notes** records comments and decisions on a snapshot.
+  **Release preparation** resolves template references declared in module
+  designs, including nested project and module components. Missing references,
+  cycles and unavailable parent layouts fail the check. Changing a linked
+  source or blueprint invalidates the previous report. Shared project files
+  still ship separately. Check dynamic includes in handwritten code manually.
+  **Release preparation → Deployment plan** records backup and previous
+  release identifiers and exports a checklist after rechecking the source.
+  Review notes are local to this checkout, with self-reported names. They
+  do not authorize deployment. The exported checklist runs no commands.
+
 ## Visual template builder
 
 <!-- {% raw %} -->
@@ -535,6 +1129,62 @@ Choose **Project · templates/** or a module in **Destination**. Leave
 | Project | admin/dark | home | `templates/admin/dark/home.twig` | `admin/dark/home` |
 | Project | client | account | `templates/client/account.php` | `client/account` |
 | Billing/Invoice with ID Invoice | components | total | `modules/Billing/Invoice/Templates/components/total.php` | `@Invoice/components/total` |
+
+Hover over an icon or focus it with Tab to see its name. The curved arrows
+undo and redo changes. The eye opens **Full preview**. The monitor, tablet
+and phone switch the canvas width and the corresponding style scope.
+
+The second toolbar opens **Layout & routing**, **Template packages**,
+**Drafts and presets**, **Theme and breakpoints** and **Import layers**, in
+that order. Use **Layout & routing** for template type, parent layout,
+header, footer and module page settings. The two panel icons on the right
+toggle **Layers** and **Inspector** on desktop or jump to them on a small screen. Desktop panel visibility and zoom persist
+in this browser. Zoom changes the editing surface, leaving the exported
+template unchanged.
+
+The full-screen icon (F2) moves the navigator and panel controls to a
+compact desktop rail. Select it again or press Escape to return. Use the
+folder icon for **Template navigator**. Filter saved project and module
+templates by name, kind or dependency direction. Opening a result pins
+the current workspace in memory. Return via its named tab. Save or review
+important work before closing the browser.
+
+Choose **Insert linked** to reference an existing design and **Edit linked
+original** to change its shared source. Property mappings and styling on
+the instance stay local. Reopen or refresh a preview to see saved changes.
+**Preview other open drafts** opts into unsaved linked designs.
+
+Drag either desktop panel divider to resize it. Focus the divider and use
+the arrow keys to adjust it by 8 pixels, or hold Shift for 32 pixels.
+Double-click to reset. Studio remembers widths in the current browser.
+
+Use the arrow beside a container to fold its children. The pencil in the
+inspector sets a layer name for the editor. Shift-click a sibling in the
+list or canvas to select a range, then choose **Group selected layers**.
+Grouping creates a stack in document order. **Ungroup** removes the
+wrapper and its styles. Unlock layers and remove repetition, conditions
+or free positioning before ungrouping.
+
+The layer list shows the full nested structure. Select a child directly,
+then use its floating toolbar to move, duplicate or delete it. Choose an
+ancestor in the toolbar to select its container. A blue line marks where
+a dropped layer will go. Drop near the middle of a container to nest
+a layer, or near an edge to place it alongside the container.
+
+Drag a quick insert tile onto a layer to place it above or below, or onto a
+container to nest it. Alternatively, search and press Enter to insert after the
+selected layer. **Page starters** replaces the block list. Use Undo to recover
+the previous list. Choose **Layer styling → Style scope** to preview hover,
+focus or active styles on the selected layer. Return to Base for normal
+interaction. Open **Canvas settings** below the preview for custom width,
+resize snapping, alignment guides and sample states.
+
+**Import layers** accepts pasted markup or a local fragment up to 100 KB.
+Simple bindings such as `<?= $customer['name'] ?>` and `{{customer.name}}`
+become editable data references. Inspect the proposed layers and select
+which ones to insert or use to replace the selected layer. This conversion
+drops styles, scripts and some nested markup. Separate conditional logic,
+filters and loops before importing. Keep the original file for comparison.
 
 **New template set** uses a standalone page to create a home view, layout,
 header and footer under a folder such as `sky`, `admin/sky` or
@@ -597,17 +1247,55 @@ composition and review the generated PHP or Twig before saving.
    and generates examples. **Load local records** explicitly reads up to
    25 rows through the development database explorer. The template still
    relies on the handler for data. Local samples stay out of saved designs.
+6. Use **Preview record** to switch the single `record` binding while
+   keeping the collection in `rows`. In supported text fields, place the
+   cursor or select a range, then choose **Insert data binding**. Studio
+   inserts a path such as `{{customer.name}}` in the text.
 
 ### Responsive design and interactive preview
+
+Use **Quick styling** in the floating selection toolbar to edit size,
+weight, colors, spacing and link destinations on the canvas. Open
+**Layer styling → Edge spacing** to override individual padding or margin
+values from 0 to 100 pixels. Clear an edge to inherit the uniform value.
+
+**Responsive regression checks** renders the current sample at every configured
+width, including custom breakpoints. Defaults are 1280, 768 and 360 pixels. Save a baseline, edit the design and run **Check responsive
+layout** to find changed layer positions, dimensions, styles and horizontal
+overflow. Download the comparison before changing the design again.
+The baseline stores measurements in this browser, with a separate key for
+each workspace, template reference and engine. It excludes images and
+sample text. Use the same browser, fonts and sample data when comparing.
+Review colors, images, keyboard behavior and text changes separately.
+
+Changing the preview device selects the corresponding style scope.
+Desktop edits base styles. Check the active scope before changing a value.
+Open **Design checks** and select a layer warning to inspect it. Contrast
+warnings compare explicit foreground and background pairs using a 4.5
+threshold. Verify inherited colors and rendered states separately.
 
 Choose **Resize grid** to snap widths to four, eight or twelve columns of
 the available space. Select a layer and drag its resize handle or use Left
 and Right on the handle. Desktop changes the base width. Tablet and Mobile
 write overrides for the selected device. Free mode uses percentage widths.
-The existing page breakpoints determine when a saved override applies.
+Under **Page styles → Custom widths**, add up to six extra maximum
+widths in pixels. Use unique capitalized names such as Laptop. Select the
+name in **Style scope** to edit its overrides. Narrower widths inherit the
+wider styles. Removing a width deactivates its overrides. Reusing the same
+name restores them. The default tablet and mobile limits remain adjustable
+under **Theme and breakpoints**.
 
 Double-click a selected text layer to edit it. Enter commits and Escape
-cancels. Drag the resize handle or focus it and use the arrow keys.
+cancels. Drag the blue resize handle or focus it and use the arrow keys.
+The four green edge handles adjust padding. Hold Shift to adjust margin.
+Use the arrow keys for one-pixel changes. Changes apply to the active width.
+
+For a Component or Require layer, open **Component properties** and add a
+property name and source binding such as `number` and `customer.name`.
+The mapping editor and the property rows share one value. An empty mapping
+passes all view data. When the referenced design is a layout, assign each
+named slot a view or leave it empty to use the fallback.
+
 For a **Container**, choose Grid for fixed columns or automatic sizing,
 Row for wrapping flex items, Stack for a vertical layout or Free for
 dragging children within a fixed-height area. Use **Lock position** to
@@ -661,10 +1349,57 @@ Studio's source history.
 
 **Generated source** follows edits and engine changes. Choose **Edit design
 JSON** to edit the structured blueprint, then **Update canvas** to validate it
-and refresh the visual editor. Arbitrary PHP or Twig changes cannot be imported
-as visual layers. Use the source editor for hand-maintained views.
+and refresh the visual editor.
+
+### Work with hand-edited source
+
+For a saved PHP or Twig design, choose **Edit saved source**. Studio shows
+the generated version alongside an editable result. When the saved file
+has custom changes, reviewing the design opens this comparison automatically.
+Keep the same engine during a merge.
+
+- Choose **Sync text to canvas** for text edits that preserve the existing
+  bindings. Studio updates the draft only if regenerating the edited layers
+  reproduces the source exactly. Review and apply separately to save.
+- For custom markup or logic, inspect the editable result. Studio combines
+  independent edits when it can. If changes overlap or the original version
+  is unavailable, the result starts with the disk file. Use the arrows to
+  copy individual changes or edit the result directly. **Use canvas version**
+  replaces the editable result with generated code. **Reset to disk**
+  restores the saved file in the editor. Neither action writes to disk.
+  To resolve a conflict by saving just the design while keeping the file
+  unchanged, select the checkbox below the comparison.
+- Choose **Review merged template** to inspect the final diff. Cancel to
+  keep editing or apply to save. If the disk file changed, reopen the
+  comparison before applying.
+
+The canvas previews the structured layers only. Handwritten code stays in
+the template file and requires review on subsequent design changes. Keep
+visual parent layouts fully generated so Studio can resolve them.
 
 ### Design and reuse
+
+Select a layer and expand **Visibility and data**. Choose a data key and
+test truthiness, emptiness, equality or a numeric threshold. Compare with
+a constant or another data key. Transform bound text with upper case,
+lower case or trim. Inside repeated containers, use `item.price` to compare
+each row. **Layer effects** controls opacity, overflow and border pattern.
+
+Under **Shared sections and logic**, name a preset and save the entire
+layer tree or just its visibility, transformation and repetition settings.
+Choose a saved version and **Use version** to apply it to a selected layer.
+Sections replace the selected tree. Refresh a named section explicitly
+to adopt changes. Use a linked component for automatic reuse at runtime.
+
+On a **Component** or **Require** layer, expand **Fixed properties and
+variants**. Combine mapped inputs with text, integer, number or boolean
+constants. Save a named variant to reuse the properties, slots and styling
+for the same component. Both PHP and Twig support these values.
+
+Review audit suggestions for generic links, heading order, narrow grids,
+small text and contrast across breakpoints. Preview suggested fixes and
+use undo as needed. Check the rendered page with a keyboard and assistive
+technology as well.
 
 - Insert titles, headings, text, columns, tables, callouts, dividers, local
   images and links. Drag a block in the list or preview, or use the arrow
@@ -683,7 +1418,7 @@ as visual layers. Use the source editor for hand-maintained views.
 - Review and apply the diff. Commit both `Templates/invoice.twig` and
   `Templates/invoice.studio.json`. Reopen the design from the dropdown or
   use **Copy design** to save in another location. Studio checks the source hash before regenerating.
-  Save under another name if the source was customized. Use **Drafts and presets** to recover local work. Select the project or module under **Backups** to restore changes.
+  Merge custom changes or save a separate copy. Use **Drafts and presets** to recover local work. Select the project or module under **Backups** to restore changes.
 - Insert a **Component** to render a saved project or module view, including
   both PHP and Twig. For example, add `@Invoice/components/total` to a client dashboard
   or `components/header` to a module. A blank mapping passes all view data.
@@ -781,7 +1516,12 @@ Stage new files separately. Studio does not push commits.
   Rollback requires all values to fit the original type. Other conversions
   and table rebuilds need a custom migration.
 - In **Database → Relationships**, drag table headers or focus one and use
-  the arrow keys. **Draft migration** creates a draft for a new child table
+  the arrow keys. Drag an unlinked column to a table ID or use **Connect
+  column** and **Connect to ID**. The dashed edge previews the relationship.
+  Check existing values and column types. **Review connection** drafts a
+  foreign key migration for MySQL and PostgreSQL. SQLite connections are
+  preview-only because adding the constraint needs a table rebuild.
+  **Draft migration** creates a draft for a new child table
   or a many-to-many junction. Choose parents with compatible integer IDs.
   Review the PHP before saving. The diagram never runs a migration.
 - In **Database → Alter table**, add or rename columns, create or drop
@@ -915,7 +1655,13 @@ Twig, JSON, CSS, JS, Markdown, HTML and text files up to 500 KiB. Use
 | Ctrl + Space | Complete names and PHP snippets |
 | F12 | Find matching declarations in the module index |
 
-Tabs retain unsaved text in the current page. Reloading the page loses drafts.
+The editor keeps open tabs in memory and saves a recovery copy of each
+modified source file in this tab’s session storage. After reloading, open
+the same file to recover it. If the file changed on disk, Studio shows a
+comparison. **Load draft into editor** changes the buffer only. Cancelling
+keeps the disk version open and leaves the recovery copy available until
+you edit the file, explicitly reload it or close its tab. Closing the
+browser tab or clearing site data can remove recovery copies.
 Use **Format** for PHP or JSON. **Review edits** shows a side-by-side diff.
 Saving refuses stale revisions and backs up originals under
 `system/Backups/studio/`. **History** loads a backup into the editor for review.
@@ -977,6 +1723,14 @@ Map stored field names to JSON keys. Review the new route and handler.
 GET returns the selected fields. POST accepts incoming JSON and PUT accepts
 a full update with `?id=`. Map all editable fields for writes. Both use
 the records handler and return the saved ID under **Returned ID key**.
+
+Expand **Controller and service action** to generate a separate service in
+`Services/`. The HTTP controller calls `listing`, `create` or `update`
+according to the chosen operation. For POST and PUT, enabling transactions
+also generates a service. Exceptions and error responses roll back changes
+on the default database connection. Mail, external requests, other
+connections and file changes cannot be rolled back with that transaction.
+
 **Test in API client** copies the sample body. Replace example values and
 the record ID before sending. These endpoints require
 the application's usual authentication, capability and CSRF checks.
@@ -1001,6 +1755,17 @@ scripts, external assets and form submissions. **Reload on module changes**
 checks the chosen module's file metadata and repeats GET on changes.
 Use only routes suitable for repeated requests. A missing or protected
 route will show the application's actual guest response.
+
+Expand **SQL timeline** on a response with observed queries to inspect
+each statement's start offset and duration. Bound values are excluded.
+
+For PHP breakpoints, enable Xdebug 3 for CLI PHP and restart Studio.
+Start a trusted IDE listener on `127.0.0.1:9003` and set a breakpoint in
+the handler. **PHP breakpoints** offers a VS Code configuration for a PHP
+debug adapter. Merge it with any existing launch configuration. **Debug
+guest GET** stops automatic reload and sends one guest request through
+the local worker. Step and inspect variables in your IDE. Resume within
+180 seconds. Pauses affect timings, so profile separately.
 
 ## Documentation and profiling
 
@@ -1108,7 +1873,7 @@ memory. Review the changes before saving.
 To enable suggestions, start a local chat completions service and make
 sure PHP CLI has cURL. The bundled adapter connects to the loopback
 address at the selected port. Choose a service supporting JSON Schema
-structured output. The bundled adapter requests up to eight fields or layers
+structured output. The bundled adapter requests up to eight modules, fields or layers
 per starter. Review names, field types and repeated suggestions before saving.
 
 ```sh
@@ -1119,7 +1884,7 @@ STUDIO_ASSISTANT="$PWD/tools/studio/assistant-local.php" STUDIO_MODEL_PORT=8080 
 A custom provider must be a trusted executable. It receives JSON on stdin
 such as `{"version":2,"task":"module","prompt":"Create a customer directory"}`.
 Studio sends the task and prompt without appending project files. Return
-one module or template definition on stdout for those tasks. For
+one application, module or template definition on stdout for those tasks. For
 `relationships`, `explain`, `tests` and `documentation`, return a text
 suggestion such as `{"version":2,"type":"answer","title":"Notes","text":"..."}`.
 Review suggestions in the builder or download the text.
@@ -1138,6 +1903,12 @@ From the project root, run the Studio PHP tests and browser checks.
 Each browser run uses Playwright from `tools/editor/node_modules` and a temporary
 project with its own SQLite database.
 
+Run framework tests from a clean checkout. The framework's shared test
+helper selects the fixture connections, and showcase benchmarks disable
+local connections. Custom tests, application code and commands that boot
+the project directly can still read local configuration. Use disposable
+databases for those checks and any explicitly configured test DSNs.
+
 ```sh
 vendor/bin/phpunit tools/studio/StudioTest.php
 php tools/studio/database-test.php
@@ -1148,7 +1919,27 @@ do
     node tools/studio/browser-test.mjs "$browser" || exit 1
 done
 node tools/studio/fresh-test.mjs
+node tools/studio/config-test.mjs chromium
+node tools/studio/config-test.mjs firefox
+node tools/studio/config-test.mjs webkit
+node tools/studio/ui-test.mjs
+node tools/studio/ui-test.mjs --iphone
 ```
+
+The UI suite runs axe checks in light and dark mode and exercises keyboard
+navigation, recovery after external edits and a 10,000-row grid. Chromium
+compares 16 viewport screenshots of Dashboard, New module, Config manager
+and Templates at 390 and 1400 pixels. The baselines in
+`tools/studio/screenshots/` use Playwright on Linux with an Arial-compatible
+font. A difference of more than 1.2% of pixels above the color tolerance
+fails the check. Review failed captures under
+`tools/studio/node_modules/.visual-diffs/` or set `STUDIO_DIFF_DIR`.
+
+After an intentional UI change, run `node tools/studio/ui-test.mjs --update`
+and inspect the changed PNGs before committing them. Run again without
+`--update` to verify the comparisons. Test assets stay out of the Studio ZIP.
+The iPhone pass runs WebKit with touch emulation. Native Safari, VoiceOver
+and physical touch devices require separate manual checks.
 
 The database check uses in-memory SQLite by default. To run against an
 isolated MySQL or PostgreSQL test database, set `STUDIO_TEST_DSN`,

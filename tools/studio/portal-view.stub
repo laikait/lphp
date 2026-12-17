@@ -25,11 +25,29 @@
     <nav><a href="<?= $e($base) ?>{{path}}/account">Account</a>
         <?php foreach ($links as $label=>$url): ?><a href="<?= $e($base . $url) ?>"><?= $e((string) $label) ?></a> <?php endforeach ?>
     </nav>
+    <?php if (!empty($hasFilter)): ?>
+        <form method="get"><label>Filter <input name="filter" value="<?= $e($filterValue) ?>"></label><button>Apply filter</button></form>
+    <?php endif ?>
+    <?php if (!empty($detailId)): ?><a href="<?= $e($base) ?>{{path}}">Back to overview</a><?php endif ?>
     <?php foreach ($cards as $card): $rows = $card['rows']; ?>
         <section><h2><?= $e($card['title']) ?></h2>
             <?php if (!empty($card['view'])): ?><?= $card['html'] ?>
             <?php elseif (!$rows): ?><p>No records</p>
             <?php elseif ($card['kind'] === 'KPI'): ?><strong><?= $e((string) array_values($rows[0])[count($rows[0])-1]) ?></strong>
+            <?php elseif ($card['kind'] === 'Line'):
+                $values = array_map(static fn($row) => (float) end($row), $rows);
+                $low = min(0, ...$values);
+                $range = max(0, ...$values) - $low ?: 1;
+                $points = [];
+                foreach ($values as $i => $value) {
+                    $points[] = (8 + 384 * $i / max(1, count($values)-1)) . ',' . (132 - 124 * ($value-$low) / $range);
+                } ?>
+                <svg role="img" aria-label="<?= $e($card['title']) ?>" viewBox="0 0 400 140">
+                    <polyline fill="none" stroke="currentColor" stroke-width="3" points="<?= $e(implode(' ', $points)) ?>"/>
+                    <?php foreach ($rows as $i => $row): [$x,$y] = explode(',', $points[$i]); ?>
+                        <circle cx="<?= $e($x) ?>" cy="<?= $e($y) ?>" r="4" fill="currentColor"><title><?= $e(reset($row) . ' · ' . end($row)) ?></title></circle>
+                    <?php endforeach ?>
+                </svg>
             <?php elseif ($card['kind'] === 'Bars'):
                 $max = max(1, ...array_map(static fn($row) => abs((float) end($row)), $rows));
                 foreach ($rows as $row): ?>
@@ -40,4 +58,10 @@
             <?php endif ?>
         </section>
     <?php endforeach ?>
+    <?php if (isset($pageNumber) && $detailId===''): ?>
+        <nav aria-label="Pages">
+            <?php if ($pageNumber>1): ?><a href="?page=<?= $pageNumber-1 ?>&amp;filter=<?= rawurlencode($filterValue) ?>">Previous</a><?php endif ?>
+            <?php if (array_filter($cards,static fn($card)=>count($card['rows']) >= $card['limit'])): ?><a href="?page=<?= $pageNumber+1 ?>&amp;filter=<?= rawurlencode($filterValue) ?>">Next</a><?php endif ?>
+        </nav>
+    <?php endif ?>
 <?php endif ?>

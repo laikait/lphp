@@ -100,7 +100,21 @@ final class Development
         if ($action === 'request' && ($input['confirm'] ?? '') !== 'request') {
             throw new RuntimeException('Confirm the local application request.');
         }
-        $result = $this->process([__DIR__ . '/worker.php'], json_encode($input, JSON_THROW_ON_ERROR));
+        $debug = $action === 'request' && !empty($input['debug']);
+        $args = [];
+        if ($debug) {
+            if (($input['method'] ?? '') !== 'GET' || ($input['debug'] ?? '') !== 'local-ide') {
+                throw new InvalidArgumentException('Debug a guest GET in your local IDE.');
+            }
+            if (!extension_loaded('xdebug')) {
+                throw new RuntimeException('Enable Xdebug 3 for CLI PHP and restart Studio.');
+            }
+            $args = ['-d', 'xdebug.mode=debug', '-d', 'xdebug.start_with_request=no',
+                '-d', 'xdebug.discover_client_host=0', '-d', 'xdebug.client_host=127.0.0.1',
+                '-d', 'xdebug.client_port=9003', '-d', 'xdebug.log_level=0'];
+        }
+        $args[] = __DIR__ . '/worker.php';
+        $result = $this->process($args, json_encode($input, JSON_THROW_ON_ERROR), debug: $debug);
         $data = json_decode($result['output'], true);
         if (!is_array($data) || isset($data['error'])) {
             throw new RuntimeException($data['error'] ?? substr($result['output'], 0, 1000) ?: 'Application inspection failed.');
@@ -115,13 +129,13 @@ final class Development
         if (!$provider || !str_starts_with($provider,'/') || !is_executable($provider) || !is_file($provider)) {
             throw new RuntimeException('Set STUDIO_ASSISTANT to the absolute path of a trusted provider executable before starting Studio.');
         }
-        if (!$prompt || strlen($prompt)>16000 || !in_array($input['task'],['module','template','relationships','explain','tests','documentation'],true)) {
+        if (!$prompt || strlen($prompt)>16000 || !in_array($input['task'],['application','module','template','relationships','explain','tests','documentation'],true)) {
             throw new InvalidArgumentException('Choose a task and enter a description up to 16 KB.');
         }
         $result = $this->process([],json_encode(['version'=>2,'task'=>$input['task'],'prompt'=>$prompt],JSON_THROW_ON_ERROR),$provider);
         if ($result['exit'] || strlen($result['output'])>200000) throw new RuntimeException('Provider failed or returned more than 200 KB.');
         $entry = Registry::upgrade(json_decode($result['output'],true,24,JSON_THROW_ON_ERROR));
-        if ($entry['type']!== (in_array($input['task'],['module','template'],true)?$input['task']:'answer')) {
+        if ($entry['type']!== (in_array($input['task'],['application','module','template'],true)?$input['task']:'answer')) {
             throw new RuntimeException('The provider returned the wrong result type.');
         }
         return $entry;
@@ -189,7 +203,7 @@ final class Development
         return ['status' => $run(['status','--short','--untracked-files=all']), 'working' => $run($diff), 'staged' => $run([...$diff,'--cached'])];
     }
 
-    private function process(array $args, string $stdin = '', string $program = PHP_BINARY): array
+    private function process(array $args, string $stdin = '', string $program = PHP_BINARY, bool $debug = false): array
     {
         $in = tmpfile();
         $out = tmpfile();
@@ -197,6 +211,9 @@ final class Development
         rewind($in);
         $env = getenv();
         unset($env['STUDIO_KEY'], $env['STUDIO_HOST']);
+        if ($debug) {
+            unset($env['XDEBUG_CONFIG'], $env['XDEBUG_MODE'], $env['XDEBUG_TRIGGER']);
+        }
         $process = proc_open([$program, ...$args], [$in, $out, ['redirect', 1]], $pipes, $this->root, $env);
         $start = microtime(true);
         do {

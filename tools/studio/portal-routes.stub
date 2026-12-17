@@ -10,6 +10,7 @@ return static function (ModuleContext $module): void {
     $module->name('{{id}}')->version('0.1.0');
     $module->routes(static function (RouteCollector $routes): void {
         $routes->get('{{path}}', Portal::class)->name('{{id}}.portal')->meta(['auth' => true]);
+        $routes->get('{{path}}/record/{record}', Portal::class)->name('{{id}}.record')->meta(['auth' => true]);
         $routes->get('{{path}}/account', [Portal::class, 'account'])->name('{{id}}.account');
     });
 };

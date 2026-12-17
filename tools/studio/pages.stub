@@ -1,5 +1,5 @@
 <?php $record = $rows[0] ?? []; ?>
-<nav><a href="<?= $e($url) ?>">List</a>@CREATE_LINK@</nav>
+<nav>@OPEN_list@<a href="<?= $e($url) ?>">List</a>@END_list@@OPEN_create@@CREATE_LINK@@END_create@@OPEN_dashboard@@DASH_LINK@@END_dashboard@</nav>
 <h2><?= $e($pageTitle) ?></h2>
 <?php if ($pageView): ?>
     <?= $view->render($pageView, ['rows' => $rows, 'record' => $record, 'count' => count($rows), 'page' => $page]) ?>
@@ -7,8 +7,8 @@
 <?php if ($pageMode === 'list'): ?>
     @TABLE@
     <?php foreach ($rows as $entry): ?>
-        <a href="?screen=detail&amp;id=<?= (int) $entry['id'] ?>">View #<?= (int) $entry['id'] ?></a>
-        @EDIT_LINK@
+        @OPEN_detail@<a href="?screen=detail&amp;id=<?= (int) $entry['id'] ?>">View #<?= (int) $entry['id'] ?></a>@END_detail@
+        @OPEN_edit@@EDIT_LINK@@END_edit@
     <?php endforeach ?>
 <?php elseif ($pageMode === 'detail' && $record): ?>
     <dl>
@@ -17,4 +17,4 @@
             <dd><?= $e((string) ($record[$key] ?? '')) ?></dd>
         <?php endif; endforeach ?>
     </dl>
-<?php endif ?>
+@DASH_BODY@<?php endif ?>

@@ -33,17 +33,31 @@ final class DataWorkbench
         if (!isset($tables[$base]) || ($join !== '' && (!isset($tables[$join]) || $join === $base))) {
             throw new InvalidArgumentException('Choose distinct tables in the catalog.');
         }
-        $column = static function (string $ref, ?string $owner = null) use ($quote, $tables, $base, $join): string {
+        $available = [$base];
+        $column = static function (string $ref, ?string $owner = null) use ($quote, $tables, &$available): string {
             [$name,$key] = array_pad(explode('.', $ref, 2), 2, '');
-            if (($owner !== null && $owner !== $name) || !in_array($name, [$base,$join], true) || !in_array($key, $tables[$name] ?? [], true)) {
+            if (($owner !== null && $owner !== $name) || !in_array($name, $available, true) || !in_array($key, $tables[$name] ?? [], true)) {
                 throw new InvalidArgumentException("Choose an available column for $ref.");
             }
             return $quote($name) . '.' . $quote($key);
         };
         $from = $quote($base);
+        $joins = $plan['joins'] ?? [];
         if ($join !== '') {
-            $from .= ($plan['leftJoin'] ?? false) ? ' LEFT JOIN ' : ' INNER JOIN ';
-            $from .= $quote($join) . ' ON ' . $column($plan['left'], $base) . ' = ' . $column($plan['right'], $join);
+            array_unshift($joins, $plan);
+        }
+        if (count($joins) > 4) {
+            throw new InvalidArgumentException('Use up to four joins.');
+        }
+        foreach ($joins as $edge) {
+            $target = $edge['join'] ?? '';
+            if (!isset($tables[$target]) || in_array($target, $available, true)) {
+                throw new InvalidArgumentException('Join each available table once.');
+            }
+            $left = $column($edge['left']);
+            $available[] = $target;
+            $from .= ($edge['leftJoin'] ?? false) ? ' LEFT JOIN ' : ' INNER JOIN ';
+            $from .= $quote($target) . ' ON ' . $left . ' = ' . $column($edge['right'], $target);
         }
         $fields = $plan['columns'] ?? [];
         $agg = $plan['aggregate'] ?? '';
@@ -94,7 +108,15 @@ final class DataWorkbench
         if ($agg !== '' && $group) {
             $sql .= ' GROUP BY ' . implode(', ', $group);
         }
-        $sql .= ' ORDER BY ' . count($select) . (!empty($plan['descending']) ? ' DESC' : ' ASC') . ' LIMIT ' . min(100, max(1, (int) ($plan['limit'] ?? 25)));
+        if (($plan['minimum'] ?? '') !== '') {
+            if (!$agg || !is_numeric($plan['minimum'])) {
+                throw new InvalidArgumentException('A minimum total needs an aggregate and a number.');
+            }
+            $sql .= " HAVING $value >= CAST(? AS DECIMAL(38,10))";
+            $bindings[] = $plan['minimum'];
+        }
+        $order = ($plan['sortBy'] ?? '') === 'Label' ? 1 : count($select);
+        $sql .= ' ORDER BY ' . $order . (!empty($plan['descending']) ? ' DESC' : ' ASC') . ' LIMIT ' . min(100, max(1, (int) ($plan['limit'] ?? 25)));
         if ($compile) return compact("sql", "bindings", "labels");
         $rows = [];
         foreach ($db->select($sql, $bindings) as $row) {

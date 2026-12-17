@@ -1,5 +1,5 @@
 {% set record = rows[0] ?? {} %}
-<nav><a href="{{ url }}">List</a>@CREATE_LINK@</nav>
+<nav>@OPEN_list@<a href="{{ url }}">List</a>@END_list@@OPEN_create@@CREATE_LINK@@END_create@@OPEN_dashboard@@DASH_LINK@@END_dashboard@</nav>
 <h2>{{ pageTitle }}</h2>
 {% if pageView %}
     {{ view.render(pageView, {rows:rows, record:record, count:rows|length, page:page})|raw }}
@@ -7,8 +7,8 @@
 {% if pageMode == 'list' %}
     @TABLE@
     {% for entry in rows %}
-        <a href="?screen=detail&amp;id={{ entry.id }}">View #{{ entry.id }}</a>
-        @EDIT_LINK@
+        @OPEN_detail@<a href="?screen=detail&amp;id={{ entry.id }}">View #{{ entry.id }}</a>@END_detail@
+        @OPEN_edit@@EDIT_LINK@@END_edit@
     {% endfor %}
 {% elseif pageMode == 'detail' and record %}
     <dl>
@@ -19,4 +19,4 @@
             {% endif %}
         {% endfor %}
     </dl>
-{% endif %}
+@DASH_BODY@{% endif %}

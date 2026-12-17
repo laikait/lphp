@@ -43,9 +43,34 @@ function schemaSync(box, db, table, module) {
                     });
             area.replaceChildren();
             grid(area, changes, false);
+            const unused = changes.filter(
+                (c) =>
+                    c.status === 'Preserve' &&
+                    !['id', 'created_at', 'updated_at', 'deleted_at'].includes(c.column)
+            );
+            if (unused.length) {
+                const row = bar(area),
+                    drop = field(row, 'Database-only column', '', ['', ...unused.map((c) => c.column)]),
+                    confirmation = field(row, 'Confirm data loss · table.column');
+                row.append(
+                    dangerButton('Review irreversible drop', () => {
+                        if (!drop.value || confirmation.value !== name + '.' + drop.value)
+                            throw Error('Type the exact table.column to review a permanent drop.');
+                        return generate({
+                            kind: 'migration',
+                            module: owner,
+                            table: name,
+                            alter: true,
+                            operation: 'drop',
+                            column: drop.value,
+                            confirmDrop: confirmation.value,
+                        });
+                    })
+                );
+            }
             if (additions.length)
                 area.append(
-                    button('Review additive migration', () =>
+                    primaryButton('Review additive migration', () =>
                         generate({
                             kind: 'migration',
                             module: owner,
@@ -85,10 +110,11 @@ function orderedRows(host, items, render) {
             };
             const row = bar(box, grip);
             render(row, item, i);
-            row.append(
+            actionGroup(
+                row,
                 button('Earlier', () => move(i - 1)),
                 button('Later', () => move(i + 1)),
-                button('Remove', () => {
+                dangerButton('Remove', () => {
                     items.splice(i, 1);
                     draw();
                 })
@@ -99,19 +125,53 @@ function orderedRows(host, items, render) {
     return draw;
 }
 
-async function applicationPages() {
+async function applicationPages(owner = '') {
+    const recovery = owner?.recovery;
+    if (recovery) owner = recovery.owner;
     const root = article('Publish a dashboard and account pages');
     const library = await api('viewLibrary');
+    await updateIndex();
+    const options = project.modules.filter((m) => index.catalog[m]?.files.includes('Http/Portal.php'));
+    const edit = field(root, 'Edit published page', owner, ['', ...options]);
+    edit.options[0].textContent = 'Create new page';
+    edit.onchange = run(() => tool('Application pages', edit.value));
+    const opened = owner ? await api('openPortal', { module: owner }) : null;
+    const stored = recovery?.portal || opened?.portal;
+    if (opened?.custom.length)
+        root.append(
+            node(
+                'p',
+                'Custom files are protected. Choose a new module path and URL to create a copy. ' +
+                    opened.custom.join(', ')
+            )
+        );
     const scope = 'analytics.board';
     const latest = (await api('sharedDrafts', { scope })).items[0];
-    const widgets = latest ? (await api('sharedDrafts', { scope, id: latest.id })).data.widgets : [];
+    const pinned = latest ? (await api('sharedDrafts', { scope, id: latest.id })).data.widgets : [];
     if (!root.isConnected) return;
+    const widgets = [
+        ...(stored?.widgets || []),
+        ...pinned.filter(
+            (w) =>
+                !stored?.widgets.some(
+                    (v) => v.title === w.title && JSON.stringify(w.plan) === JSON.stringify(v.plan)
+                )
+        ),
+    ];
+    const tables = widgets.length ? (await api('dataView')).tables : {};
     const line = bar(root);
-    const module = field(line, 'New module path', 'Reports/Overview'),
-        title = field(line, 'Page title', 'Overview'),
-        path = field(line, 'Dashboard URL', '/overview'),
-        role = field(line, 'Required role', 'manager');
-    const navigation = field(root, 'Navigation links · Label=/path, Label=/path');
+    const module = field(line, 'New module path', owner || 'Reports/Overview'),
+        title = field(line, 'Page title', stored?.title || 'Overview'),
+        path = field(line, 'Dashboard URL', stored?.path || '/overview'),
+        role = field(line, 'Required role', stored?.role || 'manager');
+    if (recovery) module.value = recovery.module;
+    const navigation = field(
+        root,
+        'Navigation links · Label=/path, Label=/path',
+        Object.entries(stored?.links || {})
+            .map(([k, v]) => k + '=' + v)
+            .join(', ')
+    );
     const account = article('Account forms', root);
     account.append(
         node(
@@ -122,7 +182,7 @@ async function applicationPages() {
     const row = bar(account),
         forms = {};
     for (const k of ['Login', 'Register', 'Recovery', 'Profile', 'Logout'])
-        forms[k] = field(row, k + ' endpoint');
+        forms[k] = field(row, k + ' endpoint', stored?.forms[k] || '');
     account.append(
         button('Use LPHP Accounts routes', async () => {
             const runtime = await api('inspect');
@@ -153,18 +213,32 @@ async function applicationPages() {
     for (const w of widgets) {
         const box = article(w.title, board),
             top = bar(box);
-        const include = field(top, 'Publish widget', false, null, 'checkbox');
-        const view = field(top, 'Render with template', '', ['', ...library.views.map((x) => x.ref)]);
+        const include = field(top, 'Publish widget', !!stored?.widgets.includes(w), null, 'checkbox');
+        const view = field(top, 'Render with template', w.view || '', [
+            ...new Set(['', w.view || '', ...library.views.map((x) => x.ref)]),
+        ]);
+        const scopeFields = {};
+        const bindRow = bar(box);
+        for (const [key, label] of Object.entries({
+            owner: 'Current user ID',
+            tenant: 'Identity tenant_id',
+            filter: 'Exact URL filter',
+            detail: 'Record URL key',
+        })) {
+            const choices = ['', ...(tables[w.plan.table] || []).map((c) => w.plan.table + '.' + c)];
+            if (w[key] && !choices.includes(w[key])) choices.push(w[key]);
+            scopeFields[key] = field(bindRow, label, w[key] || '', choices);
+        }
         const keys = [...w.plan.columns.map((k) => k.replaceAll('.', '_'))];
         if (w.plan.aggregate || w.plan.operation) keys.push(w.plan.aggregate || 'calculated');
         box.append(node('p', 'Available fields · ' + keys.join(', ')));
-        const steps = [],
+        const steps = structuredClone(w.steps || []),
             list = node('div');
         const draw = orderedRows(list, steps, (row, s, i) => {
             const bind = (label, key, options) => {
                 const input = field(row, label, s[key], options);
                 input.oninput = () => (s[key] = input.value);
-                if (key === 'out') input.onchange = draw;
+                if (key === 'out' || key === 'op') input.onchange = () => draw();
             };
             bind('Left field', 'left', [
                 ...keys,
@@ -193,7 +267,16 @@ async function applicationPages() {
                 draw();
             })
         );
-        selected.push(() => (include.checked ? { ...w, view: view.value, steps } : null));
+        selected.push(() =>
+            include.checked
+                ? {
+                      ...w,
+                      view: view.value,
+                      steps,
+                      ...Object.fromEntries(Object.entries(scopeFields).map(([k, v]) => [k, v.value])),
+                  }
+                : null
+        );
     }
     const read = () => ({
         path: path.value,
@@ -212,6 +295,16 @@ async function applicationPages() {
         ),
         widgets: selected.map((fn) => fn()).filter(Boolean),
     });
+    recoveryDraft(
+        root,
+        'pages.' + owner,
+        () => ({ module: module.value, owner, portal: read(), revision: opened?.revision }),
+        (saved) => {
+            if (saved.revision !== opened?.revision)
+                throw Error('The saved page has changed. Open the current version.');
+            return tool('Application pages', { recovery: saved });
+        }
+    );
     const simulation = article('Application simulator', root),
         controls = bar(simulation),
         actor = field(controls, 'Simulated role', 'manager'),
@@ -223,12 +316,17 @@ async function applicationPages() {
         ),
         output
     );
+    const examples = {};
+    if (widgets.length)
+        for (const key of ['owner', 'tenant', 'filter', 'detail'])
+            examples[key] = field(controls, 'Sample ' + key);
     controls.append(
         button('Simulate dashboard', async () => {
             output.replaceChildren();
             const portal = read(),
                 result = await api('simulatePortal', {
                     role: actor.value,
+                    sample: Object.fromEntries(Object.entries(examples).map(([k, v]) => [k, v.value])),
                     portal,
                 });
             output.append(node('h3', result.allowed ? 'Access granted' : 'Access denied'));
@@ -257,11 +355,21 @@ async function applicationPages() {
     );
     bar(
         root,
-        button('Review application module', async () => {
+        primaryButton('Review application module', async () => {
             const name = module.value;
             const portal = read();
-            const routes = (await api('inspect')).routes;
-            for (const address of [portal.path, portal.path + '/account']) {
+            const updating = !!owner && name === owner;
+            const routes = (await api('inspect')).routes.filter(
+                (r) =>
+                    !updating ||
+                    r.module !== project.ids[owner] ||
+                    ![
+                        opened.portal.path,
+                        opened.portal.path + '/account',
+                        opened.portal.path + '/record/{record}',
+                    ].includes(r.path)
+            );
+            for (const address of [portal.path, portal.path + '/account', portal.path + '/record/{record}']) {
                 if (routes.some((r) => r.method === 'GET' && r.path === address))
                     throw Error(
                         'A GET route already exists at ' + address + '. Choose another dashboard URL.'
@@ -271,13 +379,16 @@ async function applicationPages() {
                 {
                     module: name,
                     qualified: true,
-                    kind: 'module',
+                    kind: updating ? 'updatePortal' : 'module',
+                    revision: opened?.revision,
                     parts: [],
                     portal,
                 },
                 () => {
                     panel.replaceChildren();
-                    const ready = article('Application module created');
+                    const ready = article(
+                        updating ? 'Application module updated' : 'Application module created'
+                    );
                     bar(
                         ready,
                         button('Download module ZIP', () => exportZip(name)),
@@ -298,13 +409,20 @@ async function applicationPages() {
         journey.replaceChildren(node('p', 'Build a records screen to simulate its workflows.'));
 }
 
-function projectChanges(parent, input) {
+function projectChanges(parent, input, whole) {
     const box = article('Replace literal text across sources', parent);
     const replacement = field(box, 'Replacement');
+    const selectedScope = field(box, 'Source scope', 'Entire project', [
+        'Entire project',
+        'Modules',
+        'Shared templates',
+    ]);
+    const manifest = node('div');
+    box.append(manifest);
     box.append(
         node(
             'p',
-            'Review each module or shared template directory independently. Migrations, identity files and module blueprints stay unchanged.'
+            'Replacements are case sensitive and respect Whole words. Review each module or shared template directory independently. Migrations, identity files and module blueprints stay unchanged.'
         )
     );
     const list = node('div');
@@ -313,26 +431,68 @@ function projectChanges(parent, input) {
             list.replaceChildren();
             const find = input.value;
             if (!find) throw Error('Enter text to find.');
-            for (const module of [...project.modules, '@templates']) {
+            const replacementText = replacement.value,
+                exactWord = whole.checked;
+            const scopes = [
+                ...(selectedScope.value === 'Shared templates' ? [] : project.modules),
+                ...(selectedScope.value === 'Modules' ? [] : ['@templates']),
+            ];
+            const paths = [];
+            manifest.replaceChildren();
+            for (const module of scopes) {
                 if (!list.isConnected) return;
                 const data = {
                     kind: 'replaceSources',
                     module,
                     find,
-                    replacement: replacement.value,
+                    replacement: replacementText,
+                    whole: exactWord,
                 };
                 try {
                     const { files } = await api('generate', data);
-                    list.append(
-                        button('Review ' + module + ' · ' + Object.keys(files).length + ' files', () =>
-                            generate(data, () => tool('Search'))
-                        )
+                    paths.push(...Object.keys(files).map((file) => module + '/' + file));
+                    const section = node('details');
+                    section.append(node('summary', module + ' · ' + Object.keys(files).length + ' files'));
+                    const choices = Object.keys(files).map((file) => [
+                        file,
+                        field(section, file, true, null, 'checkbox'),
+                    ]);
+                    manifest.append(section);
+                    const review = button('', () =>
+                        generate({ ...data, selectedPaths: selection() }, () => tool('Search'))
                     );
+                    const selection = () =>
+                        choices.filter(([, check]) => check.checked).map(([file]) => file);
+                    section.onchange = () => {
+                        const count = selection().length;
+                        review.textContent = 'Review ' + module + ' · ' + count + ' files';
+                        review.disabled = !count;
+                    };
+                    section.onchange();
+                    list.append(review);
                 } catch (e) {
                     if (!['No changes to apply.', 'Choose a local source directory.'].includes(e.message))
                         list.append(node('p', module + ' · ' + e.message));
                 }
             }
+            if (paths.length)
+                manifest.prepend(
+                    button('Export affected paths · ' + paths.length, () =>
+                        download(
+                            'studio-refactor.json',
+                            new Blob(
+                                [
+                                    JSON.stringify(
+                                        { find, replacement: replacementText, whole: exactWord, paths },
+                                        null,
+                                        2
+                                    ),
+                                ],
+                                { type: 'application/json' }
+                            )
+                        )
+                    )
+                );
             if (!list.children.length) list.append(node('p', 'No editable matches.'));
         }),
         list
@@ -429,7 +589,7 @@ function sourceOrganizer(box) {
     module.onchange = draw;
     draw();
     row.append(
-        button('Review move', () =>
+        primaryButton('Review move', () =>
             generate(
                 {
                     kind: 'moveSources',
@@ -484,7 +644,7 @@ function keepDraft() {
     }
 }
 
-function blueprintLibrary(box, group, engine, items, add, list) {
+function blueprintLibrary(box, group, engine, items, options, restore) {
     const scope = 'application.starters',
         pick = field(box, 'Application blueprints', '', []);
     async function load() {
@@ -495,6 +655,7 @@ function blueprintLibrary(box, group, engine, items, add, list) {
         box,
         button('Save application blueprint', async () => {
             const data = {
+                ...options(),
                 group: group.value,
                 engine: engine.value,
                 members: items.map((m) =>
@@ -511,15 +672,7 @@ function blueprintLibrary(box, group, engine, items, add, list) {
                 id: pick.value,
             });
             if (!confirm('Replace the application draft with ' + data.group + '?')) return;
-            group.value = data.group;
-            engine.value = data.engine;
-            items.length = 0;
-            list.replaceChildren();
-            for (const m of data.members) {
-                add(m.preset, m.name);
-                items.at(-1).roles.value = m.roles;
-                items.at(-1).requires.value = m.requires;
-            }
+            restore(data);
         })
     );
     run(load)();

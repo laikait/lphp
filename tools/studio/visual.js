@@ -37,9 +37,27 @@ const screenStarters = {
         ['Status', 'Choice', 'Draft,Pending,Fulfilled'],
     ],
     Quotations: [
-        ['Customer'], ['Region', 'Choice', 'North,South'], ['Office', 'Choice', 'North hub,South hub'],
-        ['Items', 'Nested rows'], ['Unit price', 'Amount'], ['Quantity', 'Whole number'],
+        ['Customer'],
+        ['Region', 'Choice', 'North,South'],
+        ['Office', 'Choice', 'North hub,South hub'],
+        ['Items', 'Nested rows'],
+        ['Unit price', 'Amount'],
+        ['Quantity', 'Whole number'],
         ['Total', 'Calculated amount'],
+    ],
+    Invoices: [
+        ['Invoice number'],
+        ['Customer'],
+        ['Due date', 'Date'],
+        ['Amount due', 'Amount'],
+        ['Status', 'Choice', 'Draft,Sent,Paid,Overdue'],
+    ],
+    Payments: [
+        ['Payment reference'],
+        ['Invoice number'],
+        ['Received on', 'Date'],
+        ['Amount received', 'Amount'],
+        ['Method', 'Choice', 'Bank,Cash,Card'],
     ],
     Inventory: [
         ['Product name'],
@@ -260,9 +278,22 @@ async function visualBuilder(owner) {
     );
     const pageSettings = node('div');
     pagesPanel.append(pageSettings);
-    const mode = field(pageSettings, 'Design page', 'list', ['list', 'create', 'edit', 'detail']);
+    const dashboard = field(
+        pageSettings,
+        'Include dashboard',
+        !!old?.screen?.pages?.dashboard,
+        null,
+        'checkbox'
+    );
+    const mode = field(pageSettings, 'Design page', 'list', [
+        'list',
+        'create',
+        'edit',
+        'detail',
+        'dashboard',
+    ]);
     const pageFields = {};
-    for (const key of ['list', 'create', 'edit', 'detail']) {
+    for (const key of ['list', 'create', 'edit', 'detail', 'dashboard']) {
         const row = bar(pageSettings);
         const title = field(
             row,
@@ -272,7 +303,9 @@ async function visualBuilder(owner) {
         const view = field(row, 'Page template', old?.screen?.pages?.[key]?.view || '', ['', ...views]);
         view.options[0].textContent = 'No additional template';
         title.oninput = view.onchange = () => paint();
-        pageFields[key] = { row, title, view, order: old?.screen?.pages?.[key]?.order || [] };
+        const gate = field(row, 'Additional page role (HTML only)', old?.screen?.pages?.[key]?.role || '');
+        gate.oninput = () => paint();
+        pageFields[key] = { gate, row, title, view, order: old?.screen?.pages?.[key]?.order || [] };
     }
     const orderedFields = (p) =>
         p?.order?.length ? [...fields].sort((a, b) => rank(p, a) - rank(p, b)) : fields;
@@ -282,19 +315,29 @@ async function visualBuilder(owner) {
     const pageChoices = () =>
         separate.checked
             ? Object.fromEntries(
-                  Object.entries(pageFields).map(([k, p]) => [
-                      k,
-                      {
-                          title: p.title.value,
-                          view: p.view.value,
-                          ...(p.order.length ? { order: orderedFields(p).map((f) => f.name) } : {}),
-                      },
-                  ])
+                  Object.entries(pageFields)
+                      .filter(([k]) => k !== 'dashboard' || dashboard.checked)
+                      .map(([k, p]) => [
+                          k,
+                          {
+                              title: p.title.value,
+                              ...(p.gate.value ? { role: p.gate.value } : {}),
+                              view: p.view.value,
+                              ...(p.order.length ? { order: orderedFields(p).map((f) => f.name) } : {}),
+                          },
+                      ])
               )
             : {};
     const previewRole = field(pagesPanel, 'Preview with role', role.value);
     previewRole.oninput = () => paint();
-    separate.onchange = mode.onchange = () => paint();
+    dashboard.onchange = separate.onchange = () => {
+        if (!dashboard.checked && mode.value === 'dashboard') mode.value = 'list';
+        paint();
+    };
+    mode.onchange = () => {
+        if (mode.value === 'dashboard') dashboard.checked = true;
+        paint();
+    };
     const pageHint = node('p');
     pageSettings.append(pageHint);
     let localRows;
@@ -312,15 +355,16 @@ async function visualBuilder(owner) {
             ' records. Role simulation does not limit database access.';
         paint();
     });
-    pagesPanel.append(
+    bar(
+        pagesPanel,
         loadPreview,
         button('Use examples', () => {
             localRows = null;
             recordsNotice.textContent = '';
             paint();
-        }),
-        recordsNotice
+        })
     );
+    pagesPanel.append(recordsNotice);
     loadPreview.disabled = !owner && !imported;
     const preview = node('div');
     preview.className = 'screenPreview';
@@ -343,6 +387,13 @@ async function visualBuilder(owner) {
         draw();
     }
     const rules = old?.screen?.rules || [];
+    const traceRules = field(
+        setup,
+        'Log matching workflow fields',
+        !!old?.screen?.traceRules,
+        null,
+        'checkbox'
+    );
     const logic = article('Workflows and actions');
     const sources = Object.entries(library.sources).filter(([path, s]) => path !== owner && s.labels.length);
     const apiPanel = node('details');
@@ -387,6 +438,7 @@ async function visualBuilder(owner) {
             'checkbox'
         );
         input.disabled = method === 'get';
+        input.onchange = () => paint();
         endpoints[method] = input;
     }
     const selectedMethods = () => Object.keys(endpoints).filter((key) => endpoints[key].checked);
@@ -547,6 +599,7 @@ async function visualBuilder(owner) {
         () => ({
             fields,
             rules,
+            traceRules: traceRules.checked,
             values: Object.fromEntries(Object.entries(draftInputs).map(([key, el]) => [key, el.value])),
             methods: selectedMethods(),
             split: split.checked,
@@ -559,6 +612,7 @@ async function visualBuilder(owner) {
         }),
         (data) => {
             fields = data.fields;
+            traceRules.checked = !!data.traceRules;
             managed.clear();
             for (const f of fields) if (existingNames.has(f.name)) managed.add(f);
             rules.splice(0, rules.length, ...data.rules);
@@ -573,7 +627,11 @@ async function visualBuilder(owner) {
             linkDisplay.value = data.joinDisplay || '';
             protect.checked = data.soft;
             separate.checked = Object.keys(data.pages || {}).length > 0;
+            dashboard.checked = !!data.pages?.dashboard;
+            if (!dashboard.checked && mode.value === 'dashboard') mode.value = 'list';
+            for (const p of Object.values(pageFields)) p.gate.value = '';
             for (const [key, page] of Object.entries(data.pages || {})) {
+                pageFields[key].gate.value = page.role || '';
                 pageFields[key].order = page.order || [];
                 pageFields[key].title.value = page.title;
                 pageFields[key].view.value = page.view;
@@ -659,6 +717,55 @@ async function visualBuilder(owner) {
                 paint();
             };
             a.onchange = b.onchange = op.onchange = number.oninput = sync;
+            const steps = node('div');
+            properties.append(steps);
+            function redrawSteps() {
+                steps.replaceChildren();
+                (formula.steps || []).forEach((step, i) => {
+                    const row = bar(steps);
+                    const op = field(row, 'Then apply', step.op, ['+', '-', '*', '/', '%']);
+                    const right = field(row, 'Operand field', keys.includes(step.right) ? step.right : '', [
+                        '',
+                        ...keys,
+                    ]);
+                    right.options[0].textContent = 'Fixed number';
+                    const value = field(
+                        row,
+                        'Operand number',
+                        right.value ? '1' : step.right,
+                        null,
+                        'number'
+                    );
+                    value.step = '0.01';
+                    value.parentElement.hidden = !!right.value;
+                    op.onchange =
+                        right.onchange =
+                        value.oninput =
+                            () => {
+                                value.parentElement.hidden = !!right.value;
+                                Object.assign(step, { op: op.value, right: right.value || value.value });
+                                paint();
+                            };
+                    row.append(
+                        button('Remove operation', () => {
+                            formula.steps.splice(i, 1);
+                            redrawSteps();
+                            paint();
+                            journal.schedule();
+                        })
+                    );
+                });
+                if ((formula.steps?.length || 0) < 12)
+                    steps.append(
+                        button('Add operation', () => {
+                            (formula.steps ??= []).push({ op: '+', right: '0' });
+                            redrawSteps();
+                            paint();
+                            journal.schedule();
+                        })
+                    );
+            }
+            redrawSteps();
             properties.append(
                 node(
                     'p',
@@ -736,6 +843,8 @@ async function visualBuilder(owner) {
             when.onchange = () => {
                 rule.when = when.value;
                 delete rule.comparison;
+                delete rule.checks;
+                delete rule.combine;
                 delete rule.otherwise;
                 rule.equals = values(fields.find((f) => f.name === when.value))[0] || '';
                 drawRules();
@@ -781,6 +890,7 @@ async function visualBuilder(owner) {
             );
             value.onchange = () => (rule.value = value.value);
             if (rule.when && rule.event !== 'button') {
+                workflowConditions(box, rule, fields, values);
                 const alt = field(line, 'Otherwise set', rule.otherwise || '', [
                     '',
                     ...values(targets.find((f) => f.name === rule.target)),
@@ -811,6 +921,20 @@ async function visualBuilder(owner) {
                         rule[key] = input.value.trim();
                     };
                 }
+                const mirrors = field(opts, 'Additional webhooks (one per line)');
+                const area = node('textarea');
+                area.value = (rule.destinations || []).join('\n');
+                mirrors.replaceWith(area);
+                area.oninput = () => {
+                    rule.destinations = area.value
+                        .split('\n')
+                        .map((v) => v.trim())
+                        .filter(Boolean);
+                };
+                const wait = field(opts, 'Webhook delay (seconds)', rule.webhookDelay || 0, null, 'number');
+                wait.min = 0;
+                wait.max = 604800;
+                wait.oninput = () => (rule.webhookDelay = Number(wait.value));
                 effects.append(
                     node(
                         'p',
@@ -825,7 +949,7 @@ async function visualBuilder(owner) {
             const describe = () =>
                 (diagram.textContent = [
                     rule.event === 'button' ? rule.label : rule.event,
-                    rule.when ? rule.when + ' ' + (rule.comparison || 'is') + ' ' + rule.equals : 'Always',
+                    workflowDescription(rule),
                     rule.target + ' = ' + rule.value,
                     rule.otherwise ? 'Else ' + rule.otherwise : '',
                     rule.hook || '',
@@ -837,6 +961,24 @@ async function visualBuilder(owner) {
             box.prepend(diagram);
             describe();
             box.onchange = box.oninput = describe;
+            ruleMap(box, rule, () => journal.schedule());
+            if (rule.event !== 'button')
+                box.append(
+                    button('Chain from result', () => {
+                        const next = targets.find((f) => f.name !== rule.target);
+                        if (!next) throw Error('Add a second editable choice or toggle field.');
+                        rules.splice(i + 1, 0, {
+                            event: rule.event,
+                            when: rule.target,
+                            equals: rule.value,
+                            target: next.name,
+                            value: values(next)[0],
+                            comparison: 'is',
+                        });
+                        drawRules();
+                        journal.schedule();
+                    })
+                );
             const shift = (delta) => {
                 if (!rules[i + delta]) return;
                 rules.splice(i, 1);
@@ -870,6 +1012,20 @@ async function visualBuilder(owner) {
                 })
             );
         }
+        validationOverview(logic, fields, (index) => {
+            active = index;
+            draw();
+            const summary = [...properties.querySelectorAll('summary')].find(
+                (el) => el.textContent === 'Validation and visibility'
+            );
+            if (summary) {
+                summary.parentElement.open = true;
+                summary.focus();
+                summary.scrollIntoView({ block: 'center' });
+            }
+        });
+        workflowCanvas(logic, fields, targets, values, rules, drawRules);
+        ruleDebugger(logic, fields, rules, drawRules);
         flowDiagram(logic, rules, drawRules);
     }
     function draw() {
@@ -1066,6 +1222,15 @@ async function visualBuilder(owner) {
                     f.requiredWhen = test.value ? test.value + '=' + expectedValue.value : '';
                     paint();
                 };
+                const validationGroup = node('details');
+                validationGroup.append(node('summary', 'Additional required conditions'));
+                extra.append(validationGroup);
+                const sources = fields.filter((x) => x !== f && x.editable !== false && !x.relation);
+                if (sources.length) {
+                    workflowConditions(validationGroup, f, sources, () => []);
+                    for (const event of ['input', 'change', 'click'])
+                        validationGroup.addEventListener(event, () => queueMicrotask(paint));
+                }
                 const [dep, expected] = (f.condition || '').split('=');
                 const rule = bar(extra);
                 const other = field(rule, 'Show only when', dep, [
@@ -1081,6 +1246,46 @@ async function visualBuilder(owner) {
                 };
                 match.disabled = !dep;
                 other.onchange = match.oninput = sync;
+                if (layout.value === 'steps')
+                    extra.append(
+                        button('Apply visibility to step', () => {
+                            const step = fields.filter(
+                                (x) => (x.section || 'General') === (f.section || 'General')
+                            );
+                            if (
+                                step.some(
+                                    (x) =>
+                                        x.name === other.value ||
+                                        x.formula ||
+                                        x.editable === false ||
+                                        x.writeRole ||
+                                        x.relation
+                                )
+                            )
+                                throw Error(
+                                    'Choose a separate step with editable fields and a condition from another step.'
+                                );
+                            if (
+                                other.value &&
+                                (!match.value ||
+                                    fields.findIndex((x) => x.name === other.value) >=
+                                        fields.indexOf(step[0]))
+                            )
+                                throw Error('Choose a field from an earlier step and enter a value.');
+                            if (
+                                !confirm(
+                                    'Replace visibility rules for this step? Conditional fields become nullable.'
+                                )
+                            )
+                                return;
+                            for (const x of step) {
+                                x.condition = f.condition;
+                                if (other.value) x.nullable = true;
+                            }
+                            draw();
+                            journal.schedule();
+                        })
+                    );
             }
         }
         const previous = sort.value;
@@ -1102,6 +1307,42 @@ async function visualBuilder(owner) {
         fieldOrder.replaceChildren();
         if (page && fields.length > 1) {
             const row = bar(fieldOrder);
+            const chips = bar(fieldOrder);
+            let dragged = -1;
+            const reorder = (from, to) => {
+                if (from < 0 || to < 0 || to >= sorted.length || from === to) return;
+                const names = sorted.map((f) => f.name);
+                names.splice(to, 0, ...names.splice(from, 1));
+                page.order = names;
+                paint();
+                journal.schedule();
+                fieldOrder.querySelectorAll('[draggable]')[to]?.focus();
+            };
+            sorted.forEach((f, i) => {
+                const chip = node('button', f.label || f.name);
+                chip.title = 'Drag to reorder or use the left and right arrows';
+                chip.draggable = true;
+                chip.ondragstart = (e) => {
+                    dragged = i;
+                    e.dataTransfer.setData('text/plain', f.name);
+                };
+                chip.ondragend = () => (dragged = -1);
+                chip.ondragover = (e) => {
+                    if (dragged >= 0) e.preventDefault();
+                };
+                chip.ondrop = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    reorder(dragged, i);
+                };
+                chip.onkeydown = (e) => {
+                    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+                    e.preventDefault();
+                    reorder(i, i + (e.key === 'ArrowLeft' ? -1 : 1));
+                };
+                chip.onclick = () => reorder(i, 0);
+                chips.append(chip);
+            });
             const orderField = field(row, 'Move field to top', '', ['', ...sorted.map((f) => f.name)]);
             orderField.onchange = () => {
                 if (!orderField.value) return;
@@ -1150,7 +1391,7 @@ async function visualBuilder(owner) {
         const rows =
             currentPage === 'create'
                 ? []
-                : currentPage && currentPage !== 'list'
+                : currentPage && !['list', 'dashboard'].includes(currentPage)
                   ? allRows.slice(0, 1)
                   : allRows;
         if (pageLayout.value)
@@ -1168,6 +1409,22 @@ async function visualBuilder(owner) {
             return;
         }
         if (page) {
+            const nav = bar(preview);
+            for (const [key, item] of Object.entries(pageChoices())) {
+                if (key === 'create' && !endpoints.post.checked) continue;
+                if (key === 'edit' && !endpoints.put.checked && !endpoints.delete.checked) continue;
+                if (item.role && item.role !== previewRole.value) continue;
+                nav.append(
+                    button('→ ' + key[0].toUpperCase() + key.slice(1), () => {
+                        mode.value = key;
+                        paint();
+                    })
+                );
+            }
+            if (page.gate.value && page.gate.value !== previewRole.value) {
+                preview.append(node('p', 'This role cannot open this page.'));
+                return;
+            }
             preview.append(node('h3', page.title.value));
             if (page.view.value) {
                 const host = node('div');
@@ -1180,6 +1437,23 @@ async function visualBuilder(owner) {
                         if (stamp === ticket) host.attachShadow({ mode: 'open' }).innerHTML = data.html;
                     })
                     .catch((error) => (host.textContent = error.message));
+            }
+            if (currentPage === 'dashboard') {
+                const cards = node('div');
+                cards.className = 'metricCards';
+                preview.append(cards);
+                const metric = (label, value) => {
+                    const card = node('div');
+                    card.append(node('strong', String(value)), node('span', label));
+                    cards.append(card);
+                };
+                metric('Records on this page', rows.length);
+                for (const f of sorted.filter((f) => f.list !== false))
+                    metric(
+                        (f.label || f.name) + ' (' + f.name + ') filled',
+                        rows.filter((r) => r[f.name] != null && r[f.name] !== '').length
+                    );
+                return;
             }
             if (currentPage === 'detail') {
                 for (const f of sorted.filter((f) => f.detail !== false))
@@ -1215,6 +1489,7 @@ async function visualBuilder(owner) {
         let currentSection, section;
         const navigation = bar(preview),
             sections = [];
+        let activeStep = 0;
         const controls = new Map();
         for (const f of sorted) {
             const label = f.label || f.name;
@@ -1228,9 +1503,10 @@ async function visualBuilder(owner) {
                 preview.append(section);
                 if (layout.value !== 'sections')
                     navigation.append(
-                        button((layout.value === 'steps' ? sections.length + ' · ' : '') + heading, () =>
-                            sections.forEach((el) => (el.hidden = el !== sectionForButton))
-                        )
+                        button((layout.value === 'steps' ? sections.length + ' · ' : '') + heading, () => {
+                            activeStep = sections.indexOf(sectionForButton);
+                            sync();
+                        })
                     );
             }
             const sectionForButton = section;
@@ -1293,21 +1569,17 @@ async function visualBuilder(owner) {
                 sync();
             })
         );
-        if (navigation.children.length > 1) navigation.firstChild.click();
-        else navigation.hidden = true;
+        navigation.hidden = navigation.children.length < 2;
         const simulation = bar(preview);
         const outcome = node('div');
         outcome.setAttribute('aria-live', 'polite');
         preview.append(outcome);
         const getControl = (name) => controls.get(fields.find((f) => f.name === name));
         function matches(rule) {
-            if (!rule.when) return true;
-            const el = getControl(rule.when);
-            const value = el?.type === 'checkbox' ? String(Number(el.checked)) : el?.value;
-            if (rule.comparison === 'is not') return value !== rule.equals;
-            if (rule.comparison === 'above') return value !== '' && Number(value) > Number(rule.equals);
-            if (rule.comparison === 'below') return value !== '' && Number(value) < Number(rule.equals);
-            return value === rule.equals;
+            return workflowMatches(rule, (key) => {
+                const el = getControl(key);
+                return el?.type === 'checkbox' ? el.checked : el?.value;
+            });
         }
         function tryRules(set) {
             const changes = [],
@@ -1318,7 +1590,7 @@ async function visualBuilder(owner) {
                     next = pass ? rule.value : rule.otherwise;
                 steps.push({
                     step: rules.indexOf(rule) + 1,
-                    test: rule.when ? [rule.when, rule.comparison || 'is', rule.equals].join(' ') : 'Always',
+                    test: workflowDescription(rule),
                     branch: pass ? 'Match' : 'Otherwise',
                     field: rule.target,
                     before: el?.type === 'checkbox' ? Number(el.checked) : el?.value,
@@ -1365,8 +1637,7 @@ async function visualBuilder(owner) {
                 if (!f.formula) return controls.get(f).value;
                 if (evaluating.has(f)) throw new Error('Circular formula');
                 evaluating.add(f);
-                const { left, op, right } = f.formula;
-                const result = screenAmount(amount(left), op, amount(right));
+                const result = evaluateFormula(f.formula, amount);
                 evaluating.delete(f);
                 return result;
             }
@@ -1390,7 +1661,15 @@ async function visualBuilder(owner) {
                 }
                 const [check, expected] = (f.requiredWhen || '').split('=');
                 const required =
-                    !!f.required || !f.nullable || !!(check && matches({ when: check, equals: expected }));
+                    !!f.required ||
+                    !f.nullable ||
+                    !!(check && matches({ when: check, equals: expected })) ||
+                    !!(
+                        f.checks?.length &&
+                        (f.combine === 'any'
+                            ? f.checks.some((c) => matches(c))
+                            : f.checks.every((c) => matches(c)))
+                    );
                 input.required = required && input.type !== 'checkbox' && !input.disabled;
                 input.setCustomValidity(input.required && !input.value ? f.errorText || 'Required' : '');
                 const [dep, test] = (f.condition || '').split('=');
@@ -1398,6 +1677,17 @@ async function visualBuilder(owner) {
                 input.parentElement.hidden =
                     !!dep &&
                     (source?.type === 'checkbox' ? String(Number(source.checked)) : source?.value) !== test;
+            }
+            if (layout.value !== 'sections') {
+                const enabled = sections.map((el) =>
+                    [...el.querySelectorAll('label')].some((label) => !label.hidden)
+                );
+                if (!enabled[activeStep]) activeStep = enabled.indexOf(true);
+                sections.forEach((section, i) => {
+                    section.hidden = i !== activeStep;
+                    navigation.children[i].hidden = !enabled[i];
+                    navigation.children[i].disabled = i === activeStep;
+                });
             }
             refreshSimulation();
         };
@@ -1460,6 +1750,7 @@ async function visualBuilder(owner) {
         validateGuide();
         const screen = {
             rules,
+            traceRules: traceRules.checked,
             pages: pageChoices(),
             reports: reports.checked,
             tableTools: tableTools.checked || reports.checked,
@@ -1539,7 +1830,8 @@ async function visualBuilder(owner) {
         paint();
     };
     group.oninput = suggest;
-    layout.onchange = view.onchange = paint;
+    layout.onchange = () => draw();
+    view.onchange = paint;
     starter.onchange = start;
     if (old) {
         suggest();

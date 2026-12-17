@@ -2,6 +2,10 @@
 
 // Keep local drafts separate from file backups. Only recover against the same saved revision.
 let flushBuilderDraft = () => {};
+const failedDrafts = new Set();
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushBuilderDraft();
+});
 // Session history stores design data only. Disk changes still use review and Backups.
 const pastDesigns = [],
     futureDesigns = [];
@@ -43,7 +47,12 @@ function builderJournal(parent, workspace, type, identity, read, restore, destin
     const entries = (k) => {
         try {
             const items = JSON.parse(localStorage.getItem(k) || '[]');
-            return Array.isArray(items) ? items : [];
+            return Array.isArray(items)
+                ? items.filter(
+                      (item) =>
+                          item && typeof item.label === 'string' && item.data && typeof item.data === 'object'
+                  )
+                : [];
         } catch {
             return [];
         }
@@ -70,7 +79,9 @@ function builderJournal(parent, workspace, type, identity, read, restore, destin
         last = JSON.stringify(read());
         schedule();
     }
-    function refresh() {
+    function refresh(preserveSelection = false) {
+        const selected =
+            preserveSelection && current === key() ? versions.selectedOptions[0]?.dataset.entry : null;
         if (current !== key()) {
             last = JSON.stringify(read());
             undo.length = redo.length = 0;
@@ -79,8 +90,15 @@ function builderJournal(parent, workspace, type, identity, read, restore, destin
         previous = JSON.stringify(read());
         const drafts = entries(current);
         versions.replaceChildren(
-            ...[...drafts, ...entries(presets)].map((item, i) => new Option(item.label, i))
+            ...[...drafts, ...entries(presets)].map((item, i) => {
+                const option = new Option(item.label, i);
+                option.dataset.entry = i < drafts.length ? 'draft:' + item.time : 'preset:' + item.label;
+                return option;
+            })
         );
+        const retained =
+            selected && Array.from(versions.options).find((option) => option.dataset.entry === selected);
+        if (retained) retained.selected = true;
         status.textContent = drafts.length
             ? 'Local drafts available · restore a version or keep editing.'
             : 'Edits autosave in this browser. Applying changes still requires review.';
@@ -89,11 +107,9 @@ function builderJournal(parent, workspace, type, identity, read, restore, destin
         if (!parent.isConnected || current !== key()) return;
         const data = read(),
             serial = JSON.stringify(data);
-        if (previous === serial) return;
-        if (!replaying && previous !== undefined) {
-            pastDesigns.push({ key: current, ...destination(), before: previous, after: serial });
-            if (pastDesigns.length > 40) pastDesigns.shift();
-            futureDesigns.length = 0;
+        if (previous === serial) {
+            failedDrafts.delete(current);
+            return;
         }
         try {
             const drafts = entries(current);
@@ -101,10 +117,18 @@ function builderJournal(parent, workspace, type, identity, read, restore, destin
             if (now - (drafts[0]?.time || 0) < 15000) drafts.shift();
             drafts.unshift({ label: new Date().toLocaleString(), time: now, data });
             localStorage.setItem(current, JSON.stringify(drafts.slice(0, 8)));
-            refresh();
+            failedDrafts.delete(current);
+            if (!replaying && previous !== undefined) {
+                pastDesigns.push({ key: current, ...destination(), before: previous, after: serial });
+                if (pastDesigns.length > 40) pastDesigns.shift();
+                futureDesigns.length = 0;
+            }
+            refresh(true);
             status.textContent = 'Draft saved locally · ' + drafts[0].label;
         } catch {
-            status.textContent = 'Browser storage full. Clear local drafts or review your changes now.';
+            failedDrafts.add(current);
+            status.textContent = 'Draft not saved. Check browser storage or review changes before leaving.';
+            message(status.textContent, true);
         }
     }
     function schedule() {
@@ -113,7 +137,8 @@ function builderJournal(parent, workspace, type, identity, read, restore, destin
         clearTimeout(timer);
         timer = setTimeout(save, 300);
     }
-    line.append(
+    actionGroup(
+        line,
         button('Restore selected', () => {
             const item = [...entries(current), ...entries(presets)][versions.selectedIndex];
             if (!item) throw new Error('Choose a draft or preset.');
@@ -128,7 +153,8 @@ function builderJournal(parent, workspace, type, identity, read, restore, destin
     );
     const tools = bar(box);
     const name = field(tools, 'Preset name');
-    tools.append(
+    actionGroup(
+        tools,
         button('Save preset', () => {
             const label = name.value.trim();
             if (!label) throw new Error('Enter a preset name.');
@@ -146,6 +172,7 @@ function builderJournal(parent, workspace, type, identity, read, restore, destin
         })
     );
     sharedDrafts(box, key, read, restore, save, schedule);
+    liveEditing(box, key, read, restore, save, schedule);
     box.append(status);
     parent.append(box);
     bar(
@@ -253,4 +280,220 @@ function importRecordScreen(db, name) {
             });
         })
     );
+}
+
+// Compare serialized definitions only. Sample responses and undo history stay local.
+function liveEditing(host, key, read, restore, save, schedule) {
+    const box = node('details'),
+        status = node('p'),
+        choices = node('div');
+    box.append(
+        node('summary', 'Live editing'),
+        node(
+            'p',
+            'Join the same builder, revision and room in another local Studio window. Joining shares the current definition. Applying files still requires review.'
+        )
+    );
+    host.append(box);
+    const controls = bar(box),
+        author = field(controls, 'Editor name'),
+        room = field(controls, 'Room name');
+    let session = null,
+        timer;
+    const team = node('div'),
+        notes = node('div'),
+        markers = node('div');
+    team.hidden = true;
+    const comment = field(team, 'Room comment');
+    const layer = field(team, 'Top-level layer or field number', '1', null, 'number');
+    layer.min = 1;
+    const versions = field(team, 'Room history', '', []);
+    bar(
+        team,
+        button('Send comment', () => {
+            if (!comment.value.trim() || new TextEncoder().encode(comment.value).length > 500)
+                throw Error('Write up to 500 bytes.');
+            session.pending.comment = comment.value;
+            comment.value = '';
+        }),
+        button('Lock item', () => {
+            const index = Number(layer.value) - 1;
+            const draft = read();
+            if (!(draft.design?.blocks || draft.fields)?.[index])
+                throw Error('Select an existing layer or field number.');
+            session.pending.lock = index;
+        }),
+        button('Unlock', () => (session.pending.lock = -1)),
+        button('Load room version', () => {
+            if (versions.value && confirm('Replace your draft and share the selected revision?'))
+                session.pending.restore = versions.value;
+        })
+    );
+    team.append(notes);
+    function surface() {
+        return document.querySelector('.artboard .viewCanvas') || panel;
+    }
+    function point(e) {
+        if (!session) return;
+        const r = surface().getBoundingClientRect();
+        session.pointer =
+            e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom
+                ? [
+                      Math.round((1000 * (e.clientX - r.left)) / r.width),
+                      Math.round((1000 * (e.clientY - r.top)) / r.height),
+                  ]
+                : null;
+    }
+    function presence(result) {
+        const selected = versions.value;
+        versions.replaceChildren(
+            ...result.history
+                .slice()
+                .reverse()
+                .map((v) => new Option(v.label, v.id))
+        );
+        if (result.history.some((v) => v.id === selected)) versions.value = selected;
+        notes.replaceChildren(...result.comments.map((c) => node('p', c)));
+        markers.replaceChildren();
+        const r = surface().getBoundingClientRect();
+        for (const m of result.members) {
+            if (m.lock != null) notes.prepend(node('strong', m.label + ' locked item ' + (m.lock + 1) + ' '));
+            if (!m.self && m.pointer) {
+                const cursor = node('span', '↖ ' + m.label);
+                cursor.style.cssText =
+                    'position:fixed;z-index:50;pointer-events:none;background:#3149be;color:white;border-radius:4px;padding:3px 7px';
+                cursor.style.left = r.left + (r.width * m.pointer[0]) / 1000 + 'px';
+                cursor.style.top = r.top + (r.height * m.pointer[1]) / 1000 + 'px';
+                markers.append(cursor);
+            }
+        }
+    }
+    function leave() {
+        clearTimeout(timer);
+        document.removeEventListener('pointermove', point);
+        markers.remove();
+        team.hidden = true;
+        if (session)
+            api('liveDraft', { ...session.request, leave: true, base: session.base }).catch(() => {});
+        session = null;
+        choices.replaceChildren();
+        status.textContent = 'Disconnected';
+        quit.disabled = true;
+        room.disabled = author.disabled = join.disabled = false;
+    }
+    function apply(remote) {
+        save();
+        restore(JSON.parse(remote));
+        schedule();
+    }
+    async function tick(state) {
+        if (session !== state) return;
+        if (!box.isConnected || state.key !== key()) {
+            leave();
+            return;
+        }
+        try {
+            const serial = JSON.stringify(read());
+            const update = serial !== state.local && !state.conflict;
+            const pending = state.pending;
+            state.pending = {};
+            const result = await api('liveDraft', {
+                ...pending,
+                pointer: state.pointer,
+                ...state.request,
+                base: state.base,
+                ...(update ? { body: serial } : {}),
+            });
+            if (session !== state) return;
+            if (state.key !== key() || !box.isConnected) {
+                leave();
+                return;
+            }
+            status.textContent = 'Connected · ' + result.people.join(', ');
+            presence(result);
+            if (result.blocked)
+                status.textContent += ' · Change held by ' + result.blocked + '’s lock. Waiting for release.';
+            if (result.accepted) {
+                state.base = result.revision;
+                state.local = serial;
+            } else if (result.body) {
+                const local = JSON.stringify(read());
+                if (local === result.body) {
+                    state.local = local;
+                    state.base = result.revision;
+                    state.conflict = false;
+                    choices.replaceChildren();
+                } else if (local === state.local && !state.conflict) {
+                    const focus = document.activeElement;
+                    if (
+                        !focus?.matches('input,select,textarea') &&
+                        !document.querySelector('.viewCanvas')?.shadowRoot?.querySelector('[contenteditable]')
+                    ) {
+                        apply(result.body);
+                        state.local = JSON.stringify(read());
+                        state.base = result.revision;
+                    } else status.textContent += ' · Update pending until editing finishes';
+                } else {
+                    state.conflict = true;
+                    status.textContent += ' · Different edits detected. Synchronization paused.';
+                    choices.replaceChildren(
+                        button('Use shared draft', () => {
+                            apply(result.body);
+                            state.local = JSON.stringify(read());
+                            state.base = result.revision;
+                            state.conflict = false;
+                            choices.replaceChildren();
+                        }),
+                        button('Publish my draft', () => {
+                            if (!confirm('Replace the shared draft with this local version?')) return;
+                            state.base = result.revision;
+                            state.local = null;
+                            state.conflict = false;
+                            choices.replaceChildren();
+                        }),
+                        button('Download my draft', () => downloadData('local-draft.json', read()))
+                    );
+                }
+            } else if (!result.revision) {
+                state.base = '';
+                state.local = null;
+                state.conflict = false;
+                choices.replaceChildren();
+            }
+            if (result.restore && !state.conflict && !result.blocked && serial === JSON.stringify(read())) {
+                apply(result.restore);
+                state.local = null;
+            }
+        } catch (e) {
+            leave();
+            status.textContent = e.message;
+            return;
+        }
+        if (session === state) timer = setTimeout(() => tick(state), 1200);
+    }
+    const join = button('Join room', () => {
+        if (!author.value.trim() || !room.value.trim()) throw Error('Enter your name and a room name.');
+        const id = key();
+        document.addEventListener('pointermove', point);
+        document.body.append(markers);
+        team.hidden = false;
+        session = {
+            pending: {},
+            request: {
+                scope: JSON.stringify([id, room.value.trim()]),
+                client: crypto.randomUUID(),
+                label: author.value.trim(),
+            },
+            key: id,
+            base: '',
+            local: null,
+        };
+        author.disabled = room.disabled = join.disabled = true;
+        quit.disabled = false;
+        tick(session);
+    });
+    const quit = button('Leave room', leave);
+    quit.disabled = true;
+    actionGroup(controls, join, quit);
+    box.append(status, choices, team);
 }

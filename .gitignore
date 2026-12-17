@@ -32,6 +32,9 @@
 # Local overrides
 /.env
 /.env.local
+/.env.testing
+/.env.staging
+/.env.production
 /phpunit.xml.local
 /phpstan.neon.local
 

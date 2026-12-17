@@ -62,7 +62,10 @@ function layerPosition(el, b, remember, commit) {
         e.preventDefault();
         const rect = el.parentElement.getBoundingClientRect();
         const start = [e.clientX, e.clientY],
-            before = [(100 * el.offsetLeft) / rect.width, (100 * el.offsetTop) / rect.height];
+            before = [
+                (100 * el.offsetLeft) / el.parentElement.clientWidth,
+                (100 * el.offsetTop) / el.parentElement.clientHeight,
+            ];
         let changed = false;
         el.setPointerCapture(e.pointerId);
         el.onpointermove = (m) => {
@@ -87,13 +90,18 @@ async function mediaManager() {
     const { media } = await api('viewLibrary');
     const row = bar(box);
     const existing = field(row, 'Library image', '', ['', ...media.filter((p) => !p.endsWith('.svg'))]);
-    const search = field(row,'Filter assets');
-    search.oninput=()=>{
-        const options=media.filter(path=>!path.endsWith('.svg') && path.toLowerCase().includes(search.value.toLowerCase()));
-        existing.replaceChildren(new Option('Choose an image',''),...options.map(path=>new Option(path,path)));
+    const search = field(row, 'Filter assets');
+    search.oninput = () => {
+        const options = media.filter(
+            (path) => !path.endsWith('.svg') && path.toLowerCase().includes(search.value.toLowerCase())
+        );
+        existing.replaceChildren(
+            new Option('Choose an image', ''),
+            ...options.map((path) => new Option(path, path))
+        );
         existing.dispatchEvent(new Event('change'));
     };
-    row.append(button('Download asset inventory',()=>downloadData('assets.json',media)));
+    row.append(button('Download asset inventory', () => downloadData('assets.json', media)));
     const upload = field(row, 'New image', '', null, 'file');
     upload.accept = 'image/png,image/jpeg,image/webp';
     const name = field(row, 'Save under /assets/core/studio/', 'gallery/photo.webp');
@@ -183,7 +191,7 @@ async function mediaManager() {
     };
     bar(
         box,
-        button('Save optimized copy', () => save(false)),
+        primaryButton('Save optimized copy', () => save(false)),
         button('Move original', () => save(true))
     );
     box.append(
@@ -337,16 +345,46 @@ function runtimePanel(box, path) {
     frame.style.cssText = 'height:460px;width:100%;border:0;background:white';
     width.onchange = () =>
         (frame.style.maxWidth = { Desktop: '100%', Tablet: '768px', Mobile: '375px' }[width.value]);
-    const render = async () => {
+    const runs = node('details'),
+        recent = node('div');
+    runs.append(
+        node('summary', 'Recent requests'),
+        recent,
+        button('Clear requests', () => recent.replaceChildren())
+    );
+    box.append(runs);
+    const render = async (debug = false) => {
         if (busy) return;
         busy = true;
+        const url = path.value;
         try {
             const response = await api('request', {
                 confirm: 'request',
                 method: 'GET',
                 path: path.value,
+                debug: debug ? 'local-ide' : '',
                 html: true,
             });
+            if (!watch.checked || debug) {
+                recent.prepend(
+                    button(
+                        (debug ? 'Debug ' : 'GET ') +
+                            url +
+                            ' · ' +
+                            response.status +
+                            ' · ' +
+                            response.ms +
+                            ' ms',
+                        () => {
+                            if (busy) return;
+                            stop();
+                            path.value = url;
+                            return render(debug);
+                        }
+                    )
+                );
+                if (recent.childElementCount > 12) recent.lastChild.remove();
+            }
             output.replaceChildren(
                 node('h2', response.status + ' · ' + response.ms + ' ms · ' + response.type)
             );
@@ -363,7 +401,37 @@ function runtimePanel(box, path) {
             busy = false;
         }
     };
-    row.append(button('Render guest GET', render));
+    actionGroup(
+        row,
+        button('Render guest GET', () => render()),
+        button('Debug guest GET', () => {
+            stop();
+            return render(true);
+        })
+    );
+    const debugging = node('details');
+    debugging.append(
+        node('summary', 'PHP breakpoints'),
+        node(
+            'p',
+            'Enable Xdebug 3 in CLI PHP. Set breakpoints in a local IDE and start listening on 127.0.0.1 port 9003. Debug guest GET pauses at matching breakpoints for up to 180 seconds. Debug time includes pauses.'
+        ),
+        button('Download VS Code debug configuration', () =>
+            downloadData('launch.json', {
+                version: '0.2.0',
+                configurations: [
+                    {
+                        type: 'php',
+                        request: 'launch',
+                        name: 'Studio guest GET',
+                        hostname: '127.0.0.1',
+                        port: 9003,
+                    },
+                ],
+            })
+        )
+    );
+    box.append(debugging);
     box.append(
         node(
             'p',
@@ -423,7 +491,22 @@ async function integrationBuilder() {
     box.append(mapping);
     let inputs;
     const preview = node('pre');
+    const envelope = field(box, 'Success envelope (optional)');
+    const wrap = (value) => (envelope.value ? { [envelope.value]: value } : value);
     const responseKey = field(box, 'Returned ID key', 'id');
+    const backend = node('details');
+    backend.append(node('summary', 'Controller and service action'));
+    box.append(backend);
+    const service = field(backend, 'Generate a service method', false, null, 'checkbox');
+    const transaction = field(backend, 'Wrap database writes in a transaction', false, null, 'checkbox');
+    const execution = node('p');
+    backend.append(
+        execution,
+        node(
+            'p',
+            'Transactions cover the default database connection. External workflow effects cannot be rolled back.'
+        )
+    );
     const responsePreview = node('pre');
     const getMap = () =>
         Object.fromEntries(inputs.filter((x) => x.include.checked).map((x) => [x.name, x.alias.value]));
@@ -431,11 +514,23 @@ async function integrationBuilder() {
         const example = Object.fromEntries(
             Object.entries(getMap()).map(([key, name]) => [name, key === 'id' ? 1 : 'Example ' + key])
         );
-        preview.textContent = JSON.stringify(verb.value === 'GET' ? [example] : example, null, 2);
+        preview.textContent = JSON.stringify(verb.value === 'GET' ? wrap([example]) : example, null, 2);
         const read = verb.value === 'GET';
         responseKey.parentElement.hidden = responsePreview.hidden = read;
+        transaction.parentElement.hidden = read;
+        service.disabled = !read && transaction.checked;
+        execution.textContent =
+            handler.value +
+            ' → ' +
+            (service.checked || service.disabled
+                ? handler.value +
+                  'Service.' +
+                  { GET: 'listing', POST: 'create', PUT: 'update' }[verb.value] +
+                  ' → '
+                : '') +
+            'Records → JSON';
         responsePreview.textContent =
-            'Success response\n' + JSON.stringify({ [responseKey.value]: 1 }, null, 2);
+            'Success response\n' + JSON.stringify(wrap({ [responseKey.value]: 1 }), null, 2);
     };
     const render = () => {
         const src = sources[module.value];
@@ -452,24 +547,107 @@ async function integrationBuilder() {
         refresh();
     };
     module.onchange = verb.onchange = render;
-    responseKey.oninput = mapping.oninput = refresh;
+    service.onchange =
+        transaction.onchange =
+        handler.oninput =
+        envelope.oninput =
+        responseKey.oninput =
+        mapping.oninput =
+            refresh;
     render();
-    box.append(
-        node('h3', 'Example JSON'),
-        preview,
-        responsePreview,
-        button('Review endpoint', () =>
-            generate({
-                module: module.value,
-                kind: 'mappedApi',
-                method: verb.value,
-                path: path.value,
-                rate: rate.value,
-                handler: handler.value,
-                mapping: getMap(),
-                responseKey: responseKey.value,
-            })
-        ),
+    const endpoint = () => ({
+        module: module.value,
+        kind: 'mappedApi',
+        service: service.checked,
+        transaction: verb.value !== 'GET' && transaction.checked,
+        method: verb.value,
+        path: path.value,
+        rate: rate.value,
+        handler: handler.value,
+        mapping: getMap(),
+        responseKey: responseKey.value,
+        envelope: envelope.value,
+    });
+    const tester = node('details');
+    tester.append(
+        node('summary', 'Test mapping offline'),
+        node(
+            'p',
+            'Simulates access and JSON keys only. GET expects an array of source records. Writes expect an API request object and use a sample ID. No records are saved.'
+        )
+    );
+    const actor = field(tester, 'Simulated access', 'Allowed', ['Guest', 'Denied', 'Allowed']);
+    const sample = node('textarea'),
+        result = node('pre');
+    sample.setAttribute('aria-label', 'Mapping sample');
+    const resetSample = () => {
+        sample.value =
+            verb.value === 'GET'
+                ? JSON.stringify(
+                      [
+                          Object.fromEntries(
+                              Object.keys(getMap()).map((k) => [k, k === 'id' ? 1 : 'Example ' + k])
+                          ),
+                      ],
+                      null,
+                      2
+                  )
+                : preview.textContent;
+        result.textContent = '';
+    };
+    resetSample();
+    tester.ontoggle = () => {
+        if (tester.open && !sample.value) resetSample();
+    };
+    verb.addEventListener('change', resetSample);
+    module.addEventListener('change', resetSample);
+    tester.append(sample);
+    bar(
+        tester,
+        button('Load example', resetSample),
+        primaryButton('Test mapping', () => {
+            const show = (status, out) =>
+                (result.textContent = status + ' · ' + JSON.stringify(out, null, 2));
+            if (actor.value !== 'Allowed') return show(actor.value === 'Guest' ? 401 : 403, actor.value);
+            const map = Object.entries(getMap()),
+                aliases = Object.values(getMap());
+            const object = (v) => v && typeof v === 'object' && !Array.isArray(v);
+            try {
+                if (!map.length || new Set(aliases).size !== aliases.length || aliases.some((k) => !k))
+                    throw Error('Choose unique keys');
+                const data = JSON.parse(sample.value);
+                if (verb.value === 'GET') {
+                    if (!Array.isArray(data) || !data.every(object)) throw Error('Expected source records');
+                    return show(
+                        200,
+                        wrap(
+                            data.map((row) =>
+                                Object.fromEntries(
+                                    map.map(([k, a]) => [a, Object.hasOwn(row, k) ? row[k] : null])
+                                )
+                            )
+                        )
+                    );
+                }
+                if (!object(data) || Object.keys(data).some((k) => !aliases.includes(k)))
+                    throw Error('Expected mapped JSON fields');
+                show(200, {
+                    body: Object.fromEntries(
+                        map.filter(([, a]) => Object.hasOwn(data, a)).map(([k, a]) => [k, data[a]])
+                    ),
+                    response: wrap({ [responseKey.value]: 1 }),
+                });
+            } catch (e) {
+                show(422, e.message);
+            }
+        })
+    );
+    tester.append(result);
+    box.append(tester, node('h3', 'Example JSON'), preview, responsePreview);
+    bar(
+        box,
+        primaryButton('Review endpoint', () => generate(endpoint())),
+        button('Download OpenAPI', () => exportEndpoint(endpoint(), sources[module.value])),
         button('Test in API client', () =>
             tool('API client', {
                 path: path.value + (verb.value === 'PUT' ? '?id=1' : ''),
@@ -518,7 +696,7 @@ function reportBuilder(sources) {
     const email = field(line, 'Report email (optional)');
     box.append(
         describe,
-        button('Review scheduled job', () =>
+        primaryButton('Review scheduled job', () =>
             generate({
                 kind: 'scheduleReport',
                 module: module.value,
@@ -531,4 +709,64 @@ function reportBuilder(sources) {
             })
         )
     );
+}
+
+// Describe a mapped route before generation, using the same validation as Review endpoint.
+async function exportEndpoint(plan, source) {
+    await api('generate', plan);
+    const read = plan.method === 'GET';
+    const properties = Object.fromEntries(
+        Object.entries(plan.mapping).map(([field, alias]) => {
+            const type = field === 'id' ? 'bigInteger' : source.columns[field];
+            const options =
+                type === 'decimal'
+                    ? { type: ['string', 'number', 'null'] }
+                    : ['integer', 'bigInteger'].includes(type)
+                      ? { type: ['integer', 'string', 'null'] }
+                      : type === 'boolean'
+                        ? { type: ['boolean', 'integer', 'string', 'null'] }
+                        : { type: ['string', 'null'] };
+            return [alias, { ...options, description: field + ' (' + type + ')' }];
+        })
+    );
+    const record = { type: 'object', properties, additionalProperties: false };
+    const response = read
+        ? { type: 'array', items: record }
+        : { type: 'object', properties: { [plan.responseKey]: { type: ['string', 'integer'] } } };
+    const json = (schema) => ({ 'application/json': { schema } });
+    const operation = {
+        operationId: plan.handler,
+        description:
+            'Requires sign-in and record permissions. Use application CSRF protection for writes. Rate limit ' +
+            plan.rate +
+            '.',
+        parameters: (read ? ['page', 'q', 'id'] : plan.method === 'PUT' ? ['id'] : []).map((name) => ({
+            name,
+            in: 'query',
+            required: plan.method === 'PUT',
+            schema: { type: name === 'q' ? 'string' : 'integer' },
+        })),
+        responses: {
+            200: {
+                description: 'Success',
+                content: json(
+                    plan.envelope
+                        ? {
+                              type: 'object',
+                              required: [plan.envelope],
+                              properties: { [plan.envelope]: response },
+                          }
+                        : response
+                ),
+            },
+            403: { description: 'Permission denied' },
+            422: { description: 'Invalid record or mapping' },
+        },
+    };
+    if (!read) operation.requestBody = { required: true, content: json(record) };
+    downloadData(plan.handler + '.openapi.json', {
+        openapi: '3.1.0',
+        info: { title: plan.module + ' · ' + plan.handler, version: '1.0.0' },
+        paths: { [plan.path]: { [plan.method.toLowerCase()]: operation } },
+    });
 }

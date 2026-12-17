@@ -13,6 +13,592 @@ final class StudioTest extends TestCase
 {
     private string $root;
     private Studio $studio;
+    public function test_config_change_set_history_and_rollback_are_revision_checked(): void
+    {
+        mkdir("$this->root/config");
+        $call = fn(array $params) => $this->studio->handle(['action'=>'configManager']+$params);
+        $plan = ['operation'=>'changeSet'];
+        foreach (['a.php','b.php'] as $file) {
+            file_put_contents("$this->root/config/$file", "<?php return ['size'=>5,'secret'=>'hidden-private'];");
+            $plan['plans'][] = ['file'=>$file,'revision'=>$call(['file'=>$file])['revision'],
+                'steps'=>[['operation'=>'set','path'=>['size'],'type'=>'integer','value'=>'9']]];
+        }
+        $preview = $call($plan);
+        self::assertSame(['a.php','b.php'], array_column($preview['diff'],'file'));
+        $a = "$this->root/config/a.php";
+        $b = "$this->root/config/b.php";
+        $old = file_get_contents($b);
+        file_put_contents($b,$old.' ');
+        try {
+            $call($plan+$preview);
+            self::fail('Stale second file was accepted');
+        } catch (RuntimeException $error) {
+            self::assertSame($old,file_get_contents($a));
+        }
+        file_put_contents($b,$old);
+        $saved = $call($plan+$preview);
+        self::assertSame(9,(require $a)['size']);
+        self::assertSame(9,(require $b)['size']);
+        $audit = $call(['operation'=>'timeline']);
+        self::assertSame(['config/a.php','config/b.php'],$audit['events'][0]['files']);
+        self::assertTrue($audit['events'][0]['reversible']);
+        $journal = "$this->root/system/Backups/studio-history/".$saved['id'].'.json';
+        self::assertStringNotContainsString('hidden-private', file_get_contents($journal));
+        self::assertSame(0600,fileperms($journal)&0777);
+        $undo = ['operation'=>'rollback','id'=>$saved['id']];
+        $review = $call($undo);
+        file_put_contents($b,$old);
+        try {
+            $call($undo+$review);
+            self::fail('Intervening external edit accepted');
+        } catch (RuntimeException $error) {
+            self::assertSame(9,(require $a)['size']);
+        }
+        file_put_contents($b,file_get_contents($a));
+        $call($undo+$review);
+        self::assertSame($old,file_get_contents($a));
+        self::assertSame($old,file_get_contents($b));
+        self::assertSame(2,$call(['operation'=>'timeline'])['count']);
+        file_put_contents("$this->root/system/Backups/studio-config/".$saved['backup'],'invalid');
+        $this->expectExceptionMessage('Backup changed');
+        $call($undo);
+    }
+
+    public function test_config_late_write_failure_reverts_first_file(): void
+    {
+        $call = fn(array $params) => $this->studio->handle(['action'=>'configManager']+$params);
+        mkdir("$this->root/config/locked",0700,true);
+        $plan = ['operation'=>'changeSet'];
+        $source = "<?php return ['size'=>1];";
+        foreach (['main.php','locked/second.php'] as $file) {
+            file_put_contents("$this->root/config/$file",$source);
+            $plan['plans'][] = ['file'=>$file,'revision'=>$call(['file'=>$file])['revision'],
+                'steps'=>[['operation'=>'set','path'=>['size'],'type'=>'integer','value'=>'7']]];
+        }
+        $review = $call($plan);
+        $dir = "$this->root/config/locked";
+        chmod($dir,0500);
+        try {
+            if (is_writable($dir)) self::markTestSkipped('Requires unprivileged file permissions.');
+            set_error_handler(static function () {throw new RuntimeException('Filesystem write rejected');});
+            try {
+                $call($plan+$review);
+                self::fail('Expected a failed write.');
+            } catch (RuntimeException $error) {
+                self::assertSame($source,file_get_contents("$this->root/config/main.php"));
+                self::assertSame($source,file_get_contents("$dir/second.php"));
+                self::assertSame(0,$call(['operation'=>'timeline'])['count']);
+            } finally {
+                restore_error_handler();
+            }
+        } finally {
+            chmod($dir,0700);
+        }
+    }
+
+    public function test_config_typed_fallbacks_and_static_analysis(): void
+    {
+        mkdir("$this->root/config");
+        $path = "$this->root/config/shop.php";
+        file_put_contents($path,"<?php return ['limit'=>3,'tax'=>true,'formats'=>[], 'other'=>1, 'unused'=>1];");
+        file_put_contents("$this->root/modules/test.php","<?php config('shop.other');");
+        file_put_contents("$this->root/config/duplicate.php","<?php return ['n'=>1,'n'=>2];");
+        $call = fn(array $params) => $this->studio->handle(['action'=>'configManager']+$params);
+        foreach (['limit'=>['integer','7'],'tax'=>['boolean','false'],'other'=>['string','hidden-fallback']] as $key=>[$type,$fallback]) {
+            $plan = ['operation'=>'bind','file'=>'shop.php','revision'=>$call(['file'=>'shop.php'])['revision'],
+                'path'=>[$key],'variable'=>'STUDIO_TEST_'.strtoupper($key),'type'=>$type,'fallback'=>$fallback];
+            $call($plan+$call($plan));
+        }
+        $data = $call(['file'=>'shop.php']);
+        self::assertTrue($data['rows'][1]['binding']['fallback']);
+        self::assertStringNotContainsString('hidden-fallback',json_encode($data));
+        self::assertStringContainsString("::int('STUDIO_TEST_LIMIT', 7)",file_get_contents($path));
+        $check = $call(['operation'=>'health']);
+        self::assertStringContainsString('Duplicate key',json_encode($check['issues']));
+        self::assertSame('Uses fallback',$check['dependencies'][0]['status']);
+        self::assertContains('shop.unused',array_column($check['unused'],'path'));
+        self::assertNotContains('shop.other',array_column($check['unused'],'path'));
+    }
+
+    public function test_config_project_profiles_dependencies_and_computed_branches(): void
+    {
+        $config = "$this->root/config";
+        mkdir($config);
+        file_put_contents("$this->root/.env","TOKEN=masked-current\n");
+        file_put_contents("$this->root/.env.production","TOKEN=masked-profile\nAPP_ENV=production\n");
+        file_put_contents("$config/app.php", <<<'CODE'
+<?php
+throw new Exception('must never run');
+return getenv('MODE') ? ['debug'=>true, 'name'=>'test'] : ['debug'=>false,'name'=>'real'];
+CODE);
+        file_put_contents("$config/cache.php", <<<'CODE'
+<?php
+return array_replace($base, ['label'=>config('app.name'), 'key'=>Env::string('TOKEN'), 'ttl'=>1]);
+CODE);
+        $call = fn(array $params) => $this->studio->handle(['action'=>'configManager']+$params);
+        $check = $call(['operation'=>'health','profile'=>'production']);
+        self::assertCount(3,$check['dependencies']);
+        self::assertStringContainsString('Missing or empty',json_encode($check));
+        self::assertStringContainsString('Turn off debug',json_encode($check));
+        self::assertStringNotContainsString('masked-',json_encode($check));
+        $op = ['operation'=>'switchProfile','profile'=>'production','mode'=>'activate'];
+        $review = $call($op);
+        self::assertStringNotContainsString('masked-',json_encode($review));
+        $call($op+$review);
+        self::assertTrue($call(['operation'=>'profiles'])['profiles']['production']['same']);
+        self::assertSame(0600,fileperms("$this->root/.env") & 0777);
+        $choose = ['file'=>'app.php','branch'=>'Otherwise'];
+        $data = $call($choose);
+        self::assertSame(['If true','Otherwise'],$data['branches']);
+        $change = $choose+['operation'=>'set','path'=>['name'],'type'=>'string','value'=>'live','revision'=>$data['revision']];
+        $call($change+$call($change));
+        self::assertStringContainsString("'name'=>'test'",file_get_contents("$config/app.php"));
+        self::assertStringContainsString("'name'=>'live'",file_get_contents("$config/app.php"));
+        $change = ['file'=>'cache.php','operation'=>'rewriteReference','from'=>'app.name','to'=>'app.title',
+            'revision'=>$call(['file'=>'cache.php'])['revision']];
+        $call($change+$call($change));
+        self::assertStringContainsString("config('app.title')",file_get_contents("$config/cache.php"));
+        self::assertStringContainsString('Unresolved',json_encode($call(['operation'=>'health'])));
+        file_put_contents("$config/extra.php","<?php if (true) {return ['n'=>1];} else {return ['n'=>2];}");
+        self::assertSame('2',$call(['file'=>'extra.php','branch'=>'Otherwise'])['rows'][1]['value']);
+    }
+
+    public function test_config_project_snapshots_bundle_and_probe(): void
+    {
+        $config = "$this->root/config";
+        mkdir($config);
+        file_put_contents("$config/database.php","<?php return ['connections'=>['test'=>['dsn'=>'sqlite::memory:','password'=>'masked-secret']]];");
+        $call = fn(array $params) => $this->studio->handle(['action'=>'configManager']+$params);
+        $save = fn(array $params) => $call($params+$call($params));
+        $result = $call(['operation'=>'probe','revision'=>$call(['file'=>'database.php'])['revision'],'connection'=>'test']);
+        self::assertSame('sqlite',$result['driver']);
+        $pdo = new PDO("sqlite:$this->root/check.db");
+        $pdo->exec('CREATE TABLE sample (id INTEGER)');
+        unset($pdo);
+        $original = hash_file('sha256',"$this->root/check.db");
+        file_put_contents("$config/database.php","<?php return ['connections'=>['test'=>['dsn'=>'sqlite:check.db','password'=>'masked-secret']]];");
+        $probe = ['operation'=>'probe','revision'=>$call(['file'=>'database.php'])['revision'],'connection'=>'test'];
+        self::assertSame('sqlite',$call($probe)['driver']);
+        self::assertSame($original,hash_file('sha256',"$this->root/check.db"));
+        $save(['file'=>'app.php','operation'=>'createBatch','steps'=>[
+            ['operation'=>'add','path'=>[],'key'=>'name','type'=>'string','value'=>'original'],
+            ['operation'=>'add','path'=>[],'key'=>'debug','type'=>'boolean','value'=>'true'],
+        ]]);
+        $bundle = $call(['operation'=>'bundle']);
+        self::assertStringNotContainsString('masked-secret',json_encode($bundle));
+        $save(['operation'=>'createImport','file'=>'team/copy.php','entries'=>$bundle['configs']['app.php']]);
+        self::assertSame('original',(require "$config/team/copy.php")['name']);
+        $id = $call(['operation'=>'snapshot'])['id'];
+        self::assertCount(3,$call(['operation'=>'catalog'])['snapshots'][$id]);
+        $plan = ['snapshot'=>$id,'file'=>'app.php'];
+        self::assertCount(2,$call($plan+['operation'=>'snapshotRows'])['entries']);
+        file_put_contents("$config/app.php","<?php return ['name'=>'new','debug'=>false];");
+        $save($plan+['operation'=>'snapshotRestore','paths'=>[['name']],'revision'=>$call(['file'=>'app.php'])['revision']]);
+        self::assertSame(['name'=>'original','debug'=>false],require "$config/app.php");
+        unlink("$config/app.php");
+        $save($plan+['operation'=>'recover']);
+        self::assertTrue((require "$config/app.php")['debug']);
+        $this->expectException(RuntimeException::class);
+        $call(['operation'=>'snapshotRows','file'=>'app.php','snapshot'=>'../outside']);
+    }
+
+    public function test_config_project_refuses_stale_profile_and_modified_snapshot(): void
+    {
+        mkdir("$this->root/config");
+        file_put_contents("$this->root/config/app.php","<?php return ['name'=>'first'];");
+        file_put_contents("$this->root/.env","APP_ENV=local");
+        file_put_contents("$this->root/.env.staging","APP_ENV=staging");
+        $call = fn(array $params) => $this->studio->handle(['action'=>'configManager']+$params);
+        $plan = ['operation'=>'switchProfile','profile'=>'staging','mode'=>'activate'];
+        $review = $call($plan);
+        file_put_contents("$this->root/.env.staging","APP_ENV=changed");
+        try {
+            $call($plan+$review);
+            self::fail('Stale profile review accepted');
+        } catch (RuntimeException $error) {
+            self::assertSame('APP_ENV=local',file_get_contents("$this->root/.env"));
+        }
+        $id = $call(['operation'=>'snapshot'])['id'];
+        $backup = "$this->root/system/Backups/studio-snapshots/$id/".hash('sha256','app.php').'.bak';
+        self::assertSame(0600,fileperms($backup) & 0777);
+        file_put_contents($backup,'<?php return [];');
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('missing or modified');
+        $call(['operation'=>'snapshotRows','snapshot'=>$id,'file'=>'app.php']);
+    }
+
+    public function test_config_masked_replacement_binding_and_source_round_trip(): void
+    {
+        mkdir("$this->root/config");
+        $path = "$this->root/config/database.php";
+        $source = <<<'CODE'
+<?php
+throw new Exception('Do not execute');
+return [
+    'default' => 'main', // sensitive-comment
+    'connections'=>['main'=>['password'=>'sensitive-old', 'dsn'=>'mysql:host=hidden']],
+    'computed' => getenv('sensitive-name'),
+];
+CODE;
+        file_put_contents($path,$source);
+        $base = ['action'=>'configManager','file'=>'database.php'];
+        $call = fn(array $op=[]) => $this->studio->handle($base+$op);
+        $read = fn() => $call(['operation'=>'source','revision'=>$call()['revision']])['source'];
+        $save = function(array $op) use ($call) {
+            $op['revision'] = $call()['revision'];
+            $plan = $call($op);
+            self::assertStringNotContainsString('sensitive-', json_encode($plan));
+            self::assertStringNotContainsString('mysql:host',json_encode($plan));
+            return $call($op+$plan);
+        };
+        $editor = $read();
+        self::assertStringNotContainsString('sensitive-', $editor);
+        self::assertStringNotContainsString('mysql:host', $editor);
+        $save(['operation'=>'saveSource','source'=>str_replace("'default' => 'main'", "'default' => 'report'", $editor)]);
+        self::assertSame(str_replace("'default' => 'main'", "'default' => 'report'", $source),file_get_contents($path));
+        $password = ['connections','main','password'];
+        $step = ['operation'=>'replaceProtected','path'=>$password,'value'=>"sensitive-'new"];
+        $review = $call($step+['revision'=>$call()['revision']]);
+        self::assertSame($password, $review['diff'][0]['path']);
+        $save($step);
+        self::assertStringContainsString("sensitive-\\'new",file_get_contents($path));
+        $save(['operation'=>'bind','path'=>$password,'type'=>'string','variable'=>'DB_PASSWORD']);
+        self::assertStringContainsString("Env::string('DB_PASSWORD')",file_get_contents($path));
+        $save(['operation'=>'expression','path'=>['computed'],'value'=>"__DIR__ . '/runtime'"]);
+        self::assertStringContainsString("__DIR__ . '/runtime'",file_get_contents($path));
+        $save(['operation'=>'batch','steps'=>[
+            ['operation'=>'add','path'=>['connections'],'key'=>'report','type'=>'array','value'=>''],
+            ['operation'=>'replaceProtected','path'=>['connections','report','dsn'],'value'=>'sqlite::memory:'],
+            ['operation'=>'replaceProtected','path'=>['connections','report','username'],'value'=>'sensitive-user'],
+        ]]);
+        self::assertStringNotContainsString('sensitive-',json_encode($call()));
+        $saved = file_get_contents($path);
+        foreach ([
+            ['operation'=>'saveSource','source'=>str_replace("'password'", "'public'", $read())],
+            ['operation'=>'saveSource','source'=>"<?php return [;"],
+            ['operation'=>'expression','path'=>['computed'],'value'=>'1,2'],
+            ['operation'=>'replaceProtected','path'=>$password,'value'=>'overwrite','createOnly'=>true],
+            ['operation'=>'bind','path'=>$password,'variable'=>'bad name'],
+            ['operation'=>'import','entries'=>[['path'=>$password,'type'=>'string','value'=>'overwrite']]],
+            ['operation'=>'replaceProtected','path'=>$password,'value'=>'x','apply'=>$review['apply']],
+        ] as $invalid) {
+            try {
+                $call($invalid+['revision'=>$call()['revision']]);
+                self::fail('Expected invalid or stale change to fail');
+            } catch (RuntimeException|InvalidArgumentException $expected) {
+                self::assertSame($saved,file_get_contents($path));
+            }
+        }
+    }
+
+    public function test_config_tree_transfer_usages_and_schema_help(): void
+    {
+        mkdir("$this->root/config");
+        $path = "$this->root/config/shop.php";
+        file_put_contents($path,"<?php return ['old'=>['count'=>2], 'items'=>['x','y']];");
+        $base = ['action'=>'configManager','file'=>'shop.php'];
+        $call = fn(array $op=[])=>$this->studio->handle($base+$op);
+        $save = function(array $op) use ($call) {
+            $op['revision'] = $call()['revision'];
+            return $call($op+$call($op));
+        };
+        $save(['operation'=>'duplicate','path'=>['old'],'key'=>'billing']);
+        $save(['operation'=>'rename','path'=>['billing'],'key'=>'sales']);
+        $save(['operation'=>'up','path'=>['sales']]);
+        self::assertSame(['old','sales','items'],array_keys(require $path));
+        $save(['operation'=>'down','path'=>['items','0']]);
+        $save(['operation'=>'remove','path'=>['old']]);
+        $save(['operation'=>'import','entries'=>[
+            ['path'=>['sales','count'],'type'=>'integer','value'=>'5'],
+            ['path'=>['sales','tax'],'type'=>'array'],
+            ['path'=>['sales','tax','include'],'type'=>'boolean','value'=>'true']
+        ]]);
+        self::assertSame(['sales'=>['count'=>5,'tax'=>['include'=>true]],'items'=>['y','x']],require $path);
+        $save(['operation'=>'saveSchema','rules'=>['sales.count'=>['type'=>'integer','max'=>8,'help'=>'Limit']]]);
+        self::assertSame('Limit',$call()['rules']['sales.count']['help']);
+        file_put_contents("$this->root/modules/Report.php", "<?php\n\$config->get('shop.sales.count');");
+        $uses = $call(['operation'=>'usages','path'=>['sales']]);
+        self::assertSame([['file'=>'modules/Report.php','line'=>2]],$uses['matches']);
+        $this->expectExceptionMessage('out of range');
+        $save(['operation'=>'set','path'=>['sales','count'],'type'=>'integer','value'=>'9']);
+    }
+
+    public function test_nested_config_schema_batch_history_and_cache(): void
+    {
+        $base = ['action' => 'configManager','file' => 'sales/prices.php'];
+        $save = fn($plan) => $this->studio->handle($plan + $this->studio->handle($plan));
+        $save($base + ['operation' => 'create']);
+        $dir = "$this->root/config/sales";
+        $first = $this->studio->handle($base);
+        $save($base + ['operation' => 'add','path' => [],'key' => 'price','type' => 'integer','value' => '10','revision' => $first['revision']]);
+        $version = $this->studio->handle($base);
+        $batch = $base + ['operation' => 'batch','revision' => $version['revision'],'steps' => [
+            ['operation' => 'duplicate','path' => ['price'],'key' => 'sale'],
+            ['operation' => 'rename','path' => ['price'],'key' => 'retail'],
+            ['operation' => 'set','path' => ['sale'],'type' => 'integer','value' => '5'],
+        ]];
+        $backup = $save($batch)['backup'];
+        self::assertSame(['retail' => 10,'sale' => 5], require "$dir/prices.php");
+        $data = $this->studio->handle($base);
+        self::assertContains($backup, $data['history']);
+        $save($base + ['operation' => 'schema','revision' => $data['revision']]);
+        self::assertTrue($this->studio->handle($base)['schema']);
+        file_put_contents("$dir/prices.schema.json", '{"sale":{"type":"integer","min":6}}');
+        self::assertNotEmpty($this->studio->handle($base)['errors']);
+        self::assertFalse($this->studio->handle(['action' => 'projectReadiness'])['ready']);
+        $restore = $base + ['revision' => $data['revision'],'operation' => 'restore','backup' => $backup];
+        try {
+            $save($restore);
+            self::fail('Missing required value');
+        } catch (RuntimeException $error) {
+            self::assertStringContainsString('sale is missing', $error->getMessage());
+        }
+        file_put_contents("$dir/prices.schema.json", '{"price":{"type":"integer","min":6}}');
+        self::assertNotEmpty($this->studio->handle($restore)['diff']);
+        $save($restore);
+        self::assertSame(['price' => 10], require "$dir/prices.php");
+        self::assertTrue($this->studio->handle(['action' => 'projectReadiness'])['ready']);
+        mkdir("$this->root/system/Cache");
+        file_put_contents("$this->root/system/Cache/config.php", 'example');
+        touch("$this->root/system/Cache/config.php", time() - 120);
+        self::assertTrue($this->studio->handle(['action' => 'configManager'])['stale']);
+        $this->studio->handle(['action' => 'configManager','operation' => 'clearCache']);
+        self::assertFileDoesNotExist("$this->root/system/Cache/config.php");
+    }
+
+    public function test_environment_comparison_keeps_values_private(): void
+    {
+        $base = ['action' => 'environment'];
+        file_put_contents("$this->root/.env.example", "MODE=dev\nEXTRA=sample\n");
+        file_put_contents("$this->root/.env", "# preserve\nMODE=local\n");
+        $data = $this->studio->handle($base);
+        self::assertSame(['Different','Missing'], array_column($data['rows'], 'status'));
+        self::assertStringNotContainsString('local', json_encode($data));
+        $plan = $base + ['operation' => 'set','name' => 'EXTRA','value' => 'test "one" \\ path','revision' => $data['revision']];
+        $review = $this->studio->handle($plan);
+        $this->studio->handle($plan + $review);
+        self::assertSame($plan['value'], App\Engine\Config\DotEnv::parse(file_get_contents("$this->root/.env"))['EXTRA']);
+        self::assertSame(0600, fileperms("$this->root/.env") & 0777);
+        self::assertStringContainsString('# preserve', file_get_contents("$this->root/.env"));
+        $this->expectExceptionMessage('Environment changed');
+        $this->studio->handle($plan + $review);
+    }
+
+    public function test_live_locks_comments_and_revisions(): void
+    {
+        $a = ['action' => 'liveDraft','scope' => 'draft','label' => 'A','client' => str_repeat('a', 36),'base' => ''];
+        $first = $this->studio->handle($a + ['body' => '{"fields":[1,2]}']);
+        $a = ['base' => $first['revision']] + $a;
+        $b = ['label' => 'B','client' => str_repeat('b', 36)] + $a;
+        $this->studio->handle($a + ['lock' => 0,'comment' => 'Check field','pointer' => [10,20]]);
+        $blocked = $this->studio->handle($b + ['body' => '{"fields":[2,2]}']);
+        self::assertSame('A', $blocked['blocked']);
+        self::assertFalse($blocked['accepted']);
+        self::assertSame([10,20], $blocked['members'][0]['pointer']);
+        self::assertSame(['A · Check field'], $blocked['comments']);
+        $next = $this->studio->handle($b + ['body' => '{"fields":[1,3]}']);
+        self::assertTrue($next['accepted']);
+        self::assertSame('{"fields":[1,2]}', $this->studio->handle($a + ['restore' => $next['history'][0]['id']])['restore']);
+    }
+
+    public function test_collaborative_drafts_detect_simultaneous_writes(): void
+    {
+        $a=['action'=>'liveDraft','scope'=>'template','label'=>'Ada','client'=>str_repeat('a',36),'base'=>''];
+        $b=['label'=>'Ben','client'=>str_repeat('b',36)]+$a;
+        $first=$this->studio->handle($a+['body'=>'{"title":"one"}']);
+        self::assertTrue($first['accepted']);
+        $conflict=$this->studio->handle($b+['body'=>'{"title":"two"}']);
+        self::assertFalse($conflict['accepted']);
+        self::assertSame('{"title":"one"}',$conflict['body']);
+        self::assertCount(2,$conflict['people']);
+        $next=$this->studio->handle(['base'=>$first['revision'],'body'=>'{"title":"two"}']+$b);
+        self::assertTrue($next['accepted']);
+        self::assertSame('{"title":"two"}',$this->studio->handle($a)['body']);
+        $this->studio->handle($b+['leave'=>true]);
+        $this->studio->handle($a+['leave'=>true]);
+        self::assertEmpty(glob("$this->root/system/Backups/studio-live/*.json"));
+    }
+
+    public function test_config_manager_edits_literals_only_and_protects_backups(): void
+    {
+        mkdir("$this->root/config");
+        $path = "$this->root/config/app.php";
+        $source = <<<'SOURCE'
+<?php
+throw new Exception('Do not execute');
+return [
+    'debug' => false, // keep this
+    'server' => ['port' => 8000],
+    'password' => 'hidden-example',
+    'mail' => getenv('HIDDEN_MAIL'),
+];
+SOURCE;
+        file_put_contents($path,$source);
+        $base=['action'=>'configManager','file'=>'app.php'];
+        $data=$this->studio->handle($base);
+        self::assertStringNotContainsString('hidden-example', json_encode($data));
+        self::assertStringNotContainsString('HIDDEN_MAIL', json_encode($data));
+        $set=$base+['operation'=>'set','revision'=>$data['revision'],'path'=>['server','port'],'type'=>'integer','value'=>'8080'];
+        foreach ([['password'],['mail'],['missing']] as $bad) {
+            try {
+                $this->studio->handle(['path'=>$bad]+$set);
+                self::fail('Expected a locked value');
+            } catch (RuntimeException $e) {
+                self::assertStringContainsString('editable', $e->getMessage());
+            }
+        }
+        $plan=$this->studio->handle($set);
+        self::assertSame($source,file_get_contents($path));
+        $result=$this->studio->handle($set+$plan);
+        self::assertSame($source,file_get_contents("$this->root/system/Backups/studio-config/".$result['backup']));
+        self::assertSame(str_replace('8000','8080',$source),file_get_contents($path));
+        $add=$base+['operation'=>'add','revision'=>$this->studio->handle($base)['revision'],'path'=>['server'],'key'=>'label','type'=>'string','value'=>"It's local"];
+        $this->studio->handle($add+$this->studio->handle($add));
+        self::assertStringContainsString("It\\'s local",file_get_contents($path));
+        $remove=['operation'=>'remove','path'=>['server','label'],'revision'=>$this->studio->handle($base)['revision']]+$add;
+        $this->studio->handle($remove+$this->studio->handle($remove));
+        self::assertStringNotContainsString('label',file_get_contents($path));
+        $create=['file'=>'features.php','operation'=>'create']+$base;
+        $this->studio->handle($create+$this->studio->handle($create));
+        self::assertFileExists("$this->root/config/features.php");
+        self::assertSame(0600, fileperms("$this->root/system/Backups/studio-config/".$result['backup']) & 0777);
+        $list = ['file'=>'features.php']+$base;
+        foreach (['first','second'] as $value) {
+            $append=$list+['operation'=>'append','path'=>[],'type'=>'string','value'=>$value,'revision'=>$this->studio->handle($list)['revision']];
+            $this->studio->handle($append+$this->studio->handle($append));
+        }
+        $delete=$list+['operation'=>'remove','path'=>['0'],'revision'=>$this->studio->handle($list)['revision']];
+        $this->studio->handle($delete+$this->studio->handle($delete));
+        self::assertSame(['second'],require "$this->root/config/features.php");
+        foreach (['../app.php','../config/app.php','app.txt'] as $bad) {
+            try {
+                $this->studio->handle(['file'=>$bad]+$base);
+                self::fail('Expected unsupported file.');
+            } catch (RuntimeException $e) {
+                self::assertStringContainsString('local config file',$e->getMessage());
+            }
+        }
+        $this->expectExceptionMessage('Configuration changed');
+        $this->studio->handle($set+$plan);
+    }
+
+    public function test_project_snapshots_import_pdf_and_notification_generation(): void
+    {
+        $this->generate(['parts'=>['model']]);
+        $path="$this->root/modules/StudioExample";
+        file_put_contents("$path/Account.php",'<?php class Account { public string $first_name; public function __construct(public int $age, public ?bool $active, public string $password) {} }');
+        $module=['module'=>'StudioExample'];
+        $model=$this->studio->handle($module+['action'=>'inferModel','file'=>'Account.php']);
+        self::assertSame(['Short text','Whole number','Switch'],array_column($model['items'],'type'));
+        $snap=$this->studio->handle($module+['action'=>'snapshot','label'=>'Start']);
+        $id=$snap['items'][0]['id'];
+        file_put_contents("$path/Account.php",'<?php class Account {}');
+        file_put_contents("$path/Notes.md",'Keep this');
+        $request=$module+['action'=>'generate','kind'=>'restoreSnapshot','id'=>$id];
+        $preview=$this->studio->handle($request);
+        self::assertSame(['Account.php'],array_keys($preview['files']));
+        $this->studio->handle($request+$preview);
+        self::assertStringContainsString('first_name',file_get_contents("$path/Account.php"));
+        self::assertFileExists("$path/Notes.md");
+        $this->projectView('mail/update',[['type'=>'Text','text'=>'Hello {{name}}']]);
+        $this->generate(['kind'=>'campaign','name'=>'WeeklyUpdate','subject'=>'Updates','reference'=>'mail/update']);
+        self::assertStringContainsString("->view('mail/update'",file_get_contents("$path/Mail/WeeklyUpdate.php"));
+        $design=['blocks'=>[['type'=>'Event','text'=>'Go','event'=>'checkout.open']]];
+        foreach (['php','twig'] as $engine){
+            $result=$this->studio->handle(['action'=>'designSource','engine'=>$engine,'design'=>$design]);
+            self::assertStringContainsString('data-studio-event="checkout.open"',$result['source']);
+        }
+        $response=$this->studio->handle(['action'=>'documentPdf','sample'=>['name'=>'Team'],'design'=>['blocks'=>[['type'=>'Text','text'=>'Hello {{name}}']]]]);
+        self::assertStringStartsWith('%PDF-',base64_decode($response['pdf']));
+    }
+
+    public function test_group_history_and_shared_dark_palette(): void
+    {
+        $this->generate(['module'=>'Store/Orders','qualified'=>true]);
+        $this->generate(['module'=>'Store/Billing/Invoice','qualified'=>true]);
+        $config=['action'=>'snapshot','module'=>'Store'];
+        $saved=$this->studio->handle($config+['label'=>'Store v1']);
+        foreach (['Orders','Billing/Invoice'] as $module) {
+            file_put_contents("$this->root/modules/Store/$module/module.php","\n// changed",FILE_APPEND);
+        }
+        $request=['action'=>'generate','module'=>'Store','kind'=>'restoreSnapshot','id'=>$saved['items'][0]['id']];
+        $preview=$this->studio->handle($request);
+        self::assertCount(2,$preview['files']);
+        $this->studio->handle($request+$preview);
+        self::assertStringNotContainsString('changed',file_get_contents("$this->root/modules/Store/Billing/Invoice/module.php"));
+        $css=DesignStyle::palette(['theme'=>['mode'=>'System','size'=>18,'font'=>'Mono']]);
+        self::assertStringContainsString('@media(prefers-color-scheme:dark){[data-studio-palette]{',$css);
+        self::assertTrue(DesignStyle::isPalette($css));
+        self::assertFalse(DesignStyle::isPalette('custom'.$css));
+    }
+
+    public function test_relationship_edge_migrations(): void
+    {
+        foreach (['self','pivot','nested','poly'] as $mode) {
+            $fields=[['name'=>'parent_id','type'=>'bigInteger','references'=>'categories','index'=>'index']];
+            if ($mode==='nested') $fields[]=['name'=>'name','type'=>'string','size'=>160];
+            else {
+                if ($mode==='poly') $fields[]=['name'=>'target_type','type'=>'string','size'=>80];
+                $fields[]=['name'=>'target_id','type'=>'bigInteger','references'=>match($mode){'poly'=>'','self'=>'categories',default=>'products'},'index'=>'index'];
+            }
+            $files=Schema::migration(['fields'=>$fields,'table'=>'edges_'.$mode,'unique'=>true,
+                'composite'=>$mode==='nested'?'':implode(',',array_column($fields,'name'))],'2026_12_17_120000');
+            self::assertStringContainsString("->foreign('parent_id')",current($files));
+        }
+    }
+
+    public function test_page_round_trip_and_authenticated_dashboard_scope(): void
+    {
+        require_once __DIR__.'/Explorer.php';
+        require_once __DIR__.'/DataWorkbench.php';
+        $page=['role'=>'manager','title'=>'Overview','path'=>'/overview','links'=>[],'forms'=>[],'widgets'=>[]];
+        $this->generate(['module'=>'Reports','portal'=>$page]);
+        $get=['action'=>'openPortal','module'=>'Reports'];
+        $opened=$this->studio->handle($get);
+        self::assertSame($page,$opened['portal']);
+        $page['title']='Updated';
+        $this->generate(['kind'=>'updatePortal','module'=>'Reports','revision'=>$opened['revision'],'portal'=>$page]);
+        self::assertSame($page,$this->studio->handle($get)['portal']);
+        file_put_contents("$this->root/modules/Reports/Http/Portal.php","\n// custom\n",FILE_APPEND);
+        self::assertSame(['Http/Portal.php'],$this->studio->handle($get)['custom']);
+
+        $db=new ConnectionManager([App\Engine\Database\ConnectionConfig::of('test','sqlite::memory:')],'test');
+        $conn=$db->connection();
+        $conn->execute('CREATE TABLE purchases (id INTEGER PRIMARY KEY, owner INTEGER, tenant INTEGER, title TEXT)');
+        $conn->execute("INSERT INTO purchases VALUES (1,2,3,'Mine'),(2,5,3,'Other owner'),(3,2,8,'Other tenant')");
+        $page['widgets'][]=['title'=>'Purchases','kind'=>'Table','steps'=>[],'owner'=>'purchases.owner','tenant'=>'purchases.tenant',
+            'plan'=>['table'=>'purchases','columns'=>['purchases.title']]];
+        $files=Portal::plan(['moduleId'=>'Scoped','portal'=>$page],'App\\Modules\\Scoped',new ViewLibrary($this->root,[]),
+            static fn($plan)=>DataWorkbench::run($conn,$plan,true));
+        $base="$this->root/modules/Scoped";
+        foreach ($files as $path=>$body) {
+            if (!is_dir(dirname("$base/$path"))) mkdir(dirname("$base/$path"),0700,true);
+            file_put_contents("$base/$path",$body);
+        }
+        require "$base/Http/PortalLogic.php";
+        require "$base/Http/Portal.php";
+        $registry=new App\Engine\Template\TemplateRegistry();
+        $registry->add('Scoped',"$base/Templates");
+        $templates=new App\Engine\Template\TemplateManager($registry,new App\Engine\Asset\AssetManager(
+            new App\Engine\Asset\AssetRegistry(),new App\Engine\Asset\AssetResolver(),'',App\Engine\Asset\AssetVersioning::None));
+        $templates->addEngine(new App\Engine\Template\PhpTemplateEngine());
+        $identity=$this->createStub(App\Engine\Auth\Authenticator::class);
+        $identity->method('identify')->willReturnOnConsecutiveCalls(
+            new App\Engine\Auth\Identity('2','Viewer',['reader']),
+            new App\Engine\Auth\Identity('2','Manager',['manager']),
+            new App\Engine\Auth\Identity('2','Manager',['manager'],['tenant_id'=>3]));
+        $auth=new App\Engine\Auth\AuthManager($this->createStub(App\Engine\Auth\UserProvider::class),new App\Engine\Auth\Password(),[$identity]);
+        $handler=new App\Modules\Scoped\Http\Portal($auth,$db,new App\Engine\Security\Csrf(new Signer()),$templates);
+        foreach ([403,403,200] as $status) {
+            $request=Request::create('GET','/overview');
+            $auth->onRequest($request);
+            $response=$handler($request);
+            self::assertSame($status,$response->status());
+        }
+        self::assertStringContainsString('Mine',$response->body());
+        self::assertStringNotContainsString('Other',$response->body());
+    }
+
 
     public function test_source_moves_and_replacement_keep_backups_and_detect_concurrent_edits(): void
     {
@@ -33,6 +619,11 @@ final class StudioTest extends TestCase
         $changes->apply($undo,$restore,array_keys($restore),'');
         self::assertSame('draft',file_get_contents("$path/Notes/test.md"));
         $replace = ['action'=>'generate','kind'=>'replaceSources','module'=>'StudioExample','find'=>'draft','replacement'=>'ready'];
+        file_put_contents("$path/Notes/test.txt",'draft drafted draft_2');
+        $whole = $this->studio->handle(['whole'=>true,'replacement'=>'$1'] + $replace);
+        self::assertSame('$1 drafted draft_2', $whole['files']['Notes/test.txt']);
+        $subset = $this->studio->handle(['selectedPaths'=>['Notes/test.txt']] + $replace);
+        self::assertSame(['Notes/test.txt'], array_keys($subset['files']));
         $preview = $this->studio->handle($replace);
         file_put_contents("$path/Notes/test.md",'draft changed');
         $this->expectException(RuntimeException::class);
@@ -55,7 +646,7 @@ final class StudioTest extends TestCase
         ));
         $manager->addEngine(new \App\Engine\Template\PhpTemplateEngine());
         $cards = [];
-        foreach (['Table','KPI','Bars'] as $kind) {
+        foreach (['Table','KPI','Bars','Line'] as $kind) {
             $cards[] = ['title'=>$kind, 'kind'=>$kind, 'rows'=>[['team'=>'A & B','amount'=>42]]];
         }
         $html = $manager->render('@Office_Overview/index', [
@@ -64,6 +655,7 @@ final class StudioTest extends TestCase
         self::assertStringContainsString('A &amp; B',$html);
         self::assertStringContainsString('<strong>42</strong>',$html);
         self::assertStringContainsString('<meter max="42" value="42">',$html);
+        self::assertStringContainsString('<polyline',$html);
         self::assertStringContainsString('/app/home',$html);
         $rules = [
             ['left'=>'state','op'=>'Keep','right'=>'"Open','out'=>'unused'],
@@ -139,6 +731,34 @@ final class StudioTest extends TestCase
         self::assertStringContainsString('First',file_get_contents("$this->root/templates/client/main.php"));
         $this->expectException(RuntimeException::class);
         $this->studio->handle($input+$plan);
+    }
+
+    public function test_large_group_source_search_and_declaration_index(): void
+    {
+        for ($i = 1; $i <= 260; $i++) {
+            $path = "$this->root/modules/Group/Item$i";
+            mkdir($path, 0700, true);
+            file_put_contents("$path/module.php", "<?php // class IgnoreMe\nclass\nItem$i { function record() {} function recordMore() {} }");
+        }
+        $index = $this->studio->handle(['action'=>'index']);
+        self::assertCount(260, $index['catalog']);
+        self::assertCount(780, $index['symbols']);
+        self::assertNotContains('IgnoreMe', array_column($index['symbols'], 'name'));
+        $search = ['action'=>'search', 'whole'=>true];
+        self::assertCount(250, $this->studio->handle($search + ['query'=>'record'])['matches']);
+        self::assertCount(1, $this->studio->handle($search + ['query'=>'Item1'])['matches']);
+    }
+
+    public function test_application_extension_rejects_forward_dependencies(): void
+    {
+        $entry = ['version'=>2,'type'=>'application','title'=>'Billing','items'=>[
+            ['type'=>'Contacts','label'=>'Customers'],
+            ['type'=>'Invoices','label'=>'Invoices','requires'=>'Customers'],
+        ]];
+        self::assertSame($entry, Registry::upgrade($entry));
+        $entry['items'] = array_reverse($entry['items']);
+        $this->expectException(InvalidArgumentException::class);
+        Registry::upgrade($entry);
     }
 
     public function test_registry_upgrades_and_provider_protocol(): void
@@ -369,10 +989,12 @@ CODE;
 
     public function test_project_and_module_components_render_with_real_template_manager(): void
     {
-        $this->projectView('components/name', [['type' => 'Badge', 'text' => 'Hello {{title}}']]);
+        $this->projectView('components/name', [['type' => 'Badge', 'text' => 'Hello {{title}}'],
+            ['type'=>'Text','text'=>'Lower {{title}}','transform'=>'lower','when'=>'title','whenOp'=>'equals','compareKey'=>'title']]);
         $this->generate(['parts' => ['model']]);
         $this->generate(['kind' => 'design','engine' => 'twig','name' => 'components/card','design' => ['blocks' => [
             ['type' => 'Component','reference' => 'components/name','props' => 'title=record.name'],
+            ['type'=>'Text','text'=>'Upper {{record.name}}','transform'=>'upper','when'=>'amount','whenOp'=>'above','whenValue'=>'5','opacity'=>'75'],
             ['type' => 'Text','text' => 'Literal {% if value %} {{ danger|raw }} {{missing.value}}'],
             ['type' => 'Table','text' => 'label'],
             ['type' => 'List','source' => 'lines','text' => '{{item.label}}','when' => 'active'],
@@ -387,16 +1009,21 @@ CODE;
         ));
         $manager->addEngine(new \App\Engine\Template\TwigTemplateEngine($registry, debug: true));
         $manager->addEngine(new \App\Engine\Template\PhpTemplateEngine());
-        $sample = ['rows' => [['label' => 'Item <1>']], 'record' => ['name' => '<Ada>'], 'lines' => [['label' => 'Example & test']], 'active' => true];
+        $sample = ['amount'=>7,'rows' => [['label' => 'Item <1>']], 'record' => ['name' => '<Ada>'], 'lines' => [['label' => 'Example & test']], 'active' => true];
         $render = $manager->render('client/blue/home', $sample);
         self::assertStringContainsString('Literal {% if value %} {{ danger|raw }}', html_entity_decode($render));
         self::assertStringContainsString('Item &lt;1&gt;', $render);
         $preview = $this->studio->handle(['action' => 'renderDesign','design' => compact('blocks'),'sample' => $sample]);
         foreach ([$render,$preview['html']] as $html) {
+            self::assertStringContainsString('Lower &lt;ada&gt;', $html);
+            self::assertStringContainsString('Upper &lt;ADA&gt;', $html);
+            self::assertStringContainsString('opacity:0.75;', $html);
             self::assertStringContainsString('Hello &lt;Ada&gt;', $html);
             self::assertStringContainsString('Example &amp; test', $html);
         }
         self::assertSame(1, substr_count($preview['html'], 'data-block='));
+        $sample['amount']=3;
+        self::assertStringNotContainsString('Upper &lt;ADA&gt;',$manager->render('client/blue/home',$sample));
         $sample['active'] = false;
         self::assertStringNotContainsString('Example &amp; test', $manager->render('client/blue/home', $sample));
         $catalog = $this->studio->handle(['action' => 'viewLibrary']);
@@ -471,6 +1098,9 @@ CODE;
             'kind'=>'Layout','blocks'=>[['type'=>'Text','text'=>'Slot {{caption}}'],['type'=>'Block','name'=>'content']]]];
         $this->studio->handle($slot+$this->studio->handle($slot));
         $design['blocks'][] = ['type'=>'Component','reference'=>'shared/wrapper','props'=>'caption=record.name','slots'=>['content'=>'shared/note']];
+        $design['blocks'][] = ['type'=>'Component','reference'=>'shared/wrapper','constants'=>[
+            ['name'=>'caption','type'=>'Text','value'=>"Bob's team"],['name'=>'count','type'=>'Integer','value'=>'5'],
+            ['name'=>'enabled','type'=>'Boolean','value'=>'true']]];
         $design['theme'] = ['mode'=>'System','font'=>'Serif'];
         $design['mobile'] = 480;
         $design['blocks'][0]['columns'] = '3';
@@ -502,6 +1132,7 @@ CODE;
                 self::assertStringContainsString($style, $html);
             }
             self::assertStringContainsString('Slot A &amp; B', $html);
+            self::assertStringContainsString("Slot Bob's team",html_entity_decode($html,ENT_QUOTES|ENT_HTML5));
             self::assertSame(2, substr_count($html,'Hello A &amp; B'));
             self::assertStringContainsString('Customer A &amp; B', $html);
             self::assertStringContainsString('Amount 42', $html);
@@ -632,6 +1263,101 @@ CODE;
             }
         }
         unlink("$this->root/templates/external");
+    }
+
+    public function test_release_follows_nested_component_changes_and_missing_files(): void
+    {
+        $this->projectView('components/title', [['type'=>'Text','text'=>'Hello']]);
+        $this->projectView('components/card', [['type'=>'Component','reference'=>'components/title']]);
+        $files = ['Templates/page.php'=>'Hello', 'Templates/page.studio.json'=>json_encode([
+            'design'=>['blocks'=>[['type'=>'Component','reference'=>'components/card']]],
+        ], JSON_THROW_ON_ERROR)];
+        $report = fn() => (new ViewLibrary($this->root, []))->releaseLinks($files);
+        $first = $report();
+        self::assertCount(2, $first);
+        $title = "$this->root/templates/components/title.php";
+        file_put_contents($title, 'Updated');
+        self::assertNotSame($first, $report());
+        unlink($title);
+        $this->expectExceptionMessage('components/title is unavailable');
+        $report();
+    }
+
+    public function test_responsive_edges_compile_in_both_engines_and_reject_invalid_values(): void
+    {
+        $design = ['blocks'=>[['type'=>'Text', 'text'=>'Test', 'marginLeft'=>0, 'padding'=>4, 'paddingRight'=>'12',
+            'variants'=>['Mobile'=>['paddingBottom'=>8]]]]];
+        foreach (['php','twig'] as $engine) {
+            $source = $this->studio->handle(['action'=>'designSource'] + compact('design','engine'))['source'];
+            self::assertStringContainsString('padding-right:12px;', $source);
+            self::assertStringContainsString('margin-left:0px;', $source);
+            self::assertStringContainsString('padding-bottom:8px!important;', $source);
+        }
+        $design['blocks'][0]['marginLeft'] = '101';
+        $this->expectException(InvalidArgumentException::class);
+        $this->studio->handle(['action'=>'designSource'] + compact('design','engine'));
+    }
+
+    public function test_workflow_rejects_unknown_secondary_condition(): void
+    {
+        $this->expectExceptionMessage('additional condition');
+        RecordRules::compile(['fields'=>[['name'=>'flag','type'=>'boolean','widget'=>'toggle']],
+            'screen'=>['rules'=>[['event'=>'save','when'=>'flag','equals'=>'0','target'=>'flag','value'=>'1',
+                'checks'=>[['when'=>'missing','equals'=>'0']]]]]]);
+    }
+
+    public function test_visual_text_sync_checks_the_complete_output_for_both_engines(): void
+    {
+        foreach (['php','twig'] as $engine) {
+            $design = ['blocks'=>[
+                ['type'=>'Title','text'=>'Hello {{customer.name}}'],
+                ['type'=>'Container','flow'=>'Stack','children'=>[
+                    ['type'=>'Text','text'=>'Hello {{customer.name}}'],
+                    ['type'=>'Columns','text'=>'Left','right'=>'Right'],
+                ]],
+            ]];
+            $request = compact('engine','design') + ['module'=>'@templates','name'=>'client/home'];
+            $source = $this->studio->handle(['action'=>'designSource']+$request)['source'];
+            $edited = str_replace(['Hello','Right'],['Welcome &amp; enjoy','End'],$source);
+            $result = $this->studio->handle(['action'=>'syncDesignText','text'=>$edited]+$request)['design'];
+            self::assertSame('Welcome & enjoy {{customer.name}}',$result['blocks'][0]['text']);
+            self::assertSame('End',$result['blocks'][1]['children'][1]['right']);
+            self::assertSame($edited,$this->studio->handle(['action'=>'designSource','engine'=>$engine,'design'=>$result])['source']);
+            try {
+                $this->studio->handle(['action'=>'syncDesignText','text'=>$edited.'<!-- extra -->']+$request);
+                self::fail('Custom markup must stay in source.');
+            } catch (InvalidArgumentException $error) {
+                self::assertStringContainsString('Only text',$error->getMessage());
+            }
+        }
+    }
+
+    public function test_template_merge_requires_the_same_design_and_disk_revision(): void
+    {
+        $this->projectView('client/shop/home', [['type'=>'Title','text'=>'Original']]);
+        $file = "$this->root/templates/client/shop/home.php";
+        $meta = "$this->root/templates/client/shop/home.studio.json";
+        $original = file_get_contents($file);
+        file_put_contents($file, "\n<!-- handwritten -->", FILE_APPEND);
+        $request = ['module'=>'@templates','kind'=>'design','name'=>'client/shop/home','engine'=>'php',
+            'revision'=>hash_file('sha256',$meta),'design'=>['blocks'=>[['type'=>'Title','text'=>'Updated']]]];
+        $compare = $this->studio->handle(['action'=>'compareDesign']+$request);
+        self::assertSame($original, $compare['original']);
+        self::assertStringContainsString('handwritten', $compare['disk']);
+        $merge = ['diskHash'=>$compare['diskHash'],'text'=>$compare['generated']."\n<!-- handwritten -->"];
+        $apply = ['action'=>'generate','merge'=>$merge]+$request;
+        $this->studio->handle($apply+$this->studio->handle($apply));
+        self::assertSame($merge['text'], file_get_contents($file));
+        $request['revision'] = hash_file('sha256',$meta);
+        $next = $this->studio->handle(['action'=>'compareDesign']+$request);
+        self::assertTrue($next['custom']);
+        self::assertSame($compare['generated'],$next['original']);
+        $request['design']['blocks'][0]['text']='Newer';
+        $update=['action'=>'generate','merge'=>['diskHash'=>$next['diskHash'],'text'=>'<p>Revised</p>']]+$request;
+        $preview=$this->studio->handle($update);
+        file_put_contents($file, ' concurrent edit', FILE_APPEND);
+        $this->expectExceptionMessage('source changed');
+        $this->studio->handle($update+$preview);
     }
 
     public function test_visual_design_renders_data_and_protects_custom_source(): void
@@ -772,6 +1498,60 @@ PHP);
         }
     }
 
+    public function test_billing_package_installs_with_linked_records_and_reports(): void
+    {
+        $group = 'Store/Billing';
+        mkdir("$this->root/public/assets/css", 0700, true);
+        copy(dirname(__DIR__, 2) . '/public/assets/css/laika-editor.css', "$this->root/public/assets/css/laika-editor.css");
+        $text = static fn(string $name) => ['name'=>$name,'type'=>'string','size'=>100,'list'=>true];
+        $members = [
+            ['name'=>'Customers','fields'=>[$text('full_name')]],
+            ['name'=>'Invoices','requires'=>'Customers','fields'=>[$text('invoice_number'),$text('customer')],
+                'link'=>['field'=>'customer','column'=>'customer_id','display'=>'full_name']],
+            ['name'=>'Payments','requires'=>'Invoices','fields'=>[$text('reference'),$text('invoice_number')],
+                'link'=>['field'=>'invoice_number','column'=>'invoice_id','display'=>'invoice_number']],
+        ];
+        $plan = $this->studio->handle(compact('group','members') + ['action'=>'assemble','engine'=>'twig',
+            'roles'=>true,'reports'=>true,'overviewRole'=>'store_billing_customers.editor']);
+        $this->studio->handle(['action'=>'installGroup','group'=>$group,'archive'=>$plan['archive'],'apply'=>$plan['apply']]);
+        $base = "$this->root/modules/$group";
+        $app = App\Engine\Bootstrap\Bootstrap::create($this->root, App\Engine\Core\ExecutionContext::http([]), [
+            'app'=>['handle_errors'=>false],
+            'modules'=>['paths'=>['modules/**'],'runtime'=>false],
+            'session'=>['store'=>'memory'],
+            'database'=>['default'=>'test','connections'=>['test'=>['dsn'=>'sqlite::memory:']]],
+            'security'=>['key'=>Signer::generate()],
+        ])->boot();
+        $db = $app->container()->get(ConnectionManager::class)->connection();
+        $migrations = glob("$base/*/Database/Migrations/*.php");
+        self::assertCount(3, $migrations);
+        $this->migrate($app);
+        $db->table('store_billing_customers')->insert(['full_name'=>'Morgan']);
+        $auth = $app->container()->get(App\Engine\Auth\AuthManager::class);
+        $auth->login(new App\Engine\Auth\Identity('4','Staff', ['store_billing_invoices.editor']));
+        require "$base/Invoices/Http/Records.php";
+        require "$base/Payments/Http/Records.php";
+        $invoices = $app->container()->make(App\Modules\Store\Billing\Invoices\Http\Records::class);
+        $payments = $app->container()->make(App\Modules\Store\Billing\Payments\Http\Records::class);
+        self::assertSame(403, $invoices(Request::create('GET','/'))->status());
+        $auth->login(new App\Engine\Auth\Identity('5','Staff', ['store_billing_customers.editor','store_billing_invoices.editor','store_billing_payments.editor']));
+        self::assertStringContainsString('Morgan', $invoices(Request::create('GET','/'))->body());
+        $invoice = static fn(string $id) => Request::create('POST','/', ['body'=>['customer_id'=>$id,'invoice_number'=>'INV-72']]);
+        self::assertSame(422, $invoices($invoice('999'))->status());
+        self::assertSame(303, $invoices($invoice('1'))->status());
+        $form = $payments(Request::create('GET','/'))->body();
+        self::assertStringContainsString('INV-72', $form);
+        self::assertStringContainsString('data-reports', $form);
+        self::assertSame(303, $payments(Request::create('POST','/', ['body'=>['invoice_id'=>'1','reference'=>'PAY-1']]))->status());
+        self::assertSame(1, (int) $db->table('store_billing_payments')->first()['invoice_id']);
+        $overview = $this->studio->handle(['action'=>'openPortal','module'=>"$group/Overview"]);
+        self::assertSame('/store-billing-invoices', $overview['portal']['links']['Invoices']);
+        $app->container()->get(App\Engine\Migration\Migrator::class)->rollback();
+        foreach (['customers','invoices','payments'] as $table) {
+            self::assertFalse($db->tables()->exists("store_billing_$table"));
+        }
+    }
+
     public function test_application_package_preserves_dependencies_and_locked_approvals(): void
     {
         $item=['name'=>'Orders','fields'=>[
@@ -804,6 +1584,12 @@ PHP);
         $result=DataWorkbench::run($db,$plan);
         self::assertSame([['teams.title'=>'Sales','SUM'=>48]],$result['rows']);
         self::assertStringNotContainsString('Open',$result['sql']);
+        $db->execute('CREATE TABLE regions (id INTEGER PRIMARY KEY, name TEXT)');
+        $db->execute("INSERT INTO regions VALUES (1,'West')");
+        $extended = ['joins'=>[['join'=>'regions','left'=>'teams.id','right'=>'regions.id']],
+            'columns'=>['regions.name'],'minimum'=>'48','sortBy'=>'Label'] + $plan;
+        self::assertSame([['regions.name'=>'West','SUM'=>48]],DataWorkbench::run($db,$extended)['rows']);
+        self::assertSame([],DataWorkbench::run($db,['minimum'=>49]+$extended)['rows']);
         $compiled = DataWorkbench::run($db, $plan, true);
         self::assertSame(48, (int) $db->select($compiled["sql"],$compiled["bindings"])[0]["metric1"]);
         $fields=[['name'=>'state','type'=>'string','size'=>40,'widget'=>'select','choices'=>'Open,Closed']];
@@ -966,6 +1752,51 @@ PHP);
         $this->generate(['kind' => 'http', 'name' => 'Show']);
     }
 
+    public function test_custom_breakpoints_cascade_into_nested_layers(): void
+    {
+        $design = ['breakpoints'=>['Laptop'=>1200,'Small'=>320], 'blocks'=>[
+            ['type'=>'Container','children'=>[['type'=>'Text','text'=>'Example','variants'=>[
+                'Laptop'=>['paddingTop'=>23], 'Small'=>['hidden'=>true],
+            ]]]],
+        ]];
+        $html = ViewDesigner::render($design);
+        self::assertStringContainsString('@media(max-width:1200px)', $html);
+        self::assertStringContainsString('padding-top:23px!important', $html);
+        self::assertStringContainsString('@media(max-width:320px)', $html);
+        self::assertStringContainsString('data-device="Small"', ViewDesigner::render($design, []));
+        $this->expectException(InvalidArgumentException::class);
+        DesignStyle::breakpoints(['breakpoints'=>['Small'=>540]]);
+    }
+
+    public function test_draft_sql_and_design_tokens(): void
+    {
+        foreach (['mysql','sqlite','pgsql','sqlsrv'] as $driver) {
+            $input = compact('driver') + ['table'=>'items','fields'=>[['name'=>'price','type'=>'integer','nullable'=>true]]];
+            $plan = Schema::simulate($input);
+            self::assertStringContainsString('price',implode(' ', $plan['up']));
+            self::assertStringContainsString('DROP TABLE',strtoupper($plan['down'][0]));
+            $plan = Schema::simulate($input + ['alter'=>true]);
+            self::assertStringContainsString('price',implode(' ', $plan['down']));
+        }
+        $input = ['driver'=>'pgsql','table'=>'items','column'=>'quantity','alter'=>true];
+        $widen = Schema::simulate($input + ['operation'=>'widen','fromType'=>'integer']);
+        self::assertStringContainsString('TYPE bigint', $widen['up'][0]);
+        self::assertStringContainsString('TYPE integer', $widen['down'][0]);
+        $drop = Schema::simulate($input + ['operation'=>'drop','confirmDrop'=>'items.quantity']);
+        self::assertSame([], $drop['down']);
+        $design = ['tokens'=>['radius'=>18], 'blocks'=>[['type'=>'Text','variant'=>'Surface','text'=>'Example']]];
+        foreach ([false, true] as $twig) {
+            $source = ViewDesigner::render($design, twig: $twig);
+            self::assertStringContainsString('--studio-radius:18px', $source);
+            self::assertStringContainsString('var(--studio-radius,12px)', $source);
+        }
+        $css = DesignStyle::palette(['tokens'=>['radius'=>18]]);
+        self::assertTrue(DesignStyle::isPalette($css));
+        self::assertStringContainsString('--studio-radius:18px', $css);
+        $this->expectException(InvalidArgumentException::class);
+        DesignStyle::tokens(['surface'=>'red;']);
+    }
+
     public function test_record_pages_and_policies_run_in_php_and_twig(): void
     {
         $modules = [];
@@ -975,20 +1806,20 @@ PHP);
             ['name'=>'region','type'=>'string','size'=>30,'widget'=>'select','choices'=>'East,West','nullable'=>true],
             ['name'=>'city','type'=>'string','size'=>30,'widget'=>'select','choices'=>'A,B','dependsOn'=>'region','choiceParents'=>['East','West'],'nullable'=>true],
             ['name'=>'lines','type'=>'text','widget'=>'rows','rowKeys'=>'item, quantity','nullable'=>true],
-            ['name'=>'comment','type'=>'string','size'=>100,'nullable'=>true,'requiredWhen'=>'title=Other','errorText'=>'Please specify'],
+            ['name'=>'comment','type'=>'string','size'=>100,'nullable'=>true,'requiredWhen'=>'title=Other','checks'=>[['when'=>'title','equals'=>'Manual'],['when'=>'status','equals'=>'New']],'errorText'=>'Please specify'],
             ['name'=>'notes','type'=>'string','size'=>100,'nullable'=>true,'writeRole'=>'reviewer','detail'=>false],
             ['name'=>'status','type'=>'string','size'=>20,'choices'=>'New,Done','widget'=>'select'],
         ];
-        $pages = ['list'=>['title'=>'All tickets'], 'edit'=>['title'=>'Edit ticket','order'=>['status','title']], 'detail'=>['title'=>'Read ticket']];
+        $pages = ['dashboard'=>['title'=>'Overview','role'=>'reviewer'],'list'=>['title'=>'All tickets'], 'edit'=>['title'=>'Edit ticket','order'=>['status','title']], 'detail'=>['title'=>'Read ticket']];
         $rules = [
-            ['event'=>'create','when'=>'title','equals'=>'Done','target'=>'status','value'=>'Done','otherwise'=>'New','hook'=>'completed','webhook'=>'https://example.org/events','recipient'=>'42','email'=>'staff@example.com','subject'=>'Done','delay'=>60],
+            ['event'=>'create','when'=>'title','equals'=>'Done','target'=>'status','value'=>'Done','otherwise'=>'New','hook'=>'completed','webhook'=>'https://example.org/events','destinations'=>['https://example.org/second'],'recipient'=>'42','email'=>'staff@example.com','subject'=>'Done','delay'=>60],
             ['event'=>'button','role'=>'reviewer','label'=>'Approve','target'=>'status','value'=>'Done'],
         ];
         foreach (['php','twig'] as $engine) {
             $module = 'StudioPages' . ucfirst($engine);
             $modules[$engine] = "$this->root/modules/$module";
             $paths[$engine] = $this->generate(compact('engine','module','fields') + ['table'=>'tickets_' . $engine,
-                'parts'=>['database','templates','http'], 'crud'=>true, 'screen'=>compact('pages','rules') + ['tableTools'=>true,'reports'=>true]]);
+                'parts'=>['database','templates','http'], 'crud'=>true, 'screen'=>compact('pages','rules') + ['traceRules'=>true,'tableTools'=>true,'reports'=>true]]);
             require "$modules[$engine]/Http/Records.php";
             require "$modules[$engine]/Jobs/StudioWebhook.php";
         }
@@ -997,6 +1828,8 @@ PHP);
             'queue'=>['store'=>'memory'],
             'security'=>['key'=>Signer::generate()]])->boot();
         $db = $app->container()->get(ConnectionManager::class)->connection();
+        $app->container()->instance(App\Engine\Core\Application::class, new App\Engine\Core\Application($app->container(),$app->context(),$this->root));
+        mkdir("$this->root/system/Logs",0700,true);
         (require glob(dirname(__DIR__, 2) . '/engine/Notifications/Database/Migrations/*.php')[0])->up($db->tables());
         $auth = $app->container()->get(App\Engine\Auth\AuthManager::class);
         foreach ($modules as $engine=>$folder) {
@@ -1006,6 +1839,7 @@ PHP);
             $auth->login(new App\Engine\Auth\Identity('1','User', ['editor']));
             $body = ['title'=>'Other','status'=>'Done'];
             self::assertSame('Please specify', $request('POST','',$body)->data()['error']);
+            self::assertSame(422,$request('POST','',['title'=>'Manual','status'=>'New'])->status());
             $body['comment'] = 'Details';
             self::assertSame(422, $request('POST','',$body+['region'=>'East','city'=>'B'])->status());
             self::assertSame(422, $request('POST','',$body+['lines'=>[['wrong'=>1]]])->status());
@@ -1034,6 +1868,8 @@ PHP);
             require "$folder/Http/ListApi.php";
             $api = $app->container()->make($namespace . '\\Http\\ListApi');
             self::assertSame([['subject'=>'Other']], $api(Request::create('GET','/api/items'))->data());
+            self::assertStringNotContainsString('screen=dashboard', $index);
+            self::assertSame(403, $request('GET','?screen=dashboard')->status());
             self::assertStringContainsString('All tickets', $index);
             self::assertStringContainsString('screen=detail', $index);
             self::assertStringNotContainsString('name="title"', $index);
@@ -1051,18 +1887,28 @@ PHP);
             self::assertStringNotContainsString('Approve', $edit);
             $auth->login(new App\Engine\Auth\Identity('2','Supervisor', ['reviewer']));
             $edit = $request('GET','?screen=edit&id=1')->body();
+            self::assertStringContainsString('screen=dashboard', $request('GET')->body());
+            $overview = $request('GET','?screen=dashboard')->body();
+            self::assertStringContainsString('Records on this page', $overview);
+            self::assertStringContainsString('name="screen" value="dashboard"', $overview);
+            self::assertStringContainsString('title (title) filled', $overview);
             self::assertStringContainsString('name="notes"', $edit);
             self::assertSame(1,preg_match('/name="_studio_action" value="([a-f0-9]+)"/', $edit, $match));
             $auth->login(new App\Engine\Auth\Identity('1','User', ['editor']));
             self::assertSame(403,$request('PUT','?id=1',['_studio_action'=>$match[1]])->status());
             $mapping = array_combine(array_column($fields,'name'),array_column($fields,'name'));
             $mapping['title']='subject';
-            $code = MappedApi::handler($namespace, ['method'=>'POST','handler'=>'ReceiveApi','responseKey'=>'ticketId'], $mapping);
-            file_put_contents("$folder/Http/ReceiveApi.php", $code);
-            require "$folder/Http/ReceiveApi.php";
+            $generated = MappedApi::generate($namespace, ['method'=>'POST','handler'=>'ReceiveApi','responseKey'=>'ticketId','envelope'=>'data','service'=>true,'transaction'=>true], $mapping);
+            if (!is_dir("$folder/Services")) mkdir("$folder/Services");
+            foreach ($generated as $path=>$source) {
+                file_put_contents("$folder/$path",$source);
+                require "$folder/$path";
+            }
             $receive = $app->container()->make($namespace . '\\Http\\ReceiveApi');
+            self::assertSame(422,$receive(Request::create('POST','/api/items',['body'=>'{"unexpected":1}']))->status());
+            self::assertSame(0,$db->transactionDepth());
             $payload = json_encode(['subject'=>'Request','status'=>'New','lines'=>[['item'=>'Pen','quantity'=>1]]]);
-            self::assertSame(['ticketId'=>2],$receive(Request::create('POST','/api/items',['body'=>$payload]))->data());
+            self::assertSame(['data'=>['ticketId'=>2]],$receive(Request::create('POST','/api/items',['body'=>$payload]))->data());
             self::assertSame('Request',$db->table("tickets_$engine")->where('id',2)->first()['title']);
             $queue = $app->container()->get(App\Engine\Queue\Queue::class);
             $pending = $queue->pending();
@@ -1071,7 +1917,10 @@ PHP);
             self::assertSame(303,$request('POST','',['title'=>'Done','status'=>'New'])->status());
             self::assertSame(1, $hooks->didCount("studio.tickets_$engine.completed"));
             self::assertSame($before + 1, $db->table('starter_notifications')->count());
-            self::assertSame($pending + 2, $queue->pending());
+            self::assertSame($pending + 3, $queue->pending());
+            $trace=file_get_contents("$this->root/system/Logs/studio-rules.jsonl");
+            self::assertStringContainsString('"matched":"status"', $trace);
+            self::assertStringNotContainsString('Other',$trace);
             $fake = (new App\Engine\Http\Client\FakeTransport())->push(202);
             $http = new App\Engine\Http\Client\Client(transport:$fake,resolve:static fn()=>['93.184.216.34']);
             $job = $namespace . '\\Jobs\\StudioWebhook';
@@ -1138,14 +1987,17 @@ PHP);
             ['name' => 'quantity','type' => 'integer'],
             ['name' => 'price','type' => 'decimal','size' => 12, 'scale' => 2],
             ['name' => 'tax','type' => 'decimal','size' => 12,'scale' => 2,'nullable' => true,'editable' => false,
-                'formula' => ['left' => 'total','op' => '%','right' => '5']],
+                'formula' => ['left' => 'total','op' => '%','right' => '5','steps'=>[['op'=>'+','right'=>'1.20']]]],
             ['name' => 'total','type' => 'decimal','size' => 12,'scale' => 2,'nullable' => true,'editable' => false,
                 'formula' => ['left' => 'quantity','op' => '*','right' => 'price']],
             ['name' => 'status','type' => 'string','size' => 30,'widget' => 'select','choices' => 'Open,Pending,Paid'],
         ];
         $rules = [
             ['event' => 'create','when' => 'status','equals' => 'Open','target' => 'status','value' => 'Pending'],
-            ['event' => 'create','when' => 'quantity','comparison' => 'above','equals' => '2','target' => 'featured','value' => '1'],
+            ['event' => 'create','when' => 'quantity','comparison' => 'above','equals' => '2','target' => 'featured','value' => '1',
+                'checks'=>[['when'=>'status','equals'=>'Pending']], 'combine'=>'all','otherwise'=>'0'],
+            ['event'=>'create','when'=>'quantity','equals'=>'0','target'=>'available','value'=>'1',
+                'checks'=>[['when'=>'price','comparison'=>'above','equals'=>'2']], 'combine'=>'any'],
             ['event' => 'button','label' => 'Mark paid','when' => 'status','equals' => 'Pending','target' => 'status','value' => 'Paid'],
         ];
         $sales = $this->generate($base + ['engine' => 'twig', 'module' => 'StudioSales', 'table' => 'studio_sales', 'fields' => $fields,
@@ -1185,7 +2037,7 @@ PHP);
         self::assertEquals(0, $row['available']);
         self::assertEquals(1, $row['featured']);
         self::assertEquals(3.30, $row['total']);
-        self::assertEquals(0.17, $row['tax']);
+        self::assertEquals(1.37, $row['tax']);
         $html = $handler(Request::create('GET', '/studio-sales'))->body();
         self::assertStringContainsString('Customer workspace', $html);
         self::assertStringContainsString('class="record-Half"', $html);
@@ -1205,6 +2057,10 @@ PHP);
         $row = $db->table('studio_sales')->first();
         self::assertSame('Paid', $row['status']);
         self::assertEquals(1.10, $row['price']);
+        self::assertSame(200, $send('POST', ['price'=>'3.00','status'=>'Paid'] + $data)->status());
+        $second = $db->table('studio_sales')->where('id', 2)->first();
+        self::assertEquals(0, $second['featured']);
+        self::assertEquals(1, $second['available']);
         $db->table('studio_clients')->where('id', 1)->update(['deleted_at' => '2026-01-01 12:00:00']);
         self::assertSame(422, $send('POST', $data)->status());
     }

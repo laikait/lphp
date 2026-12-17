@@ -24,3 +24,12 @@ function screenAmount(left, op, right) {
         (minus && result ? '-' : '') + String(result / 100n) + '.' + String(result % 100n).padStart(2, '0')
     );
 }
+
+function evaluateFormula(formula, read) {
+    let result = read(formula.left);
+    for (const step of [formula, ...(formula.steps || [])]) {
+        const value = /^-?\d+(?:\.\d+)?$/.test(step.right) ? step.right : read(step.right);
+        result = screenAmount(result, step.op, value);
+    }
+    return result;
+}

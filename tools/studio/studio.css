@@ -324,7 +324,7 @@ pre {
     header {
         margin: 0;
     }
-    h3,
+    aside h3,
     .local {
         display: none;
     }

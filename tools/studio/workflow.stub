@@ -7,6 +7,14 @@
                 }
                 try {
                     $result = self::calculate((string) $left, $formula['op'], (string) $right);
+                    foreach ($formula['steps'] ?? [] as $step) {
+                        $operand = is_numeric($step['right']) ? $step['right'] : ($data[$step['right']] ?? null);
+                        if ($operand === null) {
+                            $data[$name] = null;
+                            continue 2;
+                        }
+                        $result = self::calculate($result, $step['op'], (string) $operand);
+                    }
                 } catch (\DomainException $error) {
                     return new JsonResponse(['error' => "$name: " . $error->getMessage()], 422);
                 }

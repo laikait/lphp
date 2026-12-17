@@ -1,0 +1,16 @@
+                $all = ($rule['combine'] ?? 'all') === 'all';
+                $matches = $all;
+                foreach ([$rule, ...($rule['checks'] ?? [])] as $check) {
+                    $column = $check['when'] ?? '';
+                    $current = (string) ($data[$column] ?? '');
+                    $matches = $column === '' || match ($check['comparison'] ?? 'is') {
+                        'is not' => $current !== $check['equals'],
+                        'above' => is_numeric($current) && $current > $check['equals'],
+                        'below' => is_numeric($current) && $current < $check['equals'],
+                        default => $current === $check['equals'],
+                    };
+                    if ($matches !== $all) {
+                        break;
+                    }
+                }
+                if ($matches) {

@@ -10,6 +10,7 @@ if (PHP_SAPI !== 'cli') {
 $request = json_decode(stream_get_contents(STDIN), true, 8, JSON_THROW_ON_ERROR);
 $instructions = <<<'TEXT'
 Return a single JSON object, with version 2, a short title, and the fields below.
+For application tasks use type "application", a PascalCase group title, and items with a screen type and unique PascalCase module label.
 For module tasks use type "module" and items, a list of objects with label, required (boolean) and type.
 Allowed field types are Short text, Whole number, Amount, Email, Paragraph, Date, Checkbox, Switch.
 Use unique, concise English labels and never use ID.
@@ -22,7 +23,7 @@ if (!$port) {
     exit(1);
 }
 // Structured output keeps small local models within the Studio interchange format.
-$type = in_array($request['task'], ['module', 'template'], true) ? $request['task'] : 'answer';
+$type = in_array($request['task'], ['application', 'module', 'template'], true) ? $request['task'] : 'answer';
 $object = static fn(array $properties) => [
     'type' => 'object','properties' => $properties,'required' => array_keys($properties),'additionalProperties' => false,
 ];
@@ -34,6 +35,9 @@ if ($type === 'answer') {
     $item = $type === 'module'
         ? ['type' => ['enum' => ['Short text','Whole number','Amount','Email','Paragraph','Date','Checkbox','Switch']], 'label' => $string, 'required' => ['type' => 'boolean']]
         : ['type' => ['enum' => ['Title','Heading','Text','Badge','Callout','Quote','Divider']], 'text' => $string];
+    if ($type === 'application') {
+        $item = ['type' => ['enum' => ['Contacts','Orders','Quotations','Invoices','Payments','Inventory','Support tickets','Appointments']], 'label' => $string];
+    }
     $props['items'] = ['type' => 'array','minItems' => 1,'maxItems' => 8,'items' => $object($item)];
 }
 $client = curl_init("http://127.0.0.1:$port/v1/chat/completions");

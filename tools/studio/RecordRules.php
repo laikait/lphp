@@ -31,12 +31,18 @@ final class RecordRules
             }
             $visiting[$name] = true;
             $formula = $field['formula'];
-            if (!in_array($formula['op'], ['+','-','*','/','%'], true)) {
-                throw new InvalidArgumentException('Choose an arithmetic operation.');
-            }
             $visit($formula['left']);
-            if (!preg_match('/^-?\d{1,10}(?:\.\d{1,2})?$/D', $formula['right'])) {
-                $visit($formula['right']);
+            $steps = $formula['steps'] ?? [];
+            if (!array_is_list($steps) || count($steps) > 12) {
+                throw new InvalidArgumentException('Use at most twelve extra calculation steps.');
+            }
+            foreach ([$formula, ...$steps] as $step) {
+                if (!in_array($step['op'], ['+','-','*','/','%'], true)) {
+                    throw new InvalidArgumentException('Choose an arithmetic operation.');
+                }
+                if (!preg_match('/^-?\d{1,10}(?:\.\d{1,2})?$/D', $step['right'])) {
+                    $visit($step['right']);
+                }
             }
             $calculations[$name] = $formula;
             unset($visiting[$name]);
@@ -57,6 +63,8 @@ final class RecordRules
             }
         }
         foreach ($input['screen']['rules'] ?? [] as $rule) {
+            // Canvas positions must not affect action IDs or generated logic.
+            unset($rule['positions']);
             $field = $fields[$rule['target']] ?? [];
             $allowed = match ($field['widget'] ?? '') {
                 'select','radio' => array_map('trim', explode(',', $field['choices'])),
@@ -72,6 +80,22 @@ final class RecordRules
             }
             if (!empty($field['writeRole'])) {
                 throw new InvalidArgumentException('Rules cannot assign a role-restricted field.');
+            }
+            $checks = $rule['checks'] ?? [];
+            if (!is_array($checks) || !array_is_list($checks) || count($checks) > 7
+                || !in_array($rule['combine'] ?? 'all', ['all', 'any'], true)
+                || ($checks && ($rule['event'] === 'button' || $when === ''))) {
+                throw new InvalidArgumentException('Use up to seven extra conditions on a conditional save rule.');
+            }
+            foreach ($checks as $check) {
+                $source = $fields[$check['when'] ?? ''] ?? null;
+                $op = $check['comparison'] ?? 'is';
+                if (!$source || !empty($source['relation']) || !is_string($check['equals'] ?? null) || $check['equals'] === ''
+                    || !in_array($op, ['is', 'is not', 'above', 'below'], true)
+                    || (in_array($op, ['above', 'below'], true) && (!is_numeric($check['equals'])
+                        || !in_array($source['type'], ['integer', 'bigInteger', 'decimal'], true)))) {
+                    throw new InvalidArgumentException('Check the field, operator and value of each additional condition.');
+                }
             }
             if ($rule['event'] === 'button') {
                 $label = trim($rule['label']);

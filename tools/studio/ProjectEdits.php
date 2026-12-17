@@ -13,6 +13,9 @@ final class ProjectEdits
             throw new InvalidArgumentException('Enter a source or search string.');
         }
         $reserved = ['module.php','builder.json','module.qualified','module.identity.json'];
+        if (!$move && isset($input['selectedPaths'])) {
+            $paths = array_intersect($paths, $input['selectedPaths']);
+        }
         foreach ($paths as $file) {
             if (in_array($file, $reserved, true) && ($move || $file !== 'module.php')) {
                 continue;
@@ -35,7 +38,15 @@ final class ProjectEdits
             } else {
                 $body = $changes->read($file);
                 if (str_contains($body, $needle)) {
-                    $files[$file] = str_replace($needle, $input['replacement'], $body);
+                    $updated = empty($input['whole']) ? str_replace($needle, $input['replacement'], $body)
+                        : preg_replace_callback('~(?<![a-zA-Z0-9_])' . preg_quote($needle, '~') . '(?![a-zA-Z0-9_])~',
+                            static fn() => $input['replacement'], $body);
+                    if ($updated === null) {
+                        throw new RuntimeException('Choose a shorter search term.');
+                    }
+                    if ($updated !== $body) {
+                        $files[$file] = $updated;
+                    }
                 }
             }
         }

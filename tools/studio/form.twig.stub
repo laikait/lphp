@@ -3,7 +3,7 @@
 <script type="module" src="{{ view.asset().module('@ID@', 'js/records.js') }}"></script>
 @SCRIPT@<h1>@TITLE@</h1>
 @SUMMARY@<form method="get" action="{{ url }}">
-    {% if fields|filter(f => f[4].search ?? false)|length %}
+@DASH_FILTER@    {% if fields|filter(f => f[4].search ?? false)|length %}
         <input type="search" name="q" placeholder="Search" value="{{ filters.q ?? '' }}">
     {% endif %}
     {% for name, field in fields %}

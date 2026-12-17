@@ -119,6 +119,13 @@ abstract class TestCase extends PHPUnitTestCase
 
         $config['app']['handle_errors'] = false;
 
+        // Bootstrap recursively merges arrays, including named connections.
+        // With no fixture connections, null masks the checkout's connections.
+        // Eager stores (e.g. sessions) need the fixture DSN during startup.
+        $connections = $config['database']['connections'] ?? [];
+        $config['database']['connections'] = $connections ?: null;
+        $config['database']['default'] ??= 'default';
+
         // A developer's own `php laika openapi:docs --enable` writes into this
         // project's system/Runtime; it must not change what the suite sees. A
         // test that wants the switches says so.
@@ -146,11 +153,14 @@ abstract class TestCase extends PHPUnitTestCase
         // a backup or a support ticket.
         $config['session']['store'] ??= 'memory';
 
-        return Bootstrap::create(
+        $app = Bootstrap::create(
             $this->basePath(),
             ExecutionContext::http(['REQUEST_TIME_FLOAT' => \microtime(true)]),
             $config,
         );
+        $app->config()->set('database.connections', $connections);
+
+        return $app;
     }
 
     /**

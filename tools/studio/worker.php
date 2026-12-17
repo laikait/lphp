@@ -18,6 +18,11 @@ require __DIR__ . '/Explorer.php';
 ob_start();
 try {
     $input = json_decode(stream_get_contents(STDIN), true, 32, JSON_THROW_ON_ERROR);
+    if ($input['action'] === 'request' && !empty($input['debug'])) {
+        if (!function_exists('xdebug_connect_to_client') || !xdebug_connect_to_client()) {
+            throw new RuntimeException('Start an Xdebug listener on 127.0.0.1 port 9003 and try again.');
+        }
+    }
     $app = Bootstrap::create(getcwd(), ExecutionContext::http(['REQUEST_TIME_FLOAT' => microtime(true)]), ['app' => ['handle_errors' => false]])->boot();
     $container = $app->container();
     $db = $container->get(ConnectionManager::class);
@@ -91,10 +96,11 @@ try {
                 throw new InvalidArgumentException('Use a local route beginning with /.');
             }
             $queries = [];
-            $db->observe(static function ($sql, $ns, $connection, $bindings, $rows) use (&$queries): void {
-                $queries[] = ['connection' => $connection, 'sql' => $sql, 'ms' => round($ns / 1e6, 3), 'rows' => $rows];
-            });
             $start = hrtime(true);
+            $db->observe(static function ($sql, $ns, $connection, $bindings, $rows) use (&$queries, $start): void {
+                $queries[] = ['connection' => $connection, 'sql' => $sql, 'startMs' => round(max(0, hrtime(true) - $start - $ns) / 1e6, 3),
+                    'ms' => round($ns / 1e6, 3), 'rows' => $rows];
+            });
             $response = $app->handle(Request::create($method, $path, ['headers' => ['Accept' => !empty($input['html']) ? 'text/html' : 'application/json', 'Content-Type' => 'application/json'],
                 'body' => $input['body'] ?? '', 'server' => ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost']]));
             $data = ['status' => $response->status(), 'ms' => round((hrtime(true) - $start) / 1e6, 2),

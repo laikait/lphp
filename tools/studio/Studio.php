@@ -8,7 +8,7 @@ use App\Engine\Module\ModuleDiscovery;
 use App\Engine\Module\ModuleIdentity;
 use App\Engine\Module\ModulePath;
 
-foreach (['ProjectEdits','PortalLogic','Portal','Registry','Workspace','MappedApi','StudioMedia','RecordRules', 'Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor','ViewLibrary','ViewDesigner'] as $service) {
+foreach (['ProjectStudio','ProjectEdits','PortalLogic','Portal','Registry','Workspace','MappedApi','StudioMedia','RecordRules', 'Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor','ViewLibrary','ViewDesigner'] as $service) {
     require_once __DIR__ . "/$service.php";
 }
 
@@ -44,58 +44,19 @@ final class Studio
 
     public function handle(array $input): array
     {
-        $this->ids = ModuleDiscovery::catalog($this->modules);
-        $modules = array_keys($this->ids);
-        $reserved = ModuleDiscovery::CORE;
-        $identities = [];
-        foreach ($modules as $path) {
-            $identity = ModuleDiscovery::identity("$this->modules/$path");
-            if ($identity) {
-                $reserved = [...$reserved, ...$identity->aliases];
-                $identities[$path] = $identity->toArray();
-            }
+        if ($input['action'] === 'liveDraft') {
+            require_once __DIR__ . '/LiveDraft.php';
+            return LiveDraft::sync($this->root, $input);
         }
-        $taken = [...array_values($this->ids), ...$reserved];
-        $action = $input['action'];
-        if ($action==='assemble') {
-            $group=$input['group'];
-            $items=$input['members'];
-            if (!ModulePath::valid($group) || !$items || count($items)>10) throw new InvalidArgumentException('Choose a group and one to ten modules.');
-            $files=$names=[];
-            foreach ($items as $item) {
-                $name=$item['name'];
-                if (!ModulePath::valid($name) || str_contains($name,'/') || isset($names[strtolower($name)])) throw new InvalidArgumentException('Choose unique module names.');
-                if(!empty($item['requires'])&&!isset($names[strtolower($item['requires'])])) throw new InvalidArgumentException('Choose an earlier module for this dependency.');
-                $names[strtolower($name)]=true;
-                $table=strtolower(str_replace('/','_',$group).'_'.$name);
-                $plan=$this->handle(['action'=>'generate','kind'=>'module','module'=>"$group/$name",'qualified'=>true,
-                    'table'=>$table,'fields'=>$item['fields'],'parts'=>['database','templates','http','model'],'test'=>true,
-                    'engine'=>$input['engine'],'screen'=>['title'=>$name,'rules'=>$item['rules']??[]],'crud'=>true,'split'=>true,
-                    'requires'=>!empty($item['requires']) ? ModulePath::id("$group/".$item['requires'],true).' *':'']);
-                foreach ($plan['files'] as $key=>$body) $files["$name/$key"]=$body;
-            }
-            $archive=Packages::export($group,$files,true)['archive'];
-            return ['archive'=>$archive]+$this->group(['action'=>'installGroup','archive'=>$archive,'group'=>$group],$taken,$identities);
+        if ($input['action'] === 'environment') {
+            require_once __DIR__ . '/LocalSettings.php';
+            return LocalSettings::environment($this->root, $input);
         }
-        if (in_array($action, ['exportGroup','installGroup'], true)) {
-            return $this->group($input, $taken, $identities);
+        if ($input['action'] === 'configManager') {
+            require_once __DIR__ . '/ConfigManager.php';
+            return (new ConfigManager())->handle($this->root, $input);
         }
-        $library = new ViewLibrary($this->root, $this->ids);
-        if ($action === 'simulatePortal') {
-            $portal = $input['portal'];
-            if ($input['role'] === '' || $input['role'] !== $portal['role']) return ['allowed'=>false];
-            $dev = new Development($this->root);
-            $cards = [];
-            Portal::plan($input + ['moduleId'=>'Preview'], 'Preview', $library, static function ($plan) use ($dev, $modules, &$cards, $portal) {
-                $result = $dev->run(['action'=>'dataView','plan'=>$plan], $modules);
-                $rows = [];
-                foreach ($result['rows'] as $row) $rows[] = array_combine(str_replace('.', '_', array_keys($row)), array_values($row));
-                $cards[] = $rows;
-                return $result;
-            });
-            foreach ($cards as $i=>$rows) $cards[$i] = Portal::transform($rows, $portal['widgets'][$i]['steps']);
-            return ['allowed'=>true, 'cards'=>$cards];
-        }
+        $action=$input['action'];
         if ($action==='registry') return Registry::catalog($this->root);
         if ($action==='assist') return (new Development($this->root))->assist($input);
         if ($action==='projectDefaults') return Workspace::defaults($this->root,$input);
@@ -103,14 +64,15 @@ final class Studio
             $input['scope'] = 'builder.' . $input['scope'];
             return Workspace::drafts($this->root, $input);
         }
-        if ($action === 'branches') return (new Development($this->root))->branches($input);
-        if ($action === 'version' && ($input['module']===ViewLibrary::PROJECT || isset($this->ids[$input['module']]))) {
-            return Workspace::version(new Changes($this->root, $input['module']), $input);
-        }
-        if ($action === 'validateTwig') {
-            Changes::validateTwig($input['file'], $input['content']);
-            return ['valid' => true];
-        }
+        return $this->dispatch($input, []);
+    }
+
+    private function dispatch(array $input, array $pending): array
+    {
+        $this->ids = ModuleDiscovery::catalog($this->modules);
+        $modules = array_keys($this->ids);
+        $action = $input['action'];
+        $library = new ViewLibrary($this->root, $this->ids);
         if ($action === 'viewLibrary') {
             return $library->catalog();
         }
@@ -136,6 +98,68 @@ final class Studio
             $design = isset($input['summaryColumns']) ? ViewDesigner::recordSummary($input['summaryColumns']) : $input['design'];
             return ['html' => ViewDesigner::render($design, $input['sample'] ?? [], $library)];
         }
+        $reserved = ModuleDiscovery::CORE;
+        $identities = [];
+        foreach ($modules as $path) {
+            $identity = ModuleDiscovery::identity("$this->modules/$path");
+            if ($identity) {
+                $reserved = [...$reserved, ...$identity->aliases];
+                $identities[$path] = $identity->toArray();
+            }
+        }
+        if ($action === 'projectReadiness') return $this->projectReadiness($identities);
+        $taken = [...array_values($this->ids), ...$reserved];
+        if ($action === 'simulateMigration') {
+            return Schema::simulate($input);
+        }
+        if ($action==='assemble') {
+            $group=$input['group'];
+            $files = [];
+            foreach (ProjectStudio::application($input) as $name => $request) {
+                $plan = $this->dispatch($request, $pending);
+                if (isset($plan['files']['builder.json'])) {
+                    $pending[ModulePath::id($request['module'], true)] = $plan['files']['builder.json'];
+                }
+                foreach ($plan['files'] as $key => $body) {
+                    $files["$name/$key"] = $body;
+                }
+            }
+            $archive=Packages::export($group,$files,true)['archive'];
+            return ['archive'=>$archive]+$this->group(['action'=>'installGroup','archive'=>$archive,'group'=>$group],$taken,$identities);
+        }
+        if (in_array($action, ['exportGroup','installGroup'], true)) {
+            return $this->group($input, $taken, $identities);
+        }
+        if ($action === 'documentPdf') return ProjectStudio::pdf($input,$library);
+        if ($action === 'restSource') return ProjectStudio::sources($input);
+        if ($action === 'simulatePortal') {
+            $portal = $input['portal'];
+            if ($input['role'] === '' || $input['role'] !== $portal['role']) return ['allowed'=>false];
+            $dev = new Development($this->root);
+            $cards = [];
+            Portal::plan($input + ['moduleId'=>'Preview'], 'Preview', $library, static function ($plan, $dynamic) use ($dev, $modules, &$cards, $portal, $input) {
+                foreach ($dynamic as $key=>$scope) {
+                    $value = $input['sample'][$scope] ?? '';
+                    if ($value==='') throw new InvalidArgumentException("Enter a sample $scope value.");
+                    $plan['filters'][$key]['value']=$value;
+                }
+                $result = $dev->run(['action'=>'dataView','plan'=>$plan], $modules);
+                $rows = [];
+                foreach ($result['rows'] as $row) $rows[] = array_combine(str_replace('.', '_', array_keys($row)), array_values($row));
+                $cards[] = $rows;
+                return $result;
+            });
+            foreach ($cards as $i=>$rows) $cards[$i] = Portal::transform($rows, $portal['widgets'][$i]['steps']);
+            return ['allowed'=>true, 'cards'=>$cards];
+        }
+        if ($action === 'branches') return (new Development($this->root))->branches($input);
+        if ($action === 'version' && ($input['module']===ViewLibrary::PROJECT || isset($this->ids[$input['module']]))) {
+            return Workspace::version(new Changes($this->root, $input['module']), $input);
+        }
+        if ($action === 'validateTwig') {
+            Changes::validateTwig($input['file'], $input['content']);
+            return ['valid' => true];
+        }
         if ($action === 'rename') {
             return (new Refactor($this->root, $this->ids))->run($input);
         }
@@ -147,19 +171,45 @@ final class Studio
             $input['moduleId'] = $this->ids[$input['module'] ?? ''] ?? '';
             return (new Development($this->root))->run($input, $modules);
         }
-        if ($action === 'index' || $action === 'search') {
-            return $this->index($modules, $input['query'] ?? null, $taken);
+        if ($action === 'search') {
+            return $this->search($modules, $input['query'], !empty($input['whole']));
+        }
+        if ($action === 'index') {
+            return $this->index($modules, $taken);
         }
         if ($action === 'package') {
             $package = Packages::unpack($input['archive']);
             return ['manifest' => $package['manifest'], 'installed' => in_array($package['manifest']['module'], $modules, true)];
         }
         $module = $input['module'];
+        if ($action === 'snapshot' || ($action==='generate' && $input['kind']==='restoreSnapshot')) {
+            if ($module===ViewLibrary::PROJECT || isset($this->ids[$module])) {
+                $folder=$module===ViewLibrary::PROJECT ? "$this->root/templates" : "$this->modules/$module";
+                return ProjectStudio::snapshots($this->root,$input,realpath($folder)===$folder?$this->files($folder):[]);
+            }
+            $paths=[];
+            if (ModulePath::valid($module)) {
+                foreach ($modules as $member) {
+                    if (!str_starts_with($member,$module.'/')) continue;
+                    foreach ($this->files("$this->modules/$member") as $path) {
+                        $paths[]=substr($member,strlen($module)+1).'/'.$path;
+                    }
+                }
+            }
+            if (!$paths) throw new RuntimeException('Select a module group.');
+            return ProjectStudio::snapshots($this->root,$input,$paths);
+        }
         if ($action === 'generate' && in_array($input['kind'], ['replaceSources','moveSources'], true)
             && ($module === ViewLibrary::PROJECT || isset($this->ids[$module]))) {
             $dir = $module === ViewLibrary::PROJECT ? "$this->root/templates" : "$this->modules/$module";
             if (!is_dir($dir) || realpath($dir) !== $dir) throw new RuntimeException('Choose a local source directory.');
             return ProjectEdits::edit($input, new Changes($this->root,$module), $this->files($dir));
+        }
+        if ($action === 'syncDesignText' && ($module === ViewLibrary::PROJECT || isset($this->ids[$module]))) {
+            return ViewDesigner::syncText($input, $library);
+        }
+        if ($action === 'compareDesign' && ($module === ViewLibrary::PROJECT || isset($this->ids[$module]))) {
+            return ViewDesigner::plan(new Changes($this->root, $module), $input, $library, true);
         }
         if ($module === ViewLibrary::PROJECT) {
             $changes = new Changes($this->root, $module);
@@ -210,6 +260,8 @@ final class Studio
         }
         $input['moduleId'] = $new ? $id : $this->ids[$module];
         $changes = new Changes($this->root, $module);
+        if ($action === 'inferModel') return ProjectStudio::infer($changes->read($input['file']) ?? '');
+        if ($action === 'openPortal') return Portal::open($changes,$input['moduleId'],'App\\Modules\\'.str_replace('/','\\',$module));
         if ($action === 'watchModule') {
             $hash = hash_init('sha256');
             foreach ($this->files($dir) as $file) {
@@ -305,10 +357,10 @@ final class Studio
                 }
                 $link = $field['relation'];
                 $target = array_search($link['id'], $this->ids, true);
-                if ($target === false || $target === $module) {
+                if (($target === false && !isset($pending[$link['id']])) || $target === $module) {
                     throw new InvalidArgumentException('Select another installed module to link.');
                 }
-                $raw = (new Changes($this->root, $target))->read('builder.json');
+                $raw = $pending[$link['id']] ?? (new Changes($this->root, $target))->read('builder.json');
                 $source = json_decode($raw ?? '{}', true, 32, JSON_THROW_ON_ERROR);
                 $display = array_column($source['fields'] ?? [], null, 'name')[$link['display']] ?? [];
                 if (empty($source['crud']) || $link['table'] !== $source['table'] || $link['soft'] !== !empty($source['soft'])
@@ -427,7 +479,7 @@ final class Studio
             }
             $files = Source::component($input, $changes, $ns);
             if (isset($mapping)) {
-                $files['Http/' . $input['handler'] . '.php'] = MappedApi::handler($ns, $input, $mapping);
+                $files = array_replace($files, MappedApi::generate($ns, $input, $mapping));
             }
             $replace = $kind === 'translation' ? array_keys($files) : ['module.php'];
         } elseif ($kind === 'duplicate') {
@@ -511,7 +563,15 @@ final class Studio
                 $replace = array_keys($files);
             }
         } else {
-            if ($kind === 'module' && isset($input['portal'])) {
+            if ($kind === 'campaign') {
+                $files=ProjectStudio::campaign($input,$ns,$library);
+            } elseif (in_array($kind,['module','updatePortal'],true) && isset($input['portal'])) {
+                if ($kind === 'updatePortal') {
+                    $saved = Portal::open($changes,$input['moduleId'],$ns);
+                    if ($saved['revision'] !== ($input['revision'] ?? '')) throw new RuntimeException('Page changed on disk. Reopen it.');
+                    if ($saved['custom']) throw new RuntimeException('Custom files preserved. Create a copy or merge manually · '.implode(', ',$saved['custom']));
+                    $replace = ['Http/Portal.php','Http/PortalLogic.php','Templates/index.php','module.php','portal.json'];
+                }
                 $dev = new Development($this->root);
                 $files = Portal::plan($input, $ns, $library, static fn($plan) =>
                     $dev->run(['action'=>'dataView','plan'=>$plan,'compile'=>true], $modules));
@@ -701,6 +761,84 @@ final class Studio
         return (new Changes($this->root, $group))->apply(array_intersect_key($input, ['apply' => true]), $files, [], '');
     }
 
+    private function projectReadiness(array $identities): array
+    {
+        require_once __DIR__ . '/ConfigManager.php';
+        $checks = [];
+        $add = static function (string $area, string $name, array $issues, string $detail) use (&$checks): void {
+            $checks[] = ['area' => $area,'name' => $name,'result' => $issues ? 'Failed' : 'Pass','details' => $issues ? implode(' · ', $issues) : $detail];
+        };
+        $owners = $versions = $issues = [];
+        foreach ($this->ids as $path => $id) {
+            foreach ([$id,...($identities[$path]['aliases'] ?? [])] as $key) {
+                if (isset($owners[$key])) {
+                    $issues[$path][] = $issues[$owners[$key]][] = "Duplicate identity $key";
+                }
+                $owners[$key] = $path;
+            }
+        }
+        $catalog = $this->index(array_keys($this->ids), array_keys($owners))['catalog'];
+        foreach ($owners as $key => $path) {
+            $versions[$key] = $catalog[$path]['version'];
+        }
+        $visiting = $done = [];
+        $visit = static function ($path) use (&$visit, &$visiting, &$done, $owners, $catalog, $versions, &$issues): void {
+            if (isset($done[$path])) {
+                return;
+            }
+            if (isset($visiting[$path])) {
+                foreach (array_slice(array_keys($visiting), array_search($path, array_keys($visiting), true)) as $cycle) {
+                    $issues[$cycle][] = "Dependency cycle through $path";
+                }
+                return;
+            }
+            $visiting[$path] = true;
+            try {
+                Packages::check($catalog[$path], $versions, false, $path);
+                foreach ($catalog[$path]['dependencies'] as $name => $constraint) {
+                    $visit($owners[$name]);
+                }
+            } catch (Throwable $error) {
+                $issues[$path][] = $error->getMessage();
+            }
+            unset($visiting[$path]);
+            $done[$path] = true;
+        };
+        foreach ($catalog as $path => $entry) {
+            $visit($path);
+        }
+        foreach ($catalog as $path => $entry) {
+            $problems = array_merge($entry['problems'], $issues[$path] ?? []);
+            try {
+                (new ViewLibrary($this->root, $this->ids))->releaseLinks($this->sources($path));
+            } catch (Throwable $error) {
+                $problems[] = $error->getMessage();
+            }
+            $add('Module', $path, $problems, count($entry['files']) . ' files checked');
+        }
+        $manager = new ConfigManager();
+        foreach (ConfigManager::files($this->root . '/config') as $file) {
+            try {
+                $path = $this->root . '/config/' . $file;
+                token_get_all(LocalSettings::read($path), TOKEN_PARSE);
+                $schema = substr($path, 0, -4) . '.schema.json';
+                $errors = is_file($schema) ? $manager->handle($this->root, ['file' => $file])['errors'] : [];
+                $add('Config', $file, $errors, is_file($schema) ? 'Syntax and schema valid' : 'Syntax valid');
+            } catch (Throwable) {
+                $add('Config', $file, ['Check PHP syntax, schema or file size'], '');
+            }
+        }
+        try {
+            $env = LocalSettings::environment($this->root, []);
+            $missing = array_column(array_filter($env['rows'], static fn($r) => !$r['present']), 'name');
+            $add('Environment', '.env', $missing ? ['Absent locally · ' . implode(', ', $missing)] : [], 'No missing example keys');
+        } catch (Throwable) {
+            $add('Environment', '.env', ['Check local environment file format'], '');
+        }
+        $add('Cache', 'Configuration', [], is_file($this->root . '/system/Cache/config.php') ? 'Cached · refresh after config changes' : 'No generated cache');
+        return ['checks' => $checks,'ready' => !in_array('Failed', array_column($checks, 'result'), true)];
+    }
+
     private function releaseReport(array $input, array $identities): array
     {
         $module = $input['module'];
@@ -742,18 +880,43 @@ final class Studio
         });
         $files=$this->sources($module);
         $check('Source',function()use($module,$versions,$files){
-            $entry=$this->index([$module],null,array_keys($versions))['catalog'][$module];
+            $entry=$this->index([$module],array_keys($versions))['catalog'][$module];
             if($entry['problems'])throw new RuntimeException(implode(', ',$entry['problems']));
             foreach($files as $name=>$body)if(str_ends_with($name,'.twig'))Changes::validateTwig($name,$body);
             return count($files).' source files';
+        });
+        $linked = [];
+        $check('Template links', function () use ($files, &$linked) {
+            $linked = (new ViewLibrary($this->root, $this->ids))->releaseLinks($files);
+            return count($linked) . ' linked template sources resolved';
         });
         $check('Runtime',function()use($id){
             $runtime=(new Development($this->root))->run(['action'=>'inspect'],array_keys($this->ids));
             if(!in_array($id,$runtime['moduleIds'],true)) throw new RuntimeException('Module not discovered. Check configured paths.');
             return count($runtime['routes']).' registered routes';
         });
+        $configHashes = [];
+        if (!empty($input['configFiles'])) {
+            $check('Required configuration', function () use ($input, &$configHashes) {
+                require_once __DIR__ . '/ConfigManager.php';
+                $manager = new ConfigManager();
+                $available = $manager->handle($this->root, [])['files'];
+                foreach ($input['configFiles'] as $name) {
+                    if (!in_array($name,$available,true)) throw new RuntimeException("Missing config file $name");
+                    $schema=substr($name,0,-4).'.schema.json';
+                    if (is_file("$this->root/config/$schema")) {
+                        $errors=$manager->handle($this->root,['file'=>$name])['errors'];
+                        if ($errors) throw new RuntimeException($name.' · '.implode(', ',$errors));
+                        $configHashes[$schema]=hash_file('sha256',"$this->root/config/$schema");
+                    }
+                    token_get_all(LocalSettings::read("$this->root/config/$name"),TOKEN_PARSE);
+                    $configHashes[$name] = hash_file('sha256', "$this->root/config/$name");
+                }
+                return implode(', ', array_keys($configHashes));
+            });
+        }
         $ready=!in_array('Failed',array_column($checks,'result'),true);
-        $digest=hash('sha256',serialize([$files,$versions]));
+        $digest=hash('sha256',serialize([$files,$versions,$linked,$configHashes]));
         $result=compact('checks','ready','digest','module')+['version'=>$versions[$id],'studio'=>self::VERSION,'framework'=>\App\Engine\Core\Application::VERSION];
         if ($ready && !empty($input['build'])) {
             $package=Packages::export($module,$files);
@@ -778,7 +941,38 @@ final class Studio
         return $files;
     }
 
-    private function index(array $modules, ?string $query, array $known): array
+    private function search(array $modules, string $query, bool $whole): array
+    {
+        $matches = [];
+        if ($query === '') {
+            return compact('matches');
+        }
+        $pattern = '~(?<![a-zA-Z0-9_])' . preg_quote($query, '~') . '(?![a-zA-Z0-9_])~i';
+        foreach ($modules as $module) {
+            $changes = new Changes($this->root, $module);
+            foreach ($this->files("$this->modules/$module") as $file) {
+                try {
+                    $source = $changes->read($file);
+                } catch (RuntimeException) {
+                    continue;
+                }
+                if ($source === null || stripos($source, $query) === false) {
+                    continue;
+                }
+                foreach (explode("\n", $source) as $number => $text) {
+                    if ($whole ? preg_match($pattern, $text) : stripos($text, $query) !== false) {
+                        $matches[] = compact('module', 'file') + ['line' => $number + 1, 'text' => mb_substr(trim($text), 0, 180)];
+                        if (count($matches) >= 250) {
+                            break 3;
+                        }
+                    }
+                }
+            }
+        }
+        return compact('matches');
+    }
+
+    private function index(array $modules, array $known): array
     {
         $counts = array_count_values($this->ids);
         $catalog = $matches = $symbols = [];
@@ -808,32 +1002,28 @@ final class Studio
                 }
             }
             foreach ($files as $file) {
-                if ($query === null && !str_ends_with($file, '.php')) {
+                if (!str_ends_with($file, '.php')) {
                     continue;
                 }
                 try {
-                    $source = $changes->read($file);
+                    $source = $file === 'module.php' ? $entry : $changes->read($file);
+                    $tokens = token_get_all($source ?? '', TOKEN_PARSE);
                 } catch (RuntimeException $error) {
                     $catalog[$module]['problems'][] = $error->getMessage();
                     continue;
+                } catch (ParseError $error) {
+                    $catalog[$module]['problems'][] = "$file: " . $error->getMessage() . ' at line ' . $error->getLine();
+                    continue;
                 }
-                if ($query === null) {
-                    try {
-                        token_get_all($source, TOKEN_PARSE);
-                    } catch (ParseError $error) {
-                        $catalog[$module]['problems'][] = "$file: " . $error->getMessage() . ' at line ' . $error->getLine();
+                $declaration = false;
+                foreach ($tokens as $token) {
+                    if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG], true)) {
+                        continue;
                     }
-                }
-                foreach (explode("\n", $source) as $number => $text) {
-                    $line = $number + 1;
-                    if ($query !== null && $query !== '' && stripos($text, $query) !== false) {
-                        $matches[] = compact('module', 'file', 'line') + ['text' => mb_substr(trim($text), 0, 180)];
-                        if (count($matches) >= 250) {
-                            return compact('matches');
-                        }
-                    } elseif ($query === null && preg_match('/\b(?:class|function|interface|enum|trait)\s+(\w+)/', $text, $capture)) {
-                        $symbols[] = compact('module', 'file', 'line') + ['name' => $capture[1]];
+                    if ($declaration && is_array($token) && $token[0] === T_STRING) {
+                        $symbols[] = compact('module', 'file') + ['name' => $token[1], 'line' => $token[2]];
                     }
+                    $declaration = is_array($token) && in_array($token[0], [T_FUNCTION, T_CLASS, T_INTERFACE, T_ENUM, T_TRAIT], true);
                 }
             }
         }

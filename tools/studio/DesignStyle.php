@@ -6,15 +6,71 @@ final class DesignStyle
 {
     public const PALETTE = 'assets/studio-palette.css';
 
+    public static function tokens(array $tokens): string
+    {
+        $css = '';
+        foreach (['surface'=>'#eef2ff', 'contrast'=>'#1e3154'] as $key => $fallback) {
+            $value = $tokens[$key] ?? $fallback;
+            if (!is_string($value) || !preg_match('/^#[a-f0-9]{6}$/iD', $value)) {
+                throw new InvalidArgumentException('Choose a six-digit token color.');
+            }
+            $css .= "--studio-$key:$value;";
+        }
+        foreach (['spacing'=>[20,0,100], 'radius'=>[12,0,100], 'display'=>[24,10,96], 'body'=>[16,10,48]] as $key => [$default,$min,$max]) {
+            $value = self::number($tokens[$key] ?? $default, $min, $max);
+            $css .= "--studio-$key:{$value}px;";
+        }
+        return $css;
+    }
+
+    public static function variant(string $variant): string
+    {
+        $panel = 'padding:var(--studio-spacing,20px);border-radius:var(--studio-radius,12px);';
+        return match ($variant) {
+            '' => '',
+            'Surface' => $panel . 'background:var(--studio-surface,#eef2ff);color:var(--studio-contrast,#1e3154);',
+            'Panel' => $panel . 'border:1px solid var(--studio-surface,#eef2ff);box-shadow:0 4px 18px #11223312;',
+            'Display' => 'font-size:var(--studio-display,24px);font-weight:700;line-height:1.25;',
+            'Body' => 'font-size:var(--studio-body,16px);line-height:1.55;',
+            default => throw new InvalidArgumentException('Choose a supported design variant.'),
+        };
+    }
+
     public static function palette(array $design): string
     {
+        if (!empty($design['tokens']) && empty($design['theme']['mode'])) {
+            $design['theme']['mode'] = 'Light';
+        }
         $css = '[data-studio-palette]{';
+        if (!empty($design['tokens'])) {
+            $css .= self::tokens($design['tokens']);
+        }
         foreach (['background'=>'#ffffff','ink'=>'#182b45','accent'=>'#3455cf'] as $key=>$fallback) {
             $value = $design[$key] ?? $fallback;
             if (!preg_match('/^#[a-f0-9]{6}$/iD', $value)) throw new InvalidArgumentException('Choose a six-digit palette color.');
             $css .= "--studio-$key:$value;";
         }
-        return $css . "}\n";
+        $css .= "}\n";
+        if (empty($design['theme']['mode'])) return $css;
+        $theme = $design['theme'];
+        $mode = $theme['mode'];
+        self::theme($design,'<section style="">');
+        $font = match ($theme['font'] ?? 'System') {
+            'Serif'=>'Georgia,serif', 'Mono'=>'monospace','Sans'=>'Arial,sans-serif',default=>'system-ui',
+        };
+        $size = self::number($theme['size'] ?? 16,10,32);
+        $gap = ($design['density'] ?? '') === 'Compact' ? 10 : 22;
+        $css .= "[data-studio-palette]{font:{$size}px/1.55 $font!important;gap:{$gap}px!important;}\n";
+        if (in_array($mode,['System','Dark'],true)) {
+            $dark='[data-studio-palette]{';
+            foreach (['background'=>'#121826','ink'=>'#e4ebfa','accent'=>'#92abff'] as $key=>$fallback) {
+                $dark .= "--studio-$key:".($theme[$key]??$fallback).';';
+            }
+            $dark.='}';
+            $css.=($mode==='Dark'?$dark:'@media(prefers-color-scheme:dark){'.$dark.'}')."\n";
+        }
+        $settings=array_intersect_key($design,array_flip(['background','ink','accent','theme','density','tokens']));
+        return $css.'/* studio '.base64_encode(json_encode($settings,JSON_THROW_ON_ERROR))." */\n";
     }
 
     public static function publishPalette(Changes $changes, array $design): array
@@ -26,6 +82,10 @@ final class DesignStyle
 
     public static function isPalette(string $css): bool
     {
+        if (preg_match('~\x2f\* studio ([A-Za-z0-9+/=]+) \*\x2f\n$~D',$css,$m)) {
+            $saved=json_decode(base64_decode($m[1]),true);
+            return is_array($saved) && self::palette($saved)===$css;
+        }
         return (bool)preg_match('/^\[data-studio-palette\]\{--studio-background:#[a-f0-9]{6};--studio-ink:#[a-f0-9]{6};--studio-accent:#[a-f0-9]{6};\}\n$/iD',$css);
     }
 
@@ -97,6 +157,20 @@ final class DesignStyle
     public static function layer(array $block): string
     {
         $css = !empty($block['invisible']) ? 'display:none;' : '';
+        foreach (['opacity' => ['100','90','75','50','25'],'overflow' => ['visible','hidden','auto'],'borderStyle' => ['solid','dashed','dotted','double']] as $key => $options) {
+            $value = $block[$key] ?? '';
+            if ($value === '') {
+                continue;
+            }
+            if (!in_array($value, $options, true)) {
+                throw new InvalidArgumentException("Invalid $key style.");
+            }
+            $css .= match ($key) {
+                'opacity' => 'opacity:' . ((int) $value / 100) . ';',
+                'overflow' => "overflow:$value;",
+                'borderStyle' => "border-style:$value;",
+            };
+        }
         if (!empty($block['accentText'])) {
             $css .= 'color:var(--studio-accent,inherit);';
         }
@@ -120,7 +194,18 @@ final class DesignStyle
     {
         $mobile = self::number($design['mobile'] ?? 540, 240, 900);
         $tablet = self::number($design['tablet'] ?? 900, $mobile + 1, 1600);
-        return ['Tablet'=>$tablet, 'Mobile'=>$mobile];
+        $points = ['Tablet'=>$tablet, 'Mobile'=>$mobile];
+        foreach ($design['breakpoints'] ?? [] as $name => $value) {
+            $width = self::number($value, 240, 2560);
+            if (!is_string($name) || !preg_match('/^[A-Z][a-zA-Z0-9]{0,19}$/D', $name)
+                || isset($points[$name]) || in_array($name, ['Base','Desktop','Focus','Hover','Active'], true)
+                || in_array($width, $points, true) || count($points) >= 8) {
+                throw new InvalidArgumentException('Use up to six extra breakpoints with unique names and widths.');
+            }
+            $points[$name] = $width;
+        }
+        arsort($points);
+        return $points;
     }
 
     public static function height(array $design): int

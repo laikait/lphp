@@ -5,6 +5,60 @@ declare(strict_types=1);
 final class Portal
 {
     use PortalLogic;
+    // Read only literal PAGE data. Never load a generated handler in Studio.
+    public static function open(Changes $changes, string $id, string $ns): array
+    {
+        $source = $changes->read('Http/Portal.php') ?? throw new RuntimeException('No application handler.');
+        $tree = (new PhpParser\ParserFactory())->createForHostVersion()->parse($source);
+        $node = (new PhpParser\NodeFinder())->findFirst($tree, static fn($n) =>
+            $n instanceof PhpParser\Node\Const_ && $n->name->toString() === 'PAGE');
+        if (!$node) {
+            throw new RuntimeException('Expected a Studio application page.');
+        }
+        $config = (new PhpParser\ConstExprEvaluator())->evaluateSilently($node->value);
+        if (!isset($config['path'],$config['widgets'],$config['forms'])) {
+            throw new RuntimeException('Missing page configuration.');
+        }
+        $meta = json_decode($changes->read('portal.json') ?? '{}', true, 16, JSON_THROW_ON_ERROR);
+        $actual = $custom = [];
+        foreach (['Http/Portal.php','Templates/index.php','module.php','Http/PortalLogic.php'] as $file) {
+            $text = $changes->read($file) ?? throw new RuntimeException("Missing $file.");
+            $actual[$file] = hash('sha256', $text);
+            if (isset($meta['generated'])) {
+                $matches = ($meta['generated'][$file] ?? '') === $actual[$file];
+            } else {
+                // Original beta pages predate portal.json. Match their normalized generator stubs.
+                $normalized = match ($file) {
+                    'Http/Portal.php' => str_replace(
+                        ["namespace $ns\\Http;", "@$id/index"],
+                        ['namespace {{ns}}\\Http;', '@{{id}}/index'],
+                        substr_replace($text, '{{config}}', $node->value->getStartFilePos(), $node->value->getEndFilePos() - $node->value->getStartFilePos() + 1),
+                    ),
+                    'Templates/index.php' => str_replace($config['path'] . '/account', '{{path}}/account', $text),
+                    'module.php' => str_replace(
+                        ["use $ns\\Http\\Portal;", "'$id'", "'$id.", "'" . $config['path'] . "'","'" . $config['path'] . "/account'"],
+                        ['use {{ns}}\\Http\\Portal;',"'{{id}}'","'{{id}}.","'{{path}}'","'{{path}}/account'"],
+                        $text,
+                    ),
+                    default => str_replace("namespace $ns\\Http;\n\n", '', $text),
+                };
+                $matches = hash('sha256', $normalized) === [
+                    'Http/Portal.php' => 'a55f69530b91e2b1c59eeee98e93b4c5234981d2b936118c5730927b200ed6c1',
+                    'Templates/index.php' => '1cee7d26b7de192e973de875f145bfbadf23f863dc2841e7491a5e52b66368b8',
+                    'module.php' => '1a2f263c7fa9ffeb501e97f19aa6e497bcfd4c26735d72a4093d832dcb46c709',
+                    'Http/PortalLogic.php' => '204466bde3ed132544e78abbafd8c9d9e5e02a9e6d0bdf15062a8e08ec3e00b2',
+                ][$file];
+            }
+            if (!$matches) {
+                $custom[] = $file;
+            }
+        }
+        foreach ($config['widgets'] as &$widget) {
+            unset($widget['query']);
+        }
+        return ['portal' => $config,'custom' => $custom,'revision' => hash('sha256', serialize([$actual,$meta]))];
+    }
+
 
     public static function plan(array $data, string $ns, ViewLibrary $library, callable $compile): array
     {
@@ -32,13 +86,27 @@ final class Portal
             }
         }
         foreach ($widgets as $i => $widget) {
-            if (!in_array($widget['kind'], ['KPI','Bars','Table'], true) || !is_string($widget['title'])) {
-                throw new InvalidArgumentException('Choose a saved table, bar chart or KPI.');
+            if (!in_array($widget['kind'], ['KPI','Bars','Table','Line'], true) || !is_string($widget['title'])) {
+                throw new InvalidArgumentException('Choose a saved table, chart or KPI.');
             }
             if (!empty($widget['view'])) {
                 $library->includeView($widget['view'], null, []);
             }
-            $query = $compile($widget['plan']);
+            $plan = $widget['plan'];
+            $dynamic = [];
+            foreach (['owner','tenant','filter','detail'] as $scope) {
+                $key = $widget[$scope] ?? '';
+                if ($key === '') {
+                    continue;
+                }
+                if (!str_starts_with($key, $plan['table'] . '.')) {
+                    throw new InvalidArgumentException('Choose a base table column.');
+                }
+                $dynamic[count($plan['filters'] ?? [])] = $scope;
+                $plan['filters'][] = ['column' => $key,'op' => '=','value' => ''];
+            }
+            $query = $compile($plan, $dynamic);
+            $query['dynamic'] = $dynamic;
             $keys = array_map(static fn($key) => str_replace('.', '_', $key), $query['labels']);
             if (count(array_unique($keys)) !== count($keys) || count($widget['steps']) > 24) {
                 throw new InvalidArgumentException('Use unique field aliases and at most 24 steps.');
@@ -63,6 +131,7 @@ final class Portal
                 '{{ns}}' => $ns, '{{id}}' => $id, '{{path}}' => $path, '{{config}}' => var_export($config, true),
             ]);
         }
+        $result['portal.json'] = json_encode(['version' => 1,'generated' => array_map(static fn($v) => hash('sha256', $v), $result)], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n";
         return $result;
     }
 }

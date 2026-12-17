@@ -71,6 +71,20 @@ async function documentsStudio() {
             draw();
         })
     );
+    recoveryDraft(
+        box,
+        'documents',
+        () => ({ mode: mode.value, name: name.value, engine: engine.value, accent: accent.value, items }),
+        (saved) => {
+            mode.value = saved.mode;
+            name.value = saved.name;
+            engine.value = saved.engine;
+            accent.value = saved.accent;
+            items.splice(0, items.length, ...saved.items);
+            draw();
+            return preview();
+        }
+    );
     const inputs = article('Sample data');
     inputs.append(
         node(
@@ -99,6 +113,13 @@ async function documentsStudio() {
                 new Blob(['<!doctype html><meta charset="utf-8">' + html], {
                     type: 'text/html',
                 })
+            );
+        }),
+        button('Download server PDF', async () => {
+            const { pdf } = await api('documentPdf', { design: design(), sample: JSON.parse(sample.value) });
+            download(
+                'document.pdf',
+                new Blob([Uint8Array.from(atob(pdf), (c) => c.charCodeAt(0))], { type: 'application/pdf' })
             );
         }),
         button('Print or save PDF', async () => {
@@ -197,7 +218,8 @@ function operationsStudio() {
         node('p', 'Each sample dispatches a real local guest request. Choose a repeatable read-only route.'),
         results
     );
-    const measure = button('Profile requests', async () => {
+    const baselineKey = (route) => 'profile.' + project.workspace + '.' + route.split('?')[0];
+    const measure = primaryButton('Profile requests', async () => {
         const route = path.value,
             n = Number(count.value);
         measure.disabled = true;
@@ -226,12 +248,39 @@ function operationsStudio() {
             results.replaceChildren(
                 node('h3', route + ' · median ' + pct(0.5) + ' ms · p95 ' + pct(0.95) + ' ms')
             );
+            const baseline = JSON.parse(localStorage.getItem(baselineKey(route)) || 'null');
+            if (baseline && !route.includes('?')) {
+                results.append(
+                    node(
+                        'p',
+                        'Baseline ' +
+                            baseline.at +
+                            ' · median change ' +
+                            (pct(0.5) - baseline.median).toFixed(2) +
+                            ' ms · p95 change ' +
+                            (pct(0.95) - baseline.p95).toFixed(2) +
+                            ' ms'
+                    )
+                );
+            }
+            if (!route.includes('?')) {
+                results.append(
+                    button('Save performance baseline', () => {
+                        localStorage.setItem(
+                            baselineKey(route),
+                            JSON.stringify({ at: new Date().toISOString(), median: pct(0.5), p95: pct(0.95) })
+                        );
+                        message('Saved timing baseline on this browser.');
+                    })
+                );
+            }
             grid(results, samples);
         } finally {
             measure.disabled = false;
         }
     });
-    row.append(
+    actionGroup(
+        row,
         measure,
         button('Export measurements', () => downloadData('profile.json', samples))
     );
@@ -274,6 +323,27 @@ function responseMapper(box) {
     const card = article('Map a JSON response', box),
         sample = node('textarea');
     sample.setAttribute('aria-label', 'Sample response');
+    run(async () => {
+        const { names } = await api('restSource');
+        if (!names.length) {
+            card.append(
+                node('p', 'Configure STUDIO_REST_SOURCES with named HTTPS endpoints to load live JSON.')
+            );
+            return;
+        }
+        const line = bar(card),
+            source = field(line, 'REST data source', names[0], names);
+        line.append(
+            button('Load external JSON', async () => {
+                if (!confirm('Send a GET request to the configured source ' + source.value + '?')) return;
+                sample.value = JSON.stringify(
+                    (await api('restSource', { source: source.value })).sample,
+                    null,
+                    2
+                );
+            })
+        );
+    })();
     sample.rows = 4;
     sample.value = '[{"customer":{"name":"Example"},"total":42}]';
     card.append(

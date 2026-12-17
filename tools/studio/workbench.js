@@ -1,48 +1,85 @@
 'use strict';
 const panel = $('panel');
 const tools = {
-    Dashboard: '▦',
-    'Application builder': '⬡',
-    'Application pages': '▤',
-    'Query builder': '⌕',
-    'Live dashboard': '▥',
-    'Scheduled workflows': '◷',
-    'Test studio': '✓',
-    'Release preparation': '⇧',
-    'Visual builder': '✧',
-    Search: '⌕',
-    Workspace: '▦',
-    Templates: '▧',
-    Media: '▣',
-    Dependencies: '⇢',
-    Git: '⑂',
-    Backups: '↶',
-    Database: '▤',
-    Routes: '⇄',
-    'Workflow runs': '↻',
-    Documentation: '☷',
-    Documents: '▧',
-    Operations: '◷',
-    Integrations: '⇆',
-    'API client': '↗',
-    Permissions: '◇',
-    Translations: '文',
-    Inspector: '◎',
-    Cache: '◫',
-    Commands: '›_',
-    Tests: '✓',
-    Logs: '≡',
-    'Project settings': '⚙',
-    Extensions: '◇',
-    Packages: '⬡',
+    Dashboard: 'M3 3h7v9H3zM14 3h7v5h-7zM3 16h7v5H3zM14 12h7v9h-7z',
+    Projects: 'M3 6q0-2 2-2h5l3 3h6q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM3 10h18',
+    Versions: 'M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2',
+    'Design library': 'M3 4h5v16H3zM11 4v16M14 5l4-1 4 15-4 1z',
+    Relationships: 'M3 3h7v6H3zM14 15h7v6h-7zM10 6h7v9M6 9v9h8',
+    'Studio workspace': 'M3 4h18v16H3zM3 9h18M9 9v11',
+    'Application builder': 'M12 2l9 5-9 5-9-5zM3 12l9 5 9-5M3 17l9 5 9-5',
+    'Application pages': 'M7 3h13v14H7zM4 7v14h12M10 7h7m-7 4h4',
+    'Query builder': 'M3 5h18l-7 8v6l-4 2v-8z',
+    'Live dashboard': 'M3 19h18M5 15v-4m5 4V5m5 10V8m5 7v-3',
+    'Scheduled workflows': 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M9 15l2 2 4-4',
+    'Test studio': 'M9 3h6m-5 0v7l-6 9q-1 2 1 2h14q2 0 1-2l-6-9V3M8 14h8',
+    'Release preparation': 'M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6',
+    'Visual builder': 'M4 20l3-7L17 3l4 4-10 10zM14 6l4 4M4 20h16',
+    Search: 'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5',
+    Workspace: 'M3 4h18v16H3zM9 4v16m3-11 2 3-2 3m5-6v6',
+    Templates: 'M3 4h18v16H3zM3 10h18m-7 0v10',
+    Media: 'M3 4h18v16H3zM3 17l6-6 5 5 3-3 4 4M16 8h.1',
+    Dependencies: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4m-6 4v-4h12v4',
+    Git: 'M8 5a2 2 0 1 1-4 0 2 2 0 1 1 4 0M6 7v10m2 2a2 2 0 1 1-4 0 2 2 0 1 1 4 0M20 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 8q0 6-6 6t-6 3',
+    Backups: 'M3 4h18v5H3zM5 9v11h14V9m-9 5h4',
+    Database: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
+    Routes: 'M3 6h12l-3-3m3 3-3 3M21 18H9l3-3m-3 3 3 3',
+    'Workflow runs': 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M10 8l6 4-6 4z',
+    Documentation: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+    Documents: 'M5 3h9l5 5v13H5zM14 3v6h5m-11 4h8m-8 4h6',
+    Operations: 'M2 12h5l3-8 4 16 3-8h5',
+    Integrations: 'M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
+    'API client': 'M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16',
+    Permissions: 'M12 2l8 4v5q0 7-8 11-8-4-8-11V6zM8 11l3 3 5-5',
+    Translations: 'M2 6h12M8 3v3m3 0q0 7-8 11M5 9q2 4 5 5m1 7 5-12 5 12m-8-4h6',
+    Inspector: 'M3 10V4h6m6 0h6v6m0 5v5h-6m-6 0H3v-5m6-3h6m-3-3v6',
+    Cache: 'M4 10a8 8 0 0 1 15-2l1 2m0-6v6h-6M20 14a8 8 0 0 1-15 2l-1-2m0 6v-6h6',
+    Commands: 'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4',
+    Tests: 'M4 6l2 2 3-4m3 2h8M4 13l2 2 3-4m3 2h8M4 20h16',
+    Logs: 'M4 5h16M4 10h11M4 15h16M4 20h8',
+    'Project settings': 'M3 7h5m4 0h9M8 5h4v4H8zM3 17h11m4 0h3m-7-2h4v4h-4z',
+    'Config manager': 'M8 4H6v6l-3 2 3 2v6h2M16 4h2v6l3 2-3 2v6h-2M10 12h4',
+    'Environment manager': 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+    Extensions: 'M4 5h6a2 2 0 1 1 4 0h5v6a2 2 0 1 1 0 4v5H4z',
+    Packages: 'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M8 5l9 5',
 };
+function studioIcon(path) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const line = document.createElementNS(svg.namespaceURI, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.classList.add('studioIcon');
+    line.setAttribute('d', path);
+    svg.append(line);
+    return svg;
+}
 for (const [name, icon] of Object.entries(tools)) {
     const b = button(name, () => tool(name));
-    b.prepend(node('span', icon));
+    b.prepend(studioIcon(icon));
     b.dataset.tool = name;
     $('tools').append(b);
 }
+$('quick').replaceChildren(
+    studioIcon(tools.Search),
+    node('span', 'Find files or actions'),
+    node('kbd', 'Ctrl K')
+);
+$('theme').replaceChildren(studioIcon('M20 15A9 9 0 0 1 9 3a9.2 9.2 0 1 0 11 12z'), 'Theme');
+$('studioSettings').prepend(studioIcon(tools['Project settings']));
 setExperience();
+workspaceNavigation();
+studioAppearance();
+document.querySelector('.skipLink').onclick = (event) => {
+    event.preventDefault();
+    const destination = panel.hidden ? $('title') : panel.querySelector('.designHeader') || $('title');
+    destination.focus();
+};
+$('sidebarToggle').append(studioIcon('M3 4h18v16H3zM9 4v16'));
+$('sidebarToggle').onclick = () => {
+    localStorage.setItem('studio.collapsed', document.body.classList.contains('sidebarClosed') ? '0' : '1');
+    studioAppearance();
+};
+$('homeStudio').onclick = run(() => tool('Dashboard'));
 function theme(value) {
     document.documentElement.dataset.theme = value;
     localStorage.setItem('studioTheme', value);
@@ -63,38 +100,225 @@ function bar(parent, ...items) {
     parent.append(el);
     return el;
 }
-function grid(parent, rows, filter = true) {
-    const wrap = node('div');
-    wrap.className = 'scroll';
+// Wrap related actions as a unit when their fields need another line.
+function actionGroup(parent, ...buttons) {
+    const group = node('div');
+    group.className = 'actionGroup';
+    group.append(...buttons);
+    parent.append(group);
+    return group;
+}
+function grid(parent, rows, filter = true, { selectable = true, sortable = true } = {}) {
+    const empty = node('p', 'No entries.');
+    empty.className = 'emptyState';
     if (!rows.length) {
-        parent.append(node('p', 'No entries.'));
+        parent.append(empty);
         return;
     }
-    const table = node('table');
     const keys = Object.keys(rows[0]);
+    const wrap = node('div');
+    wrap.className = 'scroll dataGrid';
+    const table = node('table');
     const head = table.createTHead().insertRow();
-    for (const key of keys) head.append(node('th', key));
     const body = table.createTBody();
-    for (const row of rows) {
-        const tr = body.insertRow();
-        for (const key of keys) {
-            const value = row[key];
-            const cell = tr.insertCell();
-            if (value instanceof Node) cell.append(value);
-            else
-                cell.textContent =
-                    value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
-        }
+    const interactive = !parent.closest('.screenPreview');
+    const many = interactive && rows.length > 1;
+    const controls = bar(parent);
+    controls.classList.add('tableTools');
+    const search = filter ? field(controls, 'Filter entries') : null;
+    const columns = node('details');
+    columns.append(node('summary', 'Columns'));
+    const visible = keys.map(() => true);
+    const selected = new Set();
+    let order = -1,
+        direction = 1,
+        page = 0,
+        matches = [],
+        shown = [];
+    const compare = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const all = node('input');
+    all.type = 'checkbox';
+    all.setAttribute('aria-label', 'Select page');
+    if (many && selectable) {
+        const cell = node('th');
+        cell.append(all);
+        head.append(cell);
     }
-    if (filter) {
-        const filterBox = field(parent, 'Filter entries');
-        filterBox.oninput = () => {
-            for (const tr of body.rows)
-                tr.hidden = !tr.textContent.toLowerCase().includes(filterBox.value.toLowerCase());
+    const headings = keys.map((key, i) => {
+        const th = node('th');
+        th.scope = 'col';
+        const label = key || 'Actions';
+        th.append(
+            many && sortable
+                ? button(label, () => {
+                      direction = order === i ? -direction : 1;
+                      order = i;
+                      page = 0;
+                      render();
+                  })
+                : label
+        );
+        head.append(th);
+        const toggle = field(columns, label, true, null, 'checkbox');
+        toggle.setAttribute('aria-label', 'Show column ' + label);
+        toggle.onchange = () => {
+            if (!toggle.checked && visible.filter(Boolean).length === 1) {
+                toggle.checked = true;
+                return;
+            }
+            th.hidden = !toggle.checked;
+            visible[i] = toggle.checked;
+            if (!toggle.checked && order === i) order = -1;
+            page = 0;
+            render();
         };
+        return th;
+    });
+    // Only materialize the active page. Retain supplied controls and their event handlers.
+    const entries = rows.map((row, index) => ({ row, index }));
+    function cellText(entry, i) {
+        const value = entry.row[keys[i]];
+        if (value instanceof Node) return value.textContent;
+        return value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
     }
+    function renderRow(entry) {
+        const { row, index } = entry;
+        const tr = node('tr');
+        if (many && selectable) {
+            const check = node('input');
+            check.type = 'checkbox';
+            check.setAttribute('aria-label', 'Select row ' + (index + 1));
+            tr.insertCell().append(check);
+            check.onchange = () => {
+                if (check.checked) selected.add(index);
+                else selected.delete(index);
+                update();
+            };
+        }
+        keys.forEach((key, i) => {
+            const cell = tr.insertCell();
+            const value = row[key];
+            cell.hidden = !visible[i];
+            if (value instanceof Node) cell.append(value);
+            else cell.textContent = cellText(entry, i);
+        });
+        return tr;
+    }
+    const count = node('small');
+    count.setAttribute('role', 'status');
+    const limit = field(controls, 'Results per page', '25', ['10', '25', '50', '100']);
+    limit.parentElement.hidden = rows.length <= 10;
+    const prev = button('‹', () => {
+        page--;
+        render();
+    });
+    const next = button('›', () => {
+        page++;
+        render();
+    });
+    prev.setAttribute('aria-label', 'Previous results page');
+    next.setAttribute('aria-label', 'Next results page');
+    function values() {
+        // Export only visible text. Never serialize controls or underlying record objects.
+        return matches
+            .filter((entry) => selected.has(entry.index))
+            .map((entry) =>
+                Object.fromEntries(
+                    keys.flatMap((key, i) => {
+                        const value = entry.row[key];
+                        const controls = 'button,input,select,textarea';
+                        if (
+                            !visible[i] ||
+                            (value instanceof Element &&
+                                (value.matches(controls) || value.querySelector(controls)))
+                        )
+                            return [];
+                        return [[key, cellText(entry, i)]];
+                    })
+                )
+            );
+    }
+    const copy = button('Copy selected', async () => {
+        await navigator.clipboard.writeText(JSON.stringify(values(), null, 2));
+        message('Selection copied as JSON.');
+    });
+    const save = button('Export selected', () => downloadData('studio-selection.json', values()));
+    const clear = button('Clear selection', () => {
+        selected.clear();
+        update();
+    });
+    const bulk = bar(parent, copy, save, clear);
+    function update() {
+        let checked = 0;
+        if (many && selectable)
+            shown.forEach((entry, i) => {
+                const selectedRow = selected.has(entry.index);
+                body.rows[i].cells[0].firstChild.checked = selectedRow;
+                if (selectedRow) checked++;
+            });
+        all.checked = checked > 0 && checked === shown.length;
+        all.indeterminate = !all.checked && checked > 0;
+        all.disabled = !shown.length;
+        bulk.hidden = !selected.size;
+        count.textContent =
+            (shown.length ? page * limit.value + 1 + '–' + (page * limit.value + shown.length) : '0') +
+            ' of ' +
+            matches.length +
+            (selected.size ? ' · ' + selected.size + ' selected' : '');
+    }
+    all.onchange = () => {
+        for (const { index } of shown) {
+            if (all.checked) selected.add(index);
+            else selected.delete(index);
+        }
+        update();
+    };
+    function render() {
+        const query = search?.value.trim().toLowerCase();
+        matches = query
+            ? entries.filter((entry) =>
+                  keys.some((_, i) => visible[i] && cellText(entry, i).toLowerCase().includes(query))
+              )
+            : entries.slice();
+        if (query && selected.size) {
+            const filtered = new Set(matches.map((entry) => entry.index));
+            for (const index of selected) if (!filtered.has(index)) selected.delete(index);
+        }
+        if (sortable)
+            headings.forEach((th, i) =>
+                th.setAttribute(
+                    'aria-sort',
+                    order !== i ? 'none' : direction > 0 ? 'ascending' : 'descending'
+                )
+            );
+        if (order >= 0)
+            matches.sort((a, b) => direction * compare.compare(cellText(a, order), cellText(b, order)));
+        const start = page * limit.value;
+        shown = interactive ? matches.slice(start, start + Number(limit.value)) : matches;
+        body.replaceChildren(...shown.map(renderRow));
+        prev.disabled = !page;
+        next.disabled = start + shown.length >= matches.length;
+        prev.hidden = next.hidden = matches.length <= Number(limit.value);
+        empty.hidden = !!shown.length;
+        wrap.scrollTop = 0;
+        update();
+    }
+    limit.onchange = () => {
+        page = 0;
+        render();
+    };
+    if (search) search.oninput = limit.onchange;
+    if (keys.length > 1) controls.append(columns);
+    controls.append(count, prev, next);
+    if (!interactive) {
+        controls.remove();
+        bulk.remove();
+    }
+    controls.hidden = !many && !filter;
+    empty.textContent = 'No matching entries. Try another filter or show more columns.';
     wrap.append(table);
-    parent.append(wrap);
+    parent.append(wrap, empty);
+    render();
 }
 async function updateIndex() {
     index = await api('index');
@@ -112,30 +336,33 @@ async function dashboard() {
     const cards = node('div');
     cards.className = 'cards';
     panel.append(cards);
-    function card(text, count, fn) {
+    function card(text, count, icon, fn) {
         const b = button('', fn);
         b.className = 'card';
-        b.append(node('span', text), node('strong', count));
+        b.append(studioIcon(icon), node('span', text), node('strong', count));
         cards.append(b);
     }
     const all = Object.entries(index.catalog);
     const problems = all.flatMap(([module, details]) =>
         details.problems.map((problem) => ({ module, problem }))
     );
-    card('Application modules', all.length, () => tool('Inspector'));
+    card('Application modules', all.length, tools['Application builder'], () => tool('Inspector'));
     card(
         'Source files',
         all.reduce((n, [, m]) => n + m.files.length, 0),
+        tools.Documents,
         () => palette('files')
     );
-    card('Module issues', problems.length, () => tool('Inspector'));
-    card('Blueprints', all.filter(([, m]) => m.files.includes('builder.json')).length, () =>
+    card('Module issues', problems.length, tools.Operations, () => tool('Inspector'));
+    card('Blueprints', all.filter(([, m]) => m.files.includes('builder.json')).length, tools.Templates, () =>
         tool('Packages')
     );
     const cols = node('div');
     cols.className = 'columns';
     panel.append(cols);
+    cols.classList.add('dashboardPanels');
     const start = article('Start building', cols);
+    start.className = 'startPanel';
     start.append(node('p', 'Studio ' + project.studioVersion));
     const tour = node('details');
     tour.append(
@@ -162,12 +389,14 @@ async function dashboard() {
         button('Find file', () => palette('files'))
     );
     const env = article('Development environment', cols);
+    env.className = 'environmentPanel';
     env.append(node('p', 'LPHP ' + project.version + '  ·  PHP ' + project.php + '  ·  Local workspace'));
     bar(
         env,
-        button('Inspect runtime', () => tool('Inspector')),
+        primaryButton('Inspect runtime', () => tool('Inspector')),
         button('Migration status', () => tool('Commands', 'migrate:status'))
     );
+    installChecklist(env);
     const recentModules = article('Modules');
     grid(
         recentModules,
@@ -206,12 +435,21 @@ async function tool(name, option) {
     cacheTab();
     show('panel', name, 'Studio / ' + (name === 'Dashboard' ? 'Overview' : 'Developer tools'));
     panel.replaceChildren();
-    for (const tab of $('tools').children) tab.classList.toggle('selected', tab.dataset.tool === name);
+    for (const tab of $('tools').children) {
+        tab.classList.toggle('selected', tab.dataset.tool === name);
+        if (tab.dataset.tool === name) tab.setAttribute('aria-current', 'page');
+        else tab.removeAttribute('aria-current');
+    }
     if (name === 'Dashboard' || name === 'Inspector' || name === 'Database' || name === 'Routes')
         await updateIndex();
     if ($('title').textContent !== name) return;
-    if (name === 'Application builder') return applicationBuilder();
-    if (name === 'Application pages') return applicationPages();
+    if (name === 'Projects') return projectCenter();
+    if (name === 'Versions') return sourceVersions(option);
+    if (name === 'Design library') return designCenter();
+    if (name === 'Relationships') return relationshipsStudio();
+    if (name === 'Studio workspace') return workspaceOptions(option);
+    if (name === 'Application builder') return applicationBuilder(option);
+    if (name === 'Application pages') return applicationPages(option);
     if (name === 'Scheduled workflows') return batchBuilder();
     if (name === 'Query builder' || name === 'Live dashboard') return analytics(name === 'Live dashboard');
     if (name === 'Test studio') return testStudio();
@@ -234,9 +472,10 @@ async function tool(name, option) {
     if (name === 'Search') {
         const box = article('Search application modules');
         const input = field(box, 'Find text');
+        const whole = field(box, 'Whole words', !!option, null, 'checkbox');
         const output = article('Matches');
         const search = run(async () => {
-            const { matches } = await api('search', { query: input.value });
+            const { matches } = await api('search', { query: input.value, whole: whole.checked });
             output.replaceChildren(node('h2', matches.length + ' matches · first 250'));
             grid(
                 output,
@@ -250,13 +489,19 @@ async function tool(name, option) {
         input.onkeydown = (e) => {
             if (e.key === 'Enter') search();
         };
-        box.append(button('Search', search));
-        projectChanges(box,input);
+        box.append(primaryButton('Search', search));
+        projectChanges(box, input, whole);
         input.focus();
+        if (typeof option === 'string' && option) {
+            input.value = option;
+            await search();
+        }
         return;
     }
     if (name === 'Commands' || name === 'Tests') return commands(name, option);
     if (name === 'Project settings') return projectDefaults();
+    if (name === 'Config manager') return configManager(option);
+    if (name === 'Environment manager') return environmentManager(option);
     if (name === 'Extensions') return extensionPanel();
     if (name === 'Packages') return packages();
     if (name === 'Translations') return translations();
@@ -308,7 +553,7 @@ async function tool(name, option) {
         const module = chooseModule(box);
         bar(
             box,
-            button('New capability or role', () => component(module.value, 'permission')),
+            primaryButton('New capability or role', () => component(module.value, 'permission')),
             button('Edit module.php', () => openModule(module.value))
         );
         roleMatrix(box, module, await api('inspect'));
@@ -321,7 +566,7 @@ async function tool(name, option) {
         const module = chooseModule(box);
         bar(
             box,
-            button('Add route and handler', () => component(module.value, 'route')),
+            primaryButton('Add route and handler', () => component(module.value, 'route')),
             button('Open module.php', () => openModule(module.value)),
             button('Export OpenAPI', () => tool('Commands', 'openapi:export'))
         );
@@ -386,7 +631,7 @@ async function tool(name, option) {
                                 else control.value = r[key] ?? '';
                             }
                             $('registration').append(
-                                button('Review removal', () => generate({ ...draft(), remove: true }))
+                                dangerButton('Review removal', () => generate({ ...draft(), remove: true }))
                             );
                         })
                     );
@@ -434,7 +679,10 @@ async function commands(name, selected) {
     };
     cmd.onchange = sync;
     sync();
-    const submit = button('Run', async () => {
+    const history = [],
+        transcript = node('pre');
+    let cursor = 0;
+    const submit = primaryButton('Run', async () => {
         const command = cmd.value;
         const module = owner.parentElement.hidden ? '' : owner.value;
         if (
@@ -454,6 +702,21 @@ async function commands(name, selected) {
         output.textContent = 'Running…';
         try {
             const result = await api('command', { command, module, confirm: command });
+            if (!tests) {
+                history.push(command);
+                cursor = history.length;
+                transcript.textContent = (
+                    transcript.textContent +
+                    '$ php laika ' +
+                    command +
+                    (module ? ' ' + module : '') +
+                    '\n' +
+                    result.output +
+                    '\nExit ' +
+                    result.exit +
+                    '\n'
+                ).slice(-64000);
+            }
             output.textContent = 'Exit ' + result.exit + ' · ' + result.ms + ' ms\n\n' + result.output;
         } finally {
             submit.disabled = false;
@@ -477,6 +740,55 @@ async function commands(name, selected) {
                 })
             )
         );
+    if (!tests) {
+        const terminal = node('details');
+        terminal.append(
+            node('summary', 'Command line'),
+            node(
+                'p',
+                'Use Tab to complete, arrows for history and Enter to run. Choose the module above for db:seed.'
+            )
+        );
+        const input = field(terminal, 'php laika');
+        input.autocomplete = 'off';
+        const hint = node('p');
+        const match = () => options.filter((o) => o.startsWith(input.value.trim()));
+        input.oninput = () => {
+            hint.textContent = match().join(' · ') || 'Choose a listed command.';
+            if (options.includes(input.value.trim())) {
+                cmd.value = input.value.trim();
+                sync();
+            }
+        };
+        input.onkeydown = (e) => {
+            if (e.key === 'Tab' && !e.shiftKey && match().length === 1 && input.value !== match()[0]) {
+                e.preventDefault();
+                input.value = match()[0];
+                input.oninput();
+            } else if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+                e.preventDefault();
+                cursor = Math.max(0, Math.min(history.length, cursor + (e.key === 'ArrowUp' ? -1 : 1)));
+                input.value = history[cursor] || '';
+                input.oninput();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                input.oninput();
+                if (options.includes(input.value.trim()) && !e.repeat) submit.click();
+            }
+        };
+        terminal.append(
+            hint,
+            transcript,
+            button('Clear history', () => {
+                history.length = cursor = 0;
+                transcript.textContent = '';
+                input.value = '';
+                input.oninput();
+            })
+        );
+        input.oninput();
+        box.append(terminal);
+    }
     box.append(output);
     if (selected && project.commands.read.includes(selected)) submit.click();
 }
@@ -485,7 +797,7 @@ async function database() {
     const module = chooseModule(box);
     bar(
         box,
-        button('New migration', () => component(module.value, 'migration')),
+        primaryButton('New migration', () => component(module.value, 'migration')),
         button('Pending SQL', () => tool('Commands', 'migrate --pretend')),
         button('History', () => tool('Commands', 'migrate:status'))
     );
@@ -613,7 +925,7 @@ function client(route) {
     runtimePanel(box, path);
     box.append(
         body,
-        button('Send request', async () => {
+        primaryButton('Send request', async () => {
             if (body.value) JSON.parse(body.value);
             if (
                 method.value !== 'GET' &&
@@ -659,7 +971,7 @@ async function translations() {
                 v = field(row, 'Translation', value);
             entries.set(row, [k, v]);
             row.append(
-                button('Remove', () => {
+                dangerButton('Remove', () => {
                     entries.delete(row);
                     row.remove();
                 })
@@ -672,7 +984,50 @@ async function translations() {
             for (const key of new Set(Object.values(languages).flatMap((v) => Object.keys(v))))
                 add(key, values[key] || '');
         }
-        locale.onchange = populate;
+        const compare = node('details');
+        compare.append(node('summary', 'Compare translations'));
+        const other = field(compare, 'Reference locale', Object.keys(languages)[0], Object.keys(languages));
+        const filter = field(compare, 'Missing or mismatched only', false, null, 'checkbox');
+        const report = node('div');
+        compare.append(report);
+        function compareLanguages() {
+            if (!compare.open) return;
+            const ref = languages[other.value] || {};
+            const draft = Object.fromEntries([...entries.values()].map(([k, v]) => [k.value, v.value]));
+            const tokens = (s) =>
+                [...s.matchAll(/\{\{?\s*([a-zA-Z_]\w*)\s*\}\}?|:([a-zA-Z_]\w*)/g)]
+                    .map((m) => m[1] || m[2])
+                    .sort()
+                    .join(',');
+            const rows = [...new Set([...Object.keys(ref), ...Object.keys(draft)])].map((key) => {
+                const reference = Object.hasOwn(ref, key) ? ref[key] : '',
+                    translation = Object.hasOwn(draft, key) ? draft[key] : '';
+                const issue = !translation
+                    ? 'Missing translation'
+                    : !reference
+                      ? 'Missing reference'
+                      : tokens(String(reference)) !== tokens(String(translation))
+                        ? 'Check placeholders'
+                        : '';
+                return { key, reference, translation, issue };
+            });
+            report.replaceChildren(
+                node('strong', rows.filter((r) => !r.issue).length + ' / ' + rows.length + ' entries match')
+            );
+            grid(
+                report,
+                rows.filter((r) => !filter.checked || r.issue),
+                false
+            );
+        }
+        target.append(compare);
+        target.oninput = compareLanguages;
+        target.onclick = () => queueMicrotask(compareLanguages);
+        compare.ontoggle = compareLanguages;
+        locale.onchange = () => {
+            populate();
+            compareLanguages();
+        };
         bar(
             target,
             ...Object.keys(languages).map((l) =>
@@ -690,7 +1045,7 @@ async function translations() {
         bar(
             target,
             button('Add key', () => add()),
-            button('Review translation', () => {
+            primaryButton('Review translation', () => {
                 const values = Object.fromEntries([...entries.values()].map(([k, v]) => [k.value, v.value]));
                 if (Object.keys(values).length !== entries.size)
                     throw new Error('Duplicate translation key.');
@@ -710,6 +1065,7 @@ async function exportZip(module) {
 }
 function packages() {
     const box = article('Source packages');
+    installChecklist(box);
     const module = chooseModule(box);
     box.append(
         node(
@@ -719,7 +1075,7 @@ function packages() {
     );
     bar(
         box,
-        button('Export ZIP', () => exportZip(module.value)),
+        primaryButton('Export ZIP', () => exportZip(module.value)),
         button('Duplicate', () => {
             build(true);
             $('preset').value = 'Duplicate';
@@ -781,7 +1137,13 @@ function packages() {
         info.append(
             node('pre', JSON.stringify(manifest, null, 2)),
             button(installed ? 'Review upgrade' : 'Review installation', () =>
-                generate({ kind: installed ? 'upgrade' : 'install', module: manifest.module, archive })
+                generate(
+                    { kind: installed ? 'upgrade' : 'install', module: manifest.module, archive },
+                    () => {
+                        sessionStorage.setItem('studio.installation.' + project.workspace, manifest.module);
+                        return tool('Dashboard');
+                    }
+                )
             )
         );
     });
@@ -817,20 +1179,29 @@ async function palette(mode = 'all', value = '') {
     const find = $('find');
     find.value = value;
     find.oninput = () => {
+        const term = find.value.toLowerCase();
+        const matches = [];
+        for (const option of options) {
+            if (option[0].toLowerCase().includes(term)) matches.push(option);
+            if (matches.length === 80) break;
+        }
         $('results').replaceChildren(
-            ...options
-                .filter(([label]) => label.toLowerCase().includes(find.value.toLowerCase()))
-                .slice(0, 80)
-                .map(([label, action]) =>
-                    button(label, () => {
-                        $('palette').close();
-                        return action();
-                    })
-                )
+            ...matches.map(([label, action]) =>
+                button(label, () => {
+                    $('palette').close();
+                    return action();
+                })
+            )
         );
     };
-    find.onkeydown = (e) => {
-        if (e.key === 'Enter') $('results').firstChild?.click();
+    $('palette').onkeydown = (e) => {
+        if (e.isComposing) return;
+        if (e.key === 'Enter' && e.target === find) $('results').firstChild?.click();
+        if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+        e.preventDefault();
+        const options = [find, ...$('results').children];
+        const offset = e.key === 'ArrowDown' ? 1 : -1;
+        options[(options.indexOf(document.activeElement) + offset + options.length) % options.length].focus();
     };
     find.oninput();
     $('palette').showModal();
@@ -910,6 +1281,26 @@ function relationshipMap(parent, edges, open) {
         return nodes.get(key);
     };
     const lines = edges.map((e) => [add(e.from, 'left'), add(e.to, 'right')]);
+    let selected = null;
+    function highlight(active) {
+        selected = active;
+        for (const item of nodes.values()) item.classList.toggle('related', item === active);
+        lines.forEach(([a, b], i) => {
+            const connected = a === active || b === active;
+            const path = svg.children[i];
+            if (path) path.style.opacity = active && !connected ? '0.16' : '1';
+            if (connected) {
+                a.classList.add('related');
+                b.classList.add('related');
+            }
+        });
+    }
+    for (const item of nodes.values()) {
+        item.onfocus = item.onpointerenter = () => highlight(item);
+        item.onblur = () => highlight(null);
+        item.onpointerleave = () =>
+            highlight(diagram.contains(document.activeElement) ? document.activeElement : null);
+    }
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     diagram.append(svg);
     parent.append(diagram);
@@ -925,6 +1316,7 @@ function relationshipMap(parent, edges, open) {
             path.setAttribute('d', `M${x} ${y} C${mid} ${y} ${mid} ${y2} ${x2} ${y2} m-7 -4 l7 4 -7 4`);
             svg.append(path);
         }
+        highlight(selected);
     }
     const watcher = new ResizeObserver(() => {
         if (diagram.isConnected) draw();
@@ -994,6 +1386,83 @@ function tableDiagram(parent, db, module, open) {
     board.append(svg);
     const ports = new Map(),
         cards = [];
+    const wire = bar(parent);
+    const start = field(wire, 'Connect column', '', [
+        '',
+        ...names.flatMap((name) =>
+            db.tables[name]
+                .filter((c) => c.name !== 'id' && !db.relations.some((r) => r.from === name + '.' + c.name))
+                .map((c) => name + '.' + c.name)
+        ),
+    ]);
+    const end = field(wire, 'Connect to ID', '', ['', ...parents.map((name) => name + '.id')]);
+    const onDelete = field(wire, 'Delete behavior', 'restrict', ['restrict', 'cascade', 'set null']);
+    const help = node('p');
+    parent.append(help);
+    const submit = primaryButton('Review connection', () => {
+        const [table, column] = start.value.split('.');
+        return generate({
+            kind: 'migration',
+            module: module.value,
+            table,
+            column,
+            alter: true,
+            operation: 'foreign',
+            target: end.value.split('.')[0],
+            onDelete: onDelete.value,
+        });
+    });
+    wire.append(submit);
+    let proposed;
+    function connect() {
+        if (proposed) {
+            lines.pop();
+            proposed.path.remove();
+            proposed = null;
+        }
+        for (const [name, row] of ports)
+            row.classList.toggle('wired', name === start.value || name === end.value);
+        submit.disabled = true;
+        if (!start.value || !end.value) {
+            help.textContent =
+                'Drag an unlinked column to a table ID or choose both endpoints. Review creates a migration draft.';
+            return;
+        }
+        proposed = {
+            from: start.value,
+            to: end.value,
+            path: document.createElementNS(svg.namespaceURI, 'path'),
+        };
+        proposed.path.setAttribute('stroke-dasharray', '6 4');
+        lines.push(proposed);
+        svg.append(proposed.path);
+        draw();
+        const column = (key) => {
+            const [table, field] = key.split('.');
+            return db.tables[table].find((c) => c.name === field);
+        };
+        const a = column(start.value),
+            b = column(end.value);
+        const supported = ['mysql', 'pgsql'].includes(db.driver);
+        const valid = onDelete.value !== 'set null' || a.nullable;
+        submit.disabled = !supported || !valid;
+        help.textContent =
+            start.value +
+            ' → ' +
+            end.value +
+            ' · ' +
+            a.sql +
+            ' / ' +
+            b.sql +
+            (!supported
+                ? ' · Preview only. SQLite requires a table rebuild.'
+                : !valid
+                  ? ' · Set null requires a nullable column.'
+                  : ' · Check type compatibility and existing records before migrating.');
+    }
+    wire.onchange = connect;
+    const sources = new Set(Array.from(start.options, (o) => o.value));
+    let dragging;
     const lines = db.relations.map(({ from, to }) => {
         const path = document.createElementNS(svg.namespaceURI, 'path');
         svg.append(path);
@@ -1069,11 +1538,33 @@ function tableDiagram(parent, db, module, open) {
             const ref = db.relations.find((edge) => edge.from === key);
             const row = button(col.name + (ref ? ' → ' + ref.to : ''), () => open(name));
             row.title = row.textContent;
+            if (sources.has(key)) {
+                row.draggable = true;
+                row.ondragstart = (e) => {
+                    dragging = key;
+                    e.dataTransfer.setData('text/plain', key);
+                };
+                row.ondragend = () => (dragging = null);
+            }
+            if (col.name === 'id') {
+                row.ondragover = (e) => {
+                    if (dragging) e.preventDefault();
+                };
+                row.ondrop = (e) => {
+                    if (!dragging) return;
+                    e.preventDefault();
+                    start.value = dragging;
+                    end.value = key;
+                    dragging = null;
+                    connect();
+                };
+            }
             ports.set(key, row);
             card.append(row);
         }
     }
     reset();
+    connect();
 }
 
 function moduleTree(modules, selected, handler) {
@@ -1159,9 +1650,9 @@ function dependencyManager(views) {
                 constraint: version.value.trim() || '*',
                 remove,
             });
-        const remove = button('Remove requirement', () => edit(true));
+        const remove = dangerButton('Remove requirement', () => edit(true));
         form.append(
-            button('Review requirement', () => edit(false)),
+            primaryButton('Review requirement', () => edit(false)),
             remove
         );
         target.onchange = () => {
@@ -1212,12 +1703,9 @@ async function moduleHistory(isGit) {
         output.replaceChildren();
         if (isGit) {
             await gitBranches(output);
-            await gitSelection(output,module);
+            await gitSelection(output, module);
             output.append(
-                node(
-                    'p',
-                    'Working tree and staged changes. New, untracked files appear in status.'
-                ),
+                node('p', 'Working tree and staged changes. New, untracked files appear in status.'),
                 node('pre', data.status || 'No local changes.')
             );
             for (const [key, label] of [
@@ -1302,6 +1790,7 @@ async function reviewGroup(group, archive) {
         before,
         async () => {
             await api('installGroup', { group, archive, apply });
+            sessionStorage.setItem('studio.installation.' + project.workspace, group);
             $('review').close();
             await refresh();
             await tool('Dashboard');

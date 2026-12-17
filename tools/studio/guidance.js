@@ -8,10 +8,14 @@ function setExperience() {
     const basic = mode.value === 'Beginner';
     document.body.classList.toggle('beginner', basic);
     for (const item of $('tools').children) {
+        if (!item.dataset.tool) continue;
         item.hidden =
             basic &&
             ![
                 'Dashboard',
+                'Projects',
+                'Design library',
+                'Studio workspace',
                 'Application builder',
                 'Application pages',
                 'Visual builder',
@@ -23,6 +27,8 @@ function setExperience() {
                 'Documentation',
                 'Backups',
                 'Project settings',
+                'Config manager',
+                'Environment manager',
             ].includes(item.dataset.tool);
     }
     localStorage.setItem('studio.experience', mode.value);
@@ -274,7 +280,8 @@ function fieldLibrary(host, read, insert) {
         const { items } = await api('sharedDrafts', { scope });
         list.replaceChildren(...items.map((i) => new Option(i.label, i.id)));
     };
-    row.append(
+    actionGroup(
+        row,
         button('Save selected field', async () => {
             const field = read();
             if (!field) throw Error('Select a field first.');

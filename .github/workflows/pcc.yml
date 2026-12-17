@@ -100,7 +100,12 @@ jobs:
           npm --prefix tools/studio run build
           git diff --exit-code -- tools/studio/editor.bundle.js tools/studio/editor.LICENSE.txt
           node tools/studio/fresh-test.mjs
-          for browser in chromium firefox webkit; do node tools/studio/browser-test.mjs "$browser"; done
+          node tools/studio/ui-test.mjs
+          node tools/studio/ui-test.mjs --iphone
+          for browser in chromium firefox webkit; do
+            node tools/studio/config-test.mjs "$browser"
+            node tools/studio/browser-test.mjs "$browser"
+          done
       - name: Chromium and Android emulation
         run: npm --prefix tools/editor run test:release -- chromium
       - name: Firefox
@@ -289,6 +294,9 @@ jobs:
           tests/Unit/Cache/StoreConformanceTest.php
           tests/Unit/Queue/StoreConformanceTest.php
           tests/Unit/Logging/DatabaseWriterTest.php
+
+      - name: Studio configuration probes on MySQL, PostgreSQL and SQL Server
+        run: php tools/studio/tests/config-probe.php mysql pgsql sqlsrv
 
       - name: Studio migrations and relationships on MySQL and PostgreSQL
         run: |

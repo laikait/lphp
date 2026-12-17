@@ -8,7 +8,7 @@ declare(strict_types=1);
 <script type="module" src="<?= $e($view->asset()->module('{{id}}', 'js/records.js')) ?>"></script>
 {{formulaScript}}<h1>{{screenTitle}}</h1>{{summary}}
 <form method="get" action="<?= $e($url) ?>">
-    <?php if (array_filter($fields, static fn($f) => !empty($f[4]['search']))): ?>
+@DASH_FILTER@    <?php if (array_filter($fields, static fn($f) => !empty($f[4]['search']))): ?>
         <input type="search" name="q" placeholder="Search" value="<?= $e((string) ($filters['q'] ?? '')) ?>">
     <?php endif ?>
     <?php foreach ($fields as $name => $field): if (empty($field[4]['filter'])) continue; ?>

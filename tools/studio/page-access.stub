@@ -1,0 +1,5 @@
+            $navigation = array_filter($pages, fn(array $item): bool =>
+                empty($item['role']) || $this->auth->identity()->hasRole($item['role']));
+            if (!isset($navigation[$pageMode])) {
+                return new JsonResponse(['error' => 'Forbidden'], 403);
+            }

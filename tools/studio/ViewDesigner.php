@@ -16,7 +16,7 @@ final class ViewDesigner
         return $engine;
     }
 
-    public static function plan(Changes $changes, array $input, ViewLibrary $library): array
+    public static function plan(Changes $changes, array $input, ViewLibrary $library, bool $compare = false): array
     {
         $name = ViewLibrary::name($input['name']);
         $base = ($input['module'] === ViewLibrary::PROJECT ? '' : 'Templates/') . $name;
@@ -32,21 +32,52 @@ final class ViewDesigner
         }
         $view = $changes->read("$base.$old");
         $files = [];
+        $merge = $input['merge'] ?? null;
+        $stack = [$input['module'] . '/' . $base];
         if ($meta !== null || $view !== null) {
-            if ($meta === null || $view === null || ($input['revision'] ?? '') !== hash('sha256', $meta)
-                || ($previous['hash'] ?? '') !== hash('sha256', $view)) {
+            if ($meta === null || $view === null || ($input['revision'] ?? '') !== hash('sha256', $meta)) {
                 throw new RuntimeException('This view exists or changed outside the designer. Reopen its layout or save under another name.');
+            }
+            $diskHash = hash('sha256', $view);
+            $custom = ($previous['hash'] ?? '') !== $diskHash;
+            if ($compare && !$custom && empty($input['editSource'])) {
+                return ['custom' => false];
+            }
+            if (($custom || $compare || $merge !== null) && $engine !== $old) {
+                throw new RuntimeException('This view changed outside the designer. Merge in the original engine or convert a copy.');
+            }
+            if ($compare) {
+                try {
+                    $original = self::source($previous['design'], clone $library, $stack, $engine);
+                } catch (InvalidArgumentException|RuntimeException) {
+                    $original = null;
+                }
+                // An older compiler or changed dependency may produce different bytes.
+                $verified = $original !== null && hash('sha256', $original) === ($previous['hash'] ?? '');
+                return [
+                    'custom' => $custom, 'path' => "$base.$old", 'diskHash' => $diskHash,
+                    'original' => $verified ? $original : null, 'disk' => $view,
+                    'generated' => self::source($input['design'], $library, $stack, $engine),
+                ];
+            }
+            if ($custom && $merge === null) {
+                throw new RuntimeException('This view changed outside the designer. Review the custom source or save under another name.');
+            }
+            if ($merge !== null && (($merge['diskHash'] ?? '') !== $diskHash
+                || !is_string($merge['text'] ?? null) || trim($merge['text']) === '')) {
+                throw new RuntimeException('The source changed or the merge is empty. Review the current file again.');
             }
             if ($engine !== $old) {
                 $files["$base.$old"] = null;
             }
-        } elseif (!empty($input['revision'])) {
+        } elseif ($compare || $merge !== null || !empty($input['revision'])) {
             throw new RuntimeException('The original view is missing. Reopen it or use Copy design.');
         }
         $design = $input['design'];
-        $output = self::source($design, $library, [$input['module'] . '/' . $base], $engine);
+        $output = self::source($design, $library, $stack, $engine);
+        // Keep the compiler digest so the next edit still detects handwritten source.
         $metadata = ['schemaVersion'=>Registry::VERSION,'format' => 1, 'engine' => $engine, 'hash' => hash('sha256', $output), 'design' => $design];
-        return ["$base.$engine" => $output, $layout => json_encode($metadata, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n"] + $files;
+        return ["$base.$engine" => $merge['text'] ?? $output, $layout => json_encode($metadata, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n"] + $files;
     }
 
     public static function source(array $design, ViewLibrary $library, array $stack, string $engine): string
@@ -54,6 +85,76 @@ final class ViewDesigner
         $output = $engine === 'php' ? "<?php\n\ndeclare(strict_types=1);\n\n?>\n" : '';
         $output .= self::render($design, null, $library, $stack, $engine === 'twig');
         return $output;
+    }
+
+    /** Locate editable text using compiler output. Never interpret pasted code. */
+    public static function syncText(array $input, ViewLibrary $library): array
+    {
+        $engine = self::engine($input['engine']);
+        $source = $input['text'];
+        $design = $input['design'];
+        $stack = [$input['module'] . '/' . ($input['module'] === ViewLibrary::PROJECT ? '' : 'Templates/') . ViewLibrary::name($input['name'])];
+        if (!is_string($source) || strlen($source) > 512000) {
+            throw new InvalidArgumentException('Use up to 500 KiB of template source.');
+        }
+        $marked = $design;
+        $targets = [];
+        $prefix = 'STUDIO' . bin2hex(random_bytes(12)) . '_';
+        $visit = static function (array &$blocks, int $depth) use (&$visit, $prefix, &$targets): void {
+            if ($depth > 6) {
+                throw new InvalidArgumentException('Check the nesting of the template.');
+            }
+            foreach ($blocks as &$block) {
+                $type = $block['type'];
+                if ($type === 'Container') {
+                    $visit($block['children'], $depth + 1);
+                }
+                if (!in_array($type, ['Title','Heading','Text','Quote','Metric','Badge','Callout','Columns','Image','Link','Event'], true)) {
+                    continue;
+                }
+                foreach ($type === 'Columns' ? ['text','right'] : ['text'] as $key) {
+                    if (isset($block[$key])) {
+                        $token = $prefix . count($targets) . '_END';
+                        $targets[$token] = $block[$key];
+                        $block[$key] = $token;
+                    }
+                }
+            }
+        };
+        $visit($marked['blocks'], 0);
+        $skeleton = self::source($marked, clone $library, $stack, $engine);
+        $parts = preg_split('/(' . $prefix . '[0-9]+_END)/', $skeleton, -1, PREG_SPLIT_DELIM_CAPTURE);
+        $message = 'Only text and existing bindings can sync to layers. Keep structure and code edits with Review merged template.';
+        if (!$targets || !str_starts_with($source, $parts[0])) {
+            throw new InvalidArgumentException($message);
+        }
+        $offset = strlen($parts[0]);
+        $replacements = [];
+        for ($i = 1; $i < count($parts); $i += 2) {
+            $token = $parts[$i];
+            $anchor = $parts[$i + 1];
+            $end = $anchor === '' ? strlen($source) : strpos($source, $anchor, $offset);
+            if ($end === false) {
+                throw new InvalidArgumentException($message);
+            }
+            $value = substr($source, $offset, $end - $offset);
+            $offset = $end + strlen($anchor);
+            $bindings = [];
+            preg_match_all('/\{\{\s*[a-z][a-zA-Z0-9_.]*\s*\}\}/', $targets[$token], $matches);
+            foreach ($matches[0] as $binding) {
+                $bindings[self::text($binding, null, $engine === 'twig')] = $binding;
+            }
+            $replacements[$token] = html_entity_decode(strtr($value, $bindings), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+        array_walk_recursive($marked, static function (&$value) use ($replacements) {
+            if (is_string($value) && isset($replacements[$value])) {
+                $value = $replacements[$value];
+            }
+        });
+        if (self::source($marked, $library, $stack, $engine) !== $source) {
+            throw new InvalidArgumentException($message);
+        }
+        return ['design' => $marked];
     }
 
     public static function recordSummary(array $columns): array
@@ -105,22 +206,33 @@ final class ViewDesigner
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
-    private static function text(string $text, ?array $sample, bool $twig): string
+    private static function text(string $text, ?array $sample, bool $twig, string $transform = ''): string
     {
+        $function = match ($transform) {
+            '' => null,'upper' => 'mb_strtoupper','lower' => 'mb_strtolower','trim' => 'trim',
+            default => throw new InvalidArgumentException('Choose a supported text transformation.'),
+        };
         if ($twig) {
             // Only recognized bindings become Twig. All other braces are literal content.
             $parts = preg_split('/\{\{\s*([a-z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*)\s*\}\}/', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
             $out = '';
             foreach ($parts as $i => $part) {
-                $out .= $i % 2 ? '{{ ' . self::binding($part, null, true) . " ?? '' }}"
-                    : str_replace('{', '&#123;', self::escape($part));
+                if ($i % 2) {
+                    $expr = self::binding($part, null, true) . " ?? ''";
+                    $out .= '{{ ' . ($function ? "($expr)|$transform" : $expr) . ' }}';
+                } else {
+                    $out .= str_replace('{', '&#123;', self::escape($part));
+                }
             }
             return $out;
         }
-        return preg_replace_callback('/\{\{\s*([a-z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*)\s*\}\}/', static function ($match) use ($sample) {
+        return preg_replace_callback('/\{\{\s*([a-z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)*)\s*\}\}/', static function ($match) use ($sample, $function) {
             $expr = self::binding($match[1], $sample);
             if ($sample !== null) {
-                return self::escape(is_scalar($expr) ? (string) $expr : $match[0]);
+                return self::escape(is_scalar($expr) ? ($function ? $function((string) $expr) : (string) $expr) : $match[0]);
+            }
+            if ($function) {
+                return '<?= $e(' . $function . "((string) (" . $expr . " ?? ''))) ?>";
             }
             return '<?= $e((string) (' . $expr . ' ?? \'\')) ?>';
         }, self::escape($text));
@@ -167,6 +279,31 @@ final class ViewDesigner
                     $args[] = $twig ? "'$key': ($value ?? null)" : "'$key' => ($value ?? null)";
                 }
             }
+        }
+        $constants = $block['constants'] ?? [];
+        if (!array_is_list($constants) || count($constants)>24) {
+            throw new InvalidArgumentException('Use at most 24 fixed properties.');
+        }
+        if ($constants && $map === '') {
+            $data = [];
+            $map = 'fixed';
+        }
+        foreach ($constants as $property) {
+            $key = $property['name'];
+            $raw = $property['value'];
+            if (!preg_match('/^[a-z][a-zA-Z0-9_]*$/D',$key) || array_key_exists($key,$data) || !is_string($raw)) {
+                throw new InvalidArgumentException('Choose unique property names starting with a lowercase letter.');
+            }
+            $value = match (true) {
+                $property['type']==='Text' && strlen($raw)<=1024 && !str_contains($raw,"\0") => $raw,
+                $property['type']==='Integer' && filter_var($raw,FILTER_VALIDATE_INT)!==false => (int)$raw,
+                $property['type']==='Number' && is_numeric($raw) && is_finite((float)$raw) => (float)$raw,
+                $property['type']==='Boolean' && in_array($raw,['true','false'],true) => $raw==='true',
+                default => throw new InvalidArgumentException("Check the fixed property $key."),
+            };
+            $data[$key]=$value;
+            $literal=var_export($value,true);
+            $args[] = $twig ? "'$key': $literal" : "'$key' => $literal";
         }
         if (!empty($block['slots'])) {
             $regions = $bindings = [];
@@ -319,6 +456,18 @@ final class ViewDesigner
                 $css .= "$prop:$value;";
             }
         }
+        foreach (['padding', 'margin'] as $property) {
+            foreach (['top', 'right', 'bottom', 'left'] as $edge) {
+                $value = $block[$property . ucfirst($edge)] ?? '';
+                if ($value === '') {
+                    continue;
+                }
+                if ((!is_int($value) && !is_string($value)) || !ctype_digit((string) $value) || (int) $value > 100) {
+                    throw new InvalidArgumentException("Choose $property $edge between 0 and 100.");
+                }
+                $css .= "$property-$edge:" . (int) $value . 'px;';
+            }
+        }
         return $css . DesignStyle::layer($block);
     }
 
@@ -348,11 +497,13 @@ final class ViewDesigner
             $css = str_replace(';', '!important;', $css);
             $selector = '.%layer%';
             if (is_int($target)) {
+                $devices = array_keys(array_filter($points, static fn($width) => $width <= $target));
                 $rules[] = $preview
-                    ? ($state === 'Tablet' ? ':host([data-device="Tablet"]) ' . $selector . ',' : '') . ':host([data-device="Mobile"]) ' . $selector . " { $css }"
+                    ? implode(',', array_map(static fn($name) => ':host([data-device="' . $name . '"]) ' . $selector, $devices)) . " { $css }"
                     : "@media(max-width:{$target}px) { $selector { $css } }";
             } else {
-                $rules[] = "$selector$target { $css }";
+                $forced = $preview ? ",$selector.chosen[data-state='$state']" : '';
+                $rules[] = "$selector$target$forced { $css }";
             }
         }
         if (!$rules) {
@@ -398,7 +549,7 @@ final class ViewDesigner
 
     private static function container(array $block, string $color, ?array $sample, ?ViewLibrary $library, array $stack, bool $twig, string $prefix, array $points): string
     {
-        $inner = ['tablet'=>$points['Tablet'], 'mobile'=>$points['Mobile'], 'blocks' => $block['children'], 'accent' => $color, 'space' => $block['space'] ?? '16', 'flow' => $block['flow'] ?? 'Grid'] + array_intersect_key($block, array_flip(['height','columns','justify','cross','direction','wrap']));
+        $inner = ['breakpoints'=>array_diff_key($points, ['Mobile'=>1,'Tablet'=>1]), 'tablet'=>$points['Tablet'], 'mobile'=>$points['Mobile'], 'blocks' => $block['children'], 'accent' => $color, 'space' => $block['space'] ?? '16', 'flow' => $block['flow'] ?? 'Grid'] + array_intersect_key($block, array_flip(['height','columns','justify','cross','direction','wrap']));
         $render = static fn(?array $data) => self::render($inner, $data, $library, $stack, $twig, [], $prefix);
         if (($block['repeat'] ?? '') === '') {
             return $render($sample);
@@ -476,6 +627,9 @@ final class ViewDesigner
             $link = $sample === null ? '<link rel="stylesheet" href="' . $asset . '">' : "<style>$css</style>";
             $start = $link . str_replace(["<$tag style=", "background:$background;color:$ink;"], ["<$tag data-studio-palette style=", "background:var(--studio-background,$background);color:var(--studio-ink,$ink);"], $start);
         } else {
+            if (!empty($design['tokens'])) {
+                $start = str_replace('style="', 'style="' . DesignStyle::tokens($design['tokens']), $start);
+            }
             $start = DesignStyle::theme($design, $start);
         }
         if ($prefix !== '') {
@@ -505,7 +659,7 @@ final class ViewDesigner
             if (!in_array($align, ['left','right','center'], true) || strlen($block['text'] ?? '') > 5000) {
                 throw new InvalidArgumentException('Invalid block alignment or text over 5,000 bytes.');
             }
-            $text = self::text($block['text'] ?? '', $sample, $twig);
+            $text = self::text($block['text'] ?? '', $sample, $twig, $block['transform']??'');
             $href = $block['url'] ?? '/';
             $type = $block['type'];
             if (in_array($type, ['Link','Image'], true) && !preg_match('~^/(?!/)[a-zA-Z0-9./_?&=#%-]*$~D', $href)) {
@@ -526,7 +680,11 @@ final class ViewDesigner
                     $text = "<?php if (\$view->block('$name') !== null): ?><?= \$view->block('$name') ?><?php else: ?>$text<?php endif ?>";
                 }
             }
+            if ($type==='Event' && !preg_match('/^[a-zA-Z][a-zA-Z0-9_.-]{0,79}$/D',$block['event']??'')) {
+                throw new InvalidArgumentException('Choose a component event name.');
+            }
             $body = match ($type) {
+                'Event' => '<button type="button" data-studio-event="'.$block['event'].'">'.$text.'</button>',
                 'Block' => $text,
                 'Container' => self::container($block, $color, $sample, $library, $stack, $twig, $prefix . $i . '.', $points),
                 'Menu' => self::menu($block, $sample, $twig),
@@ -562,13 +720,51 @@ final class ViewDesigner
             } else {
                 unset($block['x'], $block['y']);
             }
-            $style .= self::layerStyle($block);
+            $style .= DesignStyle::variant($block['variant'] ?? '') . self::layerStyle($block);
             [$class, $responsive] = self::variants($block, $sample !== null, $points);
             $row = "$responsive<div$attr$class style=\"text-align:$align;overflow-wrap:anywhere;$style\">$body</div>\n";
             if (($block['when'] ?? '') !== '') {
                 $condition = self::binding($block['when'], $sample, $twig);
-                $row = $twig ? "{% if ($condition ?? false) %}" . $row . '{% endif %}'
-                    : ($sample === null ? '<?php if (!empty(' . $condition . ')): ?>' . $row . '<?php endif ?>' : ($condition ? $row : ''));
+                $op = $block['whenOp'] ?? 'truthy';
+                $expected = $block['whenValue'] ?? '';
+                if (!is_string($expected) || !preg_match('/^[a-zA-Z0-9 ._-]{0,80}$/D', $expected)) {
+                    throw new InvalidArgumentException('Use a short comparison value with plain letters, digits, spaces, dots, dashes or underscores.');
+                }
+                $compare = match ($op) {
+                    'truthy','empty' => null,
+                    'equals' => '==','differs' => '!=','above' => '>','below' => '<',
+                    default => throw new InvalidArgumentException('Choose a visibility comparison.'),
+                };
+                $numeric = in_array($op, ['above','below'], true);
+                $other = $block['compareKey'] ?? '';
+                if ($other !== '' && $compare !== null) {
+                    $operand = self::binding($other, $sample, $twig);
+                    $fallback = $numeric ? '0' : "''";
+                    $literal = $sample === null ? "($operand ?? $fallback)" : null;
+                    $expected = $operand ?? ($numeric ? 0 : '');
+                } else {
+                    if ($numeric && (!is_numeric($expected) || !is_finite((float) $expected))) {
+                        throw new InvalidArgumentException('Compare against a number.');
+                    }
+                    $literal = $numeric ? var_export((float) $expected, true) : var_export($expected, true);
+                }
+                if ($sample !== null) {
+                    $visible = match ($op) {
+                        'truthy' => !empty($condition),'empty' => empty($condition),
+                        'equals' => ($condition ?? '') == $expected,'differs' => ($condition ?? '') != $expected,
+                        'above' => ($condition ?? 0) > (float) $expected,'below' => ($condition ?? 0) < (float) $expected,
+                    };
+                    if (!$visible) {
+                        $row = '';
+                    }
+                } else {
+                    $fallback = $numeric ? '0' : "''";
+                    $test = $compare ? "($condition ?? $fallback) $compare $literal" : ($twig ? "($condition ?? false)" : "!empty($condition)");
+                    if ($op === 'empty') {
+                        $test = ($twig ? 'not ' : '!') . "($test)";
+                    }
+                    $row = $twig ? "{% if $test %}" . $row . '{% endif %}' : "<?php if ($test): ?>" . $row . '<?php endif ?>';
+                }
             }
             $target = $layout === '' || $kind === 'Layout' ? 'content' : self::region($block['region'] ?? 'content');
             $groups[$target] = ($groups[$target] ?? '') . $row;

@@ -1,79 +1,94 @@
 import { chromium, firefox, webkit } from '../editor/node_modules/playwright/index.mjs';
-import { execFileSync, spawn } from 'node:child_process';
-
-import { existsSync, cpSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, basename } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { studioFixture } from './browser-fixture.mjs';
 
-const root = mkdtempSync(join(tmpdir(), 'lphp-studio-'));
-const project = process.cwd();
-mkdirSync(root + '/modules');
-mkdirSync(root + '/public/assets/images', { recursive: true });
-writeFileSync(
-    root + '/public/assets/images/sample.png',
-    Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-        'base64'
-    )
-);
-execFileSync('git', ['init', '-q'], { cwd: root });
-mkdirSync(root + '/vendor');
-cpSync('tools/studio', root + '/tools/studio', {
-    recursive: true,
-    filter: (path) => basename(path) !== 'node_modules',
-});
-writeFileSync(
-    root + '/vendor/autoload.php',
-    `<?php $loader = require '${project}/vendor/autoload.php'; $loader->addPsr4('App\\\\Modules\\\\', dirname(__DIR__).'/modules',true); return $loader;`
-);
-mkdirSync(root + '/engine');
-for (const file of ['engine/bootstrap.php', 'laika']) cpSync(project + '/' + file, root + '/' + file);
-mkdirSync(root + '/config');
-writeFileSync(root + '/config/modules.php', "<?php return ['paths'=>['modules/**']];");
-writeFileSync(
-    root + '/config/database.php',
-    `<?php return ['default'=>'default','connections'=>['default'=>['dsn'=>'sqlite:${root}/test.db']]];`
-);
-mkdirSync(root + '/modules/Broken');
-writeFileSync(root + '/modules/Broken/module.php', '<?php syntax error !');
-const server = spawn(
-    'php',
-    ['laika', 'studio:serve', '--port=' + String(20000 + Math.floor(Math.random() * 20000))],
-    {
-        detached: true,
-        cwd: root,
-        env: { ...process.env, APP_ENV: 'testing' },
-    }
-);
+const { root, url, close } = await studioFixture();
 let browser, page;
 try {
-    server.stderr.on('data', (chunk) => {
-        if (chunk.toString().includes('Fatal error')) console.error(chunk.toString());
-    });
-    let line = '';
-    for await (const chunk of server.stdout) {
-        line += chunk;
-        if (line.includes('#')) break;
-    }
-    rmSync(root + '/modules/Broken', { recursive: true });
-    const url = line.toString().match(/http:\/\/\S+/)[0];
     const engine = process.argv[2] || 'chromium';
     browser = await { chromium, firefox, webkit }[engine].launch();
     page = await browser.newPage({ viewport: { width: 1400, height: 940 } });
     page.setDefaultTimeout(15000);
     const errors = [];
+    async function assertAligned(...controls) {
+        const rects = await Promise.all(controls.map((control) => control.boundingBox()));
+        for (const [i, rect] of rects.entries()) {
+            assert.ok(rect && rect.width && rect.height, 'Expected visible control ' + controls[i]);
+            assert.ok(Math.abs(rect.y - rects[0].y) < 1, 'Top edge of ' + controls[i]);
+            assert.ok(Math.abs(rect.height - rects[0].height) < 1, 'Height of ' + controls[i]);
+            if (i) assert.ok(rect.x >= rects[i - 1].x + rects[i - 1].width + 5, 'Gap before ' + controls[i]);
+        }
+    }
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('response', async (res) => {
         if (!res.ok()) errors.push(await res.text());
     });
     await page.goto(url);
     await page.waitForSelector('.cards');
+    await page.click('#sidebarToggle');
+    assert.equal(await page.locator('aside').isVisible(), false);
+    await page.click('#studioSettings');
+    await page.getByLabel('Studio accent').selectOption('Forest');
+    await page.getByLabel('Interface density').selectOption('Compact');
+    await page.getByText('Save settings', { exact: true }).click();
+    await page.reload();
+    await page.waitForSelector('.cards');
+    assert.equal(await page.locator('html').getAttribute('data-accent'), 'Forest');
+    assert.equal(await page.locator('html').getAttribute('data-density'), 'Compact');
+    assert.equal(await page.locator('aside').isVisible(), false);
+    await page.click('#sidebarToggle');
+    await page.click('#studioSettings');
+    await page.getByLabel('Studio accent').selectOption('Indigo');
+    await page.getByLabel('Interface density').selectOption('Comfortable');
+    await page.getByText('Save settings', { exact: true }).click();
+    await page.evaluate(() => {
+        const host = article('Table fixture');
+        host.id = 'tableFixture';
+        grid(
+            host,
+            Array.from({ length: 27 }, (_, i) => ({
+                Item: 'Item ' + (27 - i),
+                Note: 'Hidden ' + i,
+                Action: node('button', 'Edit'),
+            }))
+        );
+    });
+    const fixture = page.locator('#tableFixture');
+    await fixture.getByRole('button', { name: 'Item', exact: true }).click();
+    assert.equal(await fixture.locator('tbody tr').count(), 25);
+    assert.equal(await fixture.locator('tbody tr').first().locator('td').nth(1).innerText(), 'Item 1');
+    await fixture.getByText('Columns', { exact: true }).click();
+    await fixture.getByLabel('Show column Note').uncheck();
+    await fixture.getByLabel('Select row 27', { exact: true }).check();
+    await fixture.getByLabel('Next results page').click();
+    await fixture.getByLabel('Select page').check();
+    const selection = page.waitForEvent('download');
+    await fixture.getByText('Export selected').click();
+    const exported = JSON.parse(readFileSync(await (await selection).path(), 'utf8'));
+    assert.deepEqual(exported, [{ Item: 'Item 1' }, { Item: 'Item 26' }, { Item: 'Item 27' }]);
+    await fixture.getByLabel('Filter entries').fill('Item 5');
+    assert.equal(await fixture.getByText('Export selected').isVisible(), false);
+    await fixture.evaluate((el) => el.remove());
     await page.click('[data-tool="Application builder"]');
     await page.getByLabel('Approval roles in order').last().fill('manager,director');
     await page.getByText('Review application', { exact: true }).click();
     await page.waitForSelector('#apply');
     assert.match(await page.locator('#diff').innerText(), /Orders/);
+    await page.click('#cancel');
+    page.once('dialog', (d) => d.accept());
+    await page.getByText('Billing starter', { exact: true }).click();
+    const billingFolder = page.getByLabel('Application folder', { exact: true });
+    await billingFolder.fill('Store/Billing');
+    assert.equal(
+        await page.getByLabel('Overview access role').inputValue(),
+        'store_billing_customers.editor'
+    );
+    await billingFolder.fill('Billing');
+    await page.getByText('Review application', { exact: true }).click();
+    await page.waitForSelector('#apply');
+    assert.match(await page.locator('#diff').innerText(), /Payments/);
     await page.click('#cancel');
     await page.click('#new');
     for (const width of [390, 820, 1400]) {
@@ -92,6 +107,21 @@ try {
             assert.equal(database.bottom, preset.bottom);
         }
     }
+    await page.click('#wizardToggle');
+    await page.click('#wizardNext');
+    assert.equal(await page.locator('#module').getAttribute('aria-invalid'), 'true');
+    await page.selectOption('#preset', 'Catalog template');
+    await page.fill('#module', 'Billing/Invoice');
+    await page.click('#wizardNext');
+    await page.click('#wizardNext');
+    const firstColumn = page.locator('#fields tr').first();
+    await firstColumn.getByLabel('Type', { exact: true }).selectOption('bigInteger');
+    await firstColumn.getByLabel('Referenced table').fill('customers');
+    await page.click('#wizardNext');
+    assert.match(await page.locator('#planBody').innerText(), /customers.id/);
+    await page.click('#wizardBack');
+    await page.click('#wizardToggle');
+    await page.selectOption('#preset', 'Standard');
     await page.selectOption('#preset', 'Catalog template');
     await page.locator('#fields button').filter({ hasText: 'Edit' }).first().click();
     await page.getByLabel('Minimum length').fill('2');
@@ -144,6 +174,11 @@ try {
     await page.getByText('No tables on the default connection.').waitFor();
     page.on('dialog', (dialog) => dialog.accept());
     await page.click('[data-tool="Commands"]');
+    await page.getByText('Command line', { exact: true }).click();
+    const terminal = page.getByLabel('php laika', { exact: true });
+    await terminal.fill('migrate:sta');
+    await terminal.press('Tab');
+    assert.equal(await terminal.inputValue(), 'migrate:status');
     const command = page.locator('#panel select').first();
     for (const name of ['migrate --pretend', 'migrate', 'db:seed']) {
         await command.selectOption(name);
@@ -178,6 +213,22 @@ try {
                             continue;
                         result.push(input.outerHTML.slice(0, 100));
                     }
+                    for (const row of panel.querySelectorAll('.bar:has(> label), .actionGroup')) {
+                        const controls = row.querySelectorAll(
+                            ':scope > button, :scope > .actionGroup > button, :scope > label.option, ' +
+                                ':scope > label > :is(select, input:not([type=checkbox]))'
+                        );
+                        let previous;
+                        for (const control of controls) {
+                            const rect = control.getBoundingClientRect();
+                            if (!rect.width || !rect.height) continue;
+                            if (previous && rect.top < previous.bottom && rect.bottom > previous.top) {
+                                if (Math.abs(rect.bottom - previous.bottom) > 1)
+                                    result.push('Misaligned row · ' + row.innerText.slice(0, 90));
+                            }
+                            previous = rect;
+                        }
+                    }
                     return [...new Set(result)];
                 });
                 if (problems.length) issues.push({ name, width, problems });
@@ -187,6 +238,9 @@ try {
     }
     await page.click('[data-tool="Query builder"]');
     await page.getByLabel('Base table').selectOption('products');
+    await page.getByLabel('Presentation').selectOption('Line');
+    await page.getByText('Run query', { exact: true }).click();
+    await page.locator('#panel svg[role="img"] circle').first().waitFor();
     await page.getByLabel('Presentation').selectOption('KPI');
     await page.getByText('Pin to dashboard', { exact: true }).click();
     await page.locator('.studioWidgets meter, .studioWidgets h2').first().waitFor();
@@ -212,16 +266,104 @@ try {
     assert.match(publicPage.body, /Overview/);
     assert.match(publicPage.body, /accounts\/sign-in/);
     assert.ok([302, 303, 401, 403].includes(privatePage.status), String(privatePage.status));
+    await page.click('[data-tool="Application pages"]');
+    await page.getByLabel('Edit published page').selectOption('Reports/Overview');
+    await page.waitForFunction(
+        () =>
+            document.querySelector('input[value="Overview"]') ||
+            [...document.querySelectorAll('#panel input')].some((x) => x.value === 'Overview')
+    );
+    assert.equal(await page.getByLabel('Publish widget').count(), 1);
+    assert.ok(await page.getByLabel('Publish widget').isChecked());
+    await page.getByLabel('Page title', { exact: true }).fill('Overview edited');
+    await page.click('#pinBuilder');
+    await page.click('[data-tool="Projects"]');
+    await page.getByText('Application projects', { exact: true }).waitFor();
+    await page.locator('#pinnedTools button').first().click();
+    assert.equal(await page.getByLabel('Page title', { exact: true }).inputValue(), 'Overview edited');
+    await page.getByLabel('Unpin Application pages').click();
+    await page.getByText('Review application module', { exact: true }).click();
+    await page.waitForSelector('#apply');
+    await page.click('#apply');
+    await page.getByText('Application module updated', { exact: true }).waitFor();
+    await page.click('[data-tool="Versions"]');
+    await page.getByLabel('Source directory').selectOption('Reports/Overview');
+    await page.getByLabel('Snapshot name').fill('Checkpoint');
+    await page.getByText('Capture version', { exact: true }).click();
+    await page.getByText('Checkpoint', { exact: true }).waitFor();
+    await page.getByText('Review notes', { exact: true }).click();
+    await page.getByLabel('Reviewer name').fill('Morgan');
+    await page.getByLabel('Review comment').fill('Verify date formats');
+    await page.getByText('Post review note', { exact: true }).click();
+    await page.getByText(/Comment · Morgan/).click();
+    await page.getByText('Verify date formats', { exact: true }).waitFor();
     await page.click('[data-tool="Live dashboard"]');
     await page.locator('.studioWidgets').getByText('Remove', { exact: true }).click();
     await page.getByText('Pin a query to add the first widget.').waitFor();
     await page.click('[data-tool="Release preparation"]');
+    await page.getByText('Check entire project', { exact: true }).click();
+    await page.getByText('Download checks', { exact: true }).waitFor();
+    await page.getByLabel('Required config files').fill('database.php');
+    await page.getByText('Save release profile', { exact: true }).click();
+    await page.getByText('Saved local checks and deployment settings.').waitFor();
+    await page.getByLabel('Required config files').fill('');
+    await page.getByText('Load release profile', { exact: true }).click();
+    await page.waitForFunction(() =>
+        [...document.querySelectorAll('#panel input')].some((el) => el.value === 'database.php')
+    );
+    await page.getByLabel('Guest smoke checks').fill('/studio-missing-check=404');
     await page.getByText('Run readiness checks', { exact: true }).click();
+    await page.getByText('Expected 404 · received 404').waitFor();
     await page.getByText('Build release ZIP', { exact: true }).waitFor();
+    await page.click('[data-tool="Config manager"]');
+    const createConfig = page.getByRole('button', { name: 'Create config', exact: true });
+    const reloadConfig = page.getByRole('button', { name: 'Reload config', exact: true });
+    await createConfig.waitFor();
+    for (const width of [390, 990, 1400]) {
+        await page.setViewportSize({ width, height: 940 });
+        await assertAligned(createConfig, reloadConfig);
+    }
+    await assertAligned(page.getByLabel('New config file'), createConfig, reloadConfig);
+    await page.getByLabel('New config file').fill('features.txt');
+    await createConfig.click();
+    assert.equal(await page.getByLabel('New config file').getAttribute('aria-invalid'), 'true');
+    await page.getByLabel('New config file').fill('features.php');
+    await page.getByText('Create config', { exact: true }).click();
+    await page.getByText('Apply configuration', { exact: true }).click();
+    await page.getByText('Saved config/features.php', { exact: true }).waitFor();
+    await page.getByText('Add setting', { exact: true }).click();
+    await page.getByLabel('Setting name').fill('enabled');
+    await page.getByLabel('Value type', { exact: true }).selectOption('boolean');
+    await page.getByLabel('Boolean value').selectOption('true');
+    await page.getByText('Review setting', { exact: true }).click();
+    await page.getByText('Apply configuration', { exact: true }).click();
+    await page.locator('#panel td').getByText('enabled', { exact: true }).waitFor();
+    assert.match(readFileSync(root + '/config/features.php', 'utf8'), /'enabled' => true/);
+    await page.locator('#panel tr').filter({ hasText: 'enabled' }).getByText('Edit', { exact: true }).click();
+    await page.getByLabel('Boolean value').selectOption('false');
+    await page.getByText('Queue value', { exact: true }).click();
+    await page.getByText('Review batch (1)', { exact: true }).click();
+    await page.getByText('Apply configuration', { exact: true }).click();
+    await page.locator('#panel td').getByText('false', { exact: true }).waitFor();
+    await page.click('[data-tool="Environment manager"]');
+    await page.getByText('New variable', { exact: true }).click();
+    await page.getByLabel('Variable name', { exact: true }).fill('STUDIO_EXAMPLE');
+    await page.getByLabel('Replacement value', { exact: true }).fill('private-sample');
+    await page.getByText('Review variable', { exact: true }).click();
+    await page.getByText('Updated .env', { exact: true }).waitFor();
+    assert.match(readFileSync(root + '/.env', 'utf8'), /STUDIO_EXAMPLE="private-sample"/);
+    assert.ok(!(await page.locator('#panel').textContent()).includes('private-sample'));
     await page.click('[data-tool="Database"]');
     await page.getByLabel('sqlite · table').selectOption('products');
     await page.getByRole('button', { name: 'Browse records' }).click();
     await page.getByText('Example name', { exact: true }).waitFor();
+    const productCard = page
+        .locator('.diagramTable')
+        .filter({ has: page.locator('.diagramHandle', { hasText: /^products$/ }) });
+    await productCard.getByText('name', { exact: true }).dragTo(productCard.getByText('id', { exact: true }));
+    assert.equal(await page.getByLabel('Connect column', { exact: true }).inputValue(), 'products.name');
+    assert.equal(await page.getByLabel('Connect to ID', { exact: true }).inputValue(), 'products.id');
+    assert.ok(await page.getByRole('button', { name: 'Review connection', exact: true }).isDisabled());
     const header = page.locator('.diagramHandle').filter({ hasText: /^products$/ });
     await header.focus();
     const start = (await header.boundingBox()).x;
@@ -257,6 +399,9 @@ try {
     await page.getByRole('button', { name: 'Alter table', exact: true }).click();
     await page.fill('#oldColumn', 'name');
     await page.fill('#target', 'title');
+    await page.click('#simulateMigration');
+    await page.locator('#settings pre').first().filter({ hasText: 'title' }).waitFor();
+    await page.click('#done');
     await page.click('#preview');
     await page.waitForSelector('#apply');
     await page.click('#cancel');
@@ -276,10 +421,26 @@ try {
     await page.waitForSelector('#code .cm-content');
     await page.click('#theme');
     await page.click('#files button:has-text("module.php")');
+    await page.waitForFunction(() => document.getElementById('path').textContent === 'module.php');
+    const originalBuffer = await page.evaluate(() => code.value);
+    await page.evaluate(() => (code.value = 'start\n<<<<<<< HEAD\none\n=======\ntwo\n>>>>>>> other\nend'));
+    await page.getByText('Resolve markers', { exact: true }).click();
+    await page.getByLabel('Resolution 1').selectOption('Both');
+    await page.getByText('Update editor buffer', { exact: true }).click();
+    assert.equal(await page.evaluate(() => code.value), 'start\none\ntwo\nend');
+    await page.evaluate((source) => (code.value = source), originalBuffer);
+    await page.getByText('Snippets', { exact: true }).click();
+    await page.getByLabel('Snippet name').fill('sampleLabel');
+    await page.getByLabel('Snippet source').fill('Sample code');
+    await page.getByText('Save snippet', { exact: true }).click();
+    await page.getByText('sampleLabel', { exact: true }).waitFor();
+    await page.click('#done');
     await page.click('[data-tool="Translations"]');
     await page.getByRole('button', { name: 'Add key' }).click();
     await page.getByLabel('Key', { exact: true }).fill('title');
     await page.getByLabel('Translation', { exact: true }).fill('Catalog');
+    await page.getByText('Compare translations', { exact: true }).click();
+    await page.getByText('Missing reference', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Review translation' }).click();
     await page.click('#apply');
     await page.waitForSelector('#editor');
@@ -323,6 +484,7 @@ try {
     await page.locator('#modules').getByText('Product', { exact: true }).click();
     await page.waitForFunction(() => document.getElementById('title').textContent === 'Product');
     await page.click('#renameModule');
+    await page.waitForSelector('#preferences[open]');
     for (const width of [390, 1400]) {
         await page.setViewportSize({ width, height: 940 });
         const [preview, done] = await page
@@ -349,6 +511,7 @@ try {
     await page.getByText('Invoice layout', { exact: true }).click();
     await page.locator('.viewCanvas').getByText('Invoice INV-204', { exact: true }).waitFor();
     await page.getByLabel('View name', { exact: true }).fill('invoice');
+    await page.getByLabel('Layout & routing', { exact: true }).click();
     await page.getByLabel('Optional new GET page').fill('/billing/summary');
     await page.getByLabel('Content', { exact: true }).fill('Receipt {{number}}');
     await page.locator('.viewCanvas').getByText('Receipt INV-204', { exact: true }).waitFor();
@@ -430,12 +593,176 @@ try {
         assert.ok(controls.every((el) => el.height === 42 && el.right <= width));
         if (width === 1400) assert.equal(new Set(controls.map((el) => el.bottom)).size, 1);
     }
+    const iconScope = page.locator('.designHeader .designIcon, .designerReady .designIcon');
+    assert.ok(
+        await iconScope.evaluateAll(
+            (controls) =>
+                controls.length >= 20 &&
+                controls.every(
+                    (control) =>
+                        control.getAttribute('aria-label') &&
+                        control.querySelector('svg[aria-hidden="true"] path')?.getAttribute('d')
+                )
+        )
+    );
+    const tablet = page.getByRole('button', { name: 'Preview tablet', exact: true });
+    await tablet.focus();
+    await page.locator('.designTooltip').filter({ hasText: 'Preview tablet' }).waitFor();
+    await tablet.press('Enter');
+    assert.equal(await tablet.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('.artboard .viewCanvas').getAttribute('data-device'), 'Tablet');
+    await page.getByRole('button', { name: 'Preview desktop', exact: true }).click();
+    assert.equal(await tablet.getAttribute('aria-pressed'), 'false');
+    const firstLayer = page.locator('.blockList [data-path="0"]');
+    const secondLayer = page.locator('.blockList [data-path="1"]');
+    await firstLayer.click();
+    await page.getByText('Shared sections and logic', { exact: true }).click();
+    await page.getByLabel('Library name', { exact: true }).fill('Hero example');
+    await page.getByRole('button', { name: 'Save section', exact: true }).click();
+    await page.waitForFunction(() =>
+        document
+            .querySelector('[aria-label="Saved version"]')
+            ?.selectedOptions[0]?.text.includes('Hero example')
+    );
+    await page.getByText('Shared sections and logic', { exact: true }).click();
+    await secondLayer.click({ modifiers: ['Shift'] });
+    await page.getByRole('button', { name: 'Group selected layers' }).click();
+    const fold = page.getByRole('button', { name: 'Toggle children of 1', exact: true });
+    await fold.click();
+    assert.equal(await page.locator('.blockList [data-path="0.1"]').count(), 0);
+    await fold.click();
+    await page.locator('.blockList [data-path="0.1"]').waitFor();
+    await page.getByRole('button', { name: 'Ungroup', exact: true }).click();
+    await firstLayer.click();
+    await page.getByRole('button', { name: 'Quick styling', exact: true }).click();
+    await page.getByLabel('Quick Size', { exact: true }).fill('25');
+    await page.waitForFunction(
+        () =>
+            getComputedStyle(
+                document.querySelector('.viewCanvas').shadowRoot.querySelector('[data-block="0"]')
+            ).fontSize === '25px'
+    );
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    const checks = page.getByText('Responsive regression checks', { exact: true });
+    await checks.focus();
+    await checks.press('Enter');
+    await page.getByText('Save layout baseline', { exact: true }).click();
+    await page.getByText('Layout baseline saved', { exact: true }).waitFor();
+    await page.getByText('Layer styling', { exact: true }).click();
+    await page.getByText('Edge spacing', { exact: true }).click();
+    await page.getByLabel('padding left', { exact: true }).fill('28');
+    await page.waitForFunction(
+        () =>
+            getComputedStyle(
+                document.querySelector('.viewCanvas').shadowRoot.querySelector('[data-block="0"]')
+            ).paddingLeft === '28px'
+    );
+    await page.getByText('Check responsive layout', { exact: true }).click();
+    await page.getByText(/^[1-9][0-9]* changed layer measurements/).waitFor();
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    await page.getByText('Check responsive layout', { exact: true }).click();
+    await page.getByText('0 changed layer measurements', { exact: true }).waitFor();
+    await page.getByLabel('Template navigator', { exact: true }).click();
+    const navDialog = page.getByRole('dialog', { name: 'Template navigator' });
+    await navDialog.getByLabel('Filter templates').fill('@CatalogItem/invoice');
+    await navDialog.getByText('Insert linked', { exact: true }).click();
+    await page.getByText('Edit linked original', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    await firstLayer.click();
+    const stage = page.locator('.artboard');
+    const originalStage = await stage.boundingBox();
+    for (const side of ['layers', 'inspector']) {
+        const grip = page.getByRole('separator', { name: 'Resize ' + side + ' panel' });
+        await grip.press(side === 'layers' ? 'ArrowRight' : 'ArrowLeft');
+        assert.equal((await stage.boundingBox()).width, originalStage.width - 8);
+        await grip.dblclick();
+        assert.equal((await stage.boundingBox()).width, originalStage.width);
+    }
+    const nestedRow = page.locator('.blockList [data-path="2.0.0"]');
+    await nestedRow.click();
+    await page.locator('.viewCanvas [data-block="2.0.0"].chosen').waitFor();
+    await page.getByLabel('Content', { exact: true }).fill('Total due');
+    assert.equal(await nestedRow.getAttribute('data-caption'), 'Total due');
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    await page.locator('.blockList [data-path="0"]').click();
+    await page.getByLabel('Content', { exact: true }).fill('From ');
+    await page.getByLabel('Insert binding into Content').focus();
+    await page.getByLabel('Insert binding into Content').selectOption('customer.name');
+    await page.locator('.viewCanvas').getByText('From Northwind Studio', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    await page.locator('.viewCanvas').getByText('Invoice INV-204', { exact: true }).waitFor();
+    const toggleLayers = page.getByLabel('Toggle layers panel');
+    await toggleLayers.click();
+    assert.ok((await stage.boundingBox()).width > originalStage.width);
+    await toggleLayers.click();
+    assert.ok((await stage.boundingBox()).y < 400);
+    await page.getByLabel('Zoom', { exact: true }).selectOption('75%');
+    await page.getByLabel('Zoom', { exact: true }).selectOption('100%');
+    await page.getByLabel('Find a block', { exact: true }).fill('Image');
+    async function dragLayer(source, target) {
+        // WebKit can coalesce the last pointer moves. Wait for the real insertion marker.
+        await source.hover();
+        await page.mouse.down();
+        try {
+            await target.hover({ force: true });
+            const rect = await target.boundingBox();
+            await page.mouse.move(rect.x + rect.width / 2 + 2, rect.y + rect.height / 2);
+            await target.and(page.locator('[data-drop]')).waitFor();
+        } finally {
+            await page.mouse.up();
+        }
+    }
+    await dragLayer(
+        page.getByRole('button', { name: 'Insert Image', exact: true }),
+        page.locator('.blockList button').first()
+    );
+    await page.getByLabel('Find a block', { exact: true }).fill('');
+    await page
+        .locator('.blockList')
+        .getByText(/· Image/)
+        .waitFor();
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    await page.getByText('Page sections', { exact: true }).click();
+    await page.getByRole('button', { name: 'Insert Hero', exact: true }).click();
+    await page.locator('.viewCanvas').getByText('A new page', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    await page.getByText('Page sections', { exact: true }).click();
+    await page.getByLabel('Import layers', { exact: true }).click();
+    await page
+        .getByLabel('Markup to import')
+        .fill('<h1>Hi <?= $customer["name"] ?></h1><p>Amount {{total}}</p>');
+    await page.getByText('Inspect layers', { exact: true }).click();
+    await page.getByText('Replace selected layer', { exact: true }).click();
+    await page.locator('.viewCanvas').getByText('Hi Northwind Studio', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    await page.locator('.viewCanvas').getByText('Invoice INV-204', { exact: true }).waitFor();
     await page.getByLabel('Folder', { exact: true }).fill('admin/dark');
     await page.getByLabel('View name', { exact: true }).fill('orders');
     await page.getByText('Blank page', { exact: true }).click();
+    await page.getByText('Linked components', { exact: true }).click();
+    await page.getByLabel('Component source', { exact: true }).selectOption('Modules');
+    await page.getByLabel('Search templates and modules').fill('CatalogItem/invoice');
+    await page.locator('.linkedResults button').first().click();
+    await page.locator('.viewCanvas').getByText('Receipt INV-204', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
+    await page.getByText('Linked components', { exact: true }).click();
     await page.getByLabel('Insert block').selectOption('Component');
-    await page.getByText('＋ Add block', { exact: true }).click();
+    await page.getByRole('button', { name: 'Add block', exact: true }).click();
     await page.getByLabel('Template or component').selectOption('@CatalogItem/invoice');
+    await page.locator('.viewCanvas').getByText('Receipt INV-204', { exact: true }).waitFor();
+    await page.getByText('Component properties', { exact: true }).click();
+    await page.getByText('Add property', { exact: true }).click();
+    await page.getByLabel('Property name', { exact: true }).fill('number');
+    const pendingProperty = page.getByText(
+        'Enter a name and a source such as customer.name to update the preview.'
+    );
+    await pendingProperty.waitFor();
+    assert(!(await page.locator('.viewCanvas').getByText('Receipt INV-204', { exact: true }).isHidden()));
+    await page.getByLabel('Source binding', { exact: true }).fill('customer.name');
+    await pendingProperty.waitFor({ state: 'hidden' });
+    await page.locator('.viewCanvas').getByText('Receipt Northwind Studio', { exact: true }).waitFor();
+    await page.getByText('Remove property', { exact: true }).click();
     await page.locator('.viewCanvas').getByText('Receipt INV-204', { exact: true }).waitFor();
     await page.getByText('Review Twig view', { exact: true }).click();
     await page.click('#apply');
@@ -448,6 +775,7 @@ try {
     await page.getByText('Review PHP view', { exact: true }).waitFor();
     assert.equal(existsSync(root + '/templates/admin/dark/orders.twig'), false);
     assert.match(readFileSync(root + '/templates/admin/dark/orders.php', 'utf8'), /@CatalogItem\/invoice/);
+    await page.getByLabel('Layout & routing', { exact: true }).click();
     await page.getByText('Use a saved view in a module', { exact: true }).click();
     await page.getByLabel('Saved view').selectOption('admin/dark/orders');
     await page.locator('#panel').getByLabel('Module', { exact: true }).selectOption('Shop/Catalog');
@@ -460,6 +788,7 @@ try {
         /admin\/dark\/orders/
     );
     await page.click('[data-tool="Templates"]');
+    await page.waitForSelector('.designerReady');
     await page.getByText('Model fields', { exact: true }).click();
     await page.getByLabel('Source model').selectOption('Shop/Catalog/Product');
     await page.locator('.viewStudio').getByLabel('name', { exact: true }).check();
@@ -473,10 +802,12 @@ try {
     await page.getByText(/Applied project templates change/).waitFor();
     await page.locator('.viewCanvas').getByText('Sky Studio', { exact: true }).waitFor();
     assert.equal(await page.getByLabel('Extend layout').inputValue(), 'client/sky/layout');
-    await page.getByText('Full preview', { exact: true }).click();
+    await page.getByRole('button', { name: 'Full preview', exact: true }).click();
     const full = page.getByRole('dialog', { name: 'Full preview' });
     await full.getByText('Sky Studio', { exact: true }).waitFor();
     await full.getByText('© Sky Studio', { exact: true }).waitFor();
+    await full.getByLabel('Preview width (px)').fill('412');
+    assert.equal(await full.locator('.viewCanvas').evaluate((el) => el.offsetWidth), 412);
     await full.getByLabel('Viewport').selectOption('Mobile');
     assert.equal(await full.locator('.viewCanvas').evaluate((el) => el.style.maxWidth), '360px');
     await full.getByText('Close preview').click();
@@ -484,9 +815,9 @@ try {
     await page.getByLabel('Block name').waitFor();
     assert.equal(await page.getByLabel('Header view').inputValue(), 'client/sky/components/header');
     await page.getByLabel('Insert block').selectOption('Block');
-    await page.getByText('＋ Add block', { exact: true }).click();
+    await page.getByRole('button', { name: 'Add block', exact: true }).click();
     await page.getByLabel('Block name').fill('banner');
-    await page.getByLabel('Fallback content').fill('News');
+    await page.getByLabel('Fallback content', { exact: true }).fill('News');
     await page.locator('.viewCanvas').getByText('News', { exact: true }).waitFor();
     await page.getByText('Review Twig view', { exact: true }).click();
     const oldBoard = await page.locator('.viewStudio').elementHandle();
@@ -496,7 +827,7 @@ try {
     await page.getByLabel('Design', { exact: true }).selectOption('client/sky/home');
     await page.getByLabel('Layout block').selectOption('banner');
     await page.getByLabel('Insert block').selectOption('Require');
-    await page.getByText('＋ Add block', { exact: true }).click();
+    await page.getByRole('button', { name: 'Add block', exact: true }).click();
     await page.getByLabel('Template or component').selectOption('@CatalogItem/invoice');
     await page.locator('.viewCanvas').getByText('Receipt INV-204', { exact: true }).waitFor();
     assert.match(readFileSync(root + '/templates/client/sky/home.twig', 'utf8'), /record'\]\['name'\]/);
@@ -594,6 +925,23 @@ try {
     await page.click('[data-tool="Visual builder"]');
     await builder.getByLabel('Start with').selectOption('Orders');
     await builder.getByText('Execution order', { exact: true }).waitFor();
+    await builder.getByText('Workflow debugger and regression cases', { exact: true }).click();
+    await builder.getByText('Suggest branch cases', { exact: true }).click();
+    const suggested = JSON.parse(await builder.getByLabel('Suggested workflow cases').inputValue());
+    assert.deepEqual(suggested[0], { input: { status: 'Draft' }, expected: { status: 'Pending' } });
+    await builder.getByText('Use suggested cases', { exact: true }).click();
+    await builder.getByText('Run cases', { exact: true }).click();
+    await builder.getByText(/2 \/ 2 branches reached/).waitFor();
+    await builder.getByLabel('Workflow test cases').fill(
+        JSON.stringify([
+            { input: { status: 'Draft' }, expected: { status: 'Pending' } },
+            { input: { status: 'Fulfilled' }, expected: { status: 'Fulfilled' } },
+        ])
+    );
+    await builder.getByText('Single step', { exact: true }).click();
+    await builder.getByText(/paused before rule 1/).waitFor();
+    await builder.getByText('Continue', { exact: true }).click();
+    await builder.getByText(/2 \/ 2 cases passed/).waitFor();
     await preview.getByText('Try create', { exact: true }).click();
     await preview.getByRole('cell', { name: 'Match', exact: true }).first().waitFor();
     assert.equal(await preview.getByLabel('Status').inputValue(), 'Pending');
@@ -624,11 +972,26 @@ try {
     await preview.getByLabel('Unit price').fill('4.25');
     await preview.getByLabel('Quantity').fill('3');
     assert.equal(await preview.getByLabel('Total').inputValue(), '12.75');
+    await builder.getByText('Add operation', { exact: true }).click();
+    await builder.getByLabel('Operand number').fill('2.00');
+    await preview.getByLabel('Unit price').fill('4.25');
+    await preview.getByLabel('Quantity').fill('3');
+    assert.equal(await preview.getByLabel('Total').inputValue(), '14.75');
+    await builder.getByText('Remove operation', { exact: true }).click();
     await builder.getByText('Add workflow', { exact: true }).click();
+    await builder.getByText('Arrange workflow', { exact: true }).click();
+    const triggerNode = builder.locator('.ruleMap button').first();
+    await triggerNode.press('ArrowRight');
+    assert.equal(await triggerNode.evaluate((el) => el.style.left), '20px');
     await builder.getByLabel('If field').selectOption('quantity');
     await builder.getByLabel('Comparison').selectOption('below');
     await builder.getByLabel('Matches').fill('5');
     await builder.getByLabel('To value').selectOption('0');
+    await builder.getByText('Add condition', { exact: true }).click();
+    await builder.getByLabel('Additional field').selectOption('unit_price');
+    await builder.getByLabel('Operator', { exact: true }).selectOption('above');
+    await builder.getByLabel('Expected value', { exact: true }).fill('2');
+    await builder.getByLabel('Match conditions').selectOption('any');
     await builder.getByText('Add action button', { exact: true }).click();
     await builder.getByLabel('Button label').fill('Restock');
     await builder.getByLabel('To value').last().selectOption('1');
@@ -637,6 +1000,8 @@ try {
     await builder.getByText('Module files saved').waitFor();
     const inventory = JSON.parse(readFileSync(root + '/modules/Inventory/builder.json', 'utf8'));
     assert.equal(inventory.screen.rules.length, 2);
+    assert.equal(inventory.screen.rules[0].combine, 'any');
+    assert.equal(inventory.screen.rules[0].checks[0].equals, '2');
     assert.equal(inventory.fields.at(-1).formula.op, '*');
     assert.equal(inventory.fields.at(-2).references, 'service_support_tickets');
     assert.match(readFileSync(root + '/modules/Inventory/module.php', 'utf8'), /requires\('SupportTickets'/);
@@ -658,13 +1023,13 @@ try {
     await page.getByText('Blank page', { exact: true }).click();
     const addBlock = async (type) => {
         await page.getByLabel('Insert block').selectOption(type);
-        await page.getByText('＋ Add block', { exact: true }).click();
+        await page.getByRole('button', { name: 'Add block', exact: true }).click();
     };
     await addBlock('Container');
     await addBlock('Text');
-    const layers = page.locator('.blockList button');
-    await layers.nth(1).dragTo(layers.first());
-    await page.getByText('Up one level', { exact: true }).waitFor();
+    const layers = page.locator('.blockList [data-path]');
+    await dragLayer(layers.nth(1), layers.first());
+    await page.getByRole('button', { name: 'Up one level', exact: true }).waitFor();
     const recordDetails = page.getByText('Record data and dependencies', { exact: true });
     await recordDetails.focus();
     if (!(await page.getByLabel('Record source').isVisible())) await recordDetails.press('Enter');
@@ -672,6 +1037,10 @@ try {
     await page.getByText('Generate sample rows', { exact: true }).click();
     await page.getByLabel('Bind field').selectOption('product_name');
     await page.locator('.viewCanvas').getByText('product name 1', { exact: true }).waitFor();
+    const rowPicker = page.getByLabel('Preview record', { exact: true });
+    await rowPicker.selectOption('1');
+    await page.locator('.viewCanvas').getByText('product name 2', { exact: true }).waitFor();
+    await rowPicker.selectOption('0');
     await addBlock('Chart');
     await page.getByLabel('Chart label field').fill('product_name');
     await page.getByLabel('Chart value field').fill('unit_price');
@@ -679,7 +1048,10 @@ try {
     assert.equal(await page.locator('.viewCanvas meter').count(), 3);
     await page.getByText('Layer styling', { exact: true }).click();
     await page.getByLabel('Padding', { exact: true }).fill('19');
-    await page.getByText('Generated source', { exact: true }).click();
+    const sourceSummary = page.getByText('Generated source', { exact: true });
+    await sourceSummary.focus();
+    if (!(await page.getByText('Edit design JSON', { exact: true }).isVisible()))
+        await sourceSummary.press('Enter');
     await page.locator('.viewStudio pre').filter({ hasText: 'padding:19px' }).waitFor();
     await page.getByText('Edit design JSON', { exact: true }).click();
     const json = page.getByLabel('Design JSON');
@@ -689,11 +1061,32 @@ try {
     await json.fill(JSON.stringify(design));
     await page.getByText('Update canvas', { exact: true }).click();
     await page.locator('.viewCanvas').getByText('Synchronized', { exact: true }).waitFor();
-    await page.getByText('Drafts and presets', { exact: true }).click();
+    await page.getByLabel('Drafts and presets', { exact: true }).click();
+    await page.getByText('Live editing', { exact: true }).click();
+    await assertAligned(
+        page.getByLabel('Room name', { exact: true }),
+        page.getByText('Join room', { exact: true }),
+        page.getByText('Leave room', { exact: true })
+    );
+    await page.getByLabel('Editor name', { exact: true }).fill('Ada');
+    await page.getByLabel('Room name', { exact: true }).fill('Example');
+    await page.getByText('Join room', { exact: true }).click();
+    await page.getByText('Connected · Ada', { exact: true }).waitFor();
+    await page.getByLabel('Room comment', { exact: true }).fill('Check heading');
+    await page.getByText('Send comment', { exact: true }).click();
+    await page.getByText('Lock item', { exact: true }).click();
+    await page.getByText('Ada · Check heading', { exact: true }).waitFor();
+    await page.getByText('Ada locked item 1', { exact: true }).waitFor();
+    await page.getByText('Leave room', { exact: true }).click();
     await page.getByLabel('Preset name', { exact: true }).fill('Team dashboard');
     await page.getByText('Save preset', { exact: true }).click();
     await page.getByText('Blank page', { exact: true }).click();
     await page.getByLabel('Local history').selectOption({ label: 'Team dashboard' });
+    await page.evaluate(() => flushBuilderDraft());
+    assert.equal(
+        await page.getByLabel('Local history').locator('option:checked').textContent(),
+        'Team dashboard'
+    );
     await page.getByText('Restore selected', { exact: true }).click();
     await page.locator('.viewCanvas').getByText('Synchronized', { exact: true }).waitFor();
     await addBlock('Image');
@@ -706,13 +1099,27 @@ try {
     await page.getByLabel('View name', { exact: true }).fill('Recovered');
     await page.click('[data-tool="Dashboard"]');
     await page.click('[data-tool="Templates"]');
-    await page.getByText('Drafts and presets', { exact: true }).click();
+    await page.getByLabel('Drafts and presets', { exact: true }).click();
     await page.getByText('Restore selected', { exact: true }).click();
     assert.equal(await page.getByLabel('View name', { exact: true }).inputValue(), 'Recovered');
     await page.locator('.viewCanvas img').waitFor();
     await page.getByText('Blank page', { exact: true }).click();
     await page.locator('.viewCanvas [data-block]').first().waitFor({ state: 'detached' });
     await addBlock('Text');
+    await page.getByText('Page styles', { exact: true }).click();
+    await page.getByText('Custom widths', { exact: true }).click();
+    await page.getByLabel('Breakpoint name').fill('Laptop');
+    await page.getByText('Set breakpoint', { exact: true }).click();
+    await page.locator('.viewCanvas[data-device="Laptop"]').waitFor();
+    await page.getByText('Remove Laptop', { exact: true }).click();
+    await page.getByText('Page styles', { exact: true }).click();
+    await page.locator('.viewCanvas').getByLabel('Adjust top spacing').press('ArrowDown');
+    await page.waitForFunction(() => {
+        const style = document
+            .querySelector('.viewCanvas')
+            .shadowRoot.querySelector('[data-block="0"]').style;
+        return style.paddingTop === '1px' && !style.getPropertyPriority('padding-top');
+    });
     const textBlock = page.locator('.viewCanvas [data-block="0"] p');
     await textBlock.dblclick();
     const editable = page.locator('.viewCanvas [contenteditable]');
@@ -731,14 +1138,15 @@ try {
         .press('ArrowLeft');
     await page.getByText('Layer styling', { exact: true }).click();
     assert.equal(await page.getByLabel('Width %', { exact: true }).inputValue(), '95');
-    await page.getByLabel('Preview', { exact: true }).selectOption('Mobile');
+    await page.getByRole('button', { name: 'Preview mobile', exact: true }).click();
+    await page.getByText('Canvas settings', { exact: true }).click();
     await page.getByLabel('Resize grid').selectOption('4 columns');
     await page
         .locator('.viewCanvas')
         .getByRole('button', { name: 'Resize selected layer' })
         .press('ArrowLeft');
     await page.getByText('Layer styling', { exact: true }).click();
-    await page.getByLabel('Style scope').selectOption('Mobile');
+    assert.equal(await page.getByLabel('Style scope').inputValue(), 'Mobile');
     assert.equal(await page.getByLabel('Width %', { exact: true }).inputValue(), '75');
     await page.getByLabel('Font size', { exact: true }).fill('22');
     await page.waitForFunction(
@@ -746,12 +1154,20 @@ try {
             getComputedStyle(document.querySelector('.viewCanvas').shadowRoot.querySelector('[data-block]'))
                 .fontSize === '22px'
     );
-    await page.getByLabel('Preview', { exact: true }).selectOption('Desktop');
+    await page.getByRole('button', { name: 'Preview desktop', exact: true }).click();
     await page.waitForFunction(
         () =>
             getComputedStyle(document.querySelector('.viewCanvas').shadowRoot.querySelector('[data-block]'))
                 .fontSize !== '22px'
     );
+    await page.getByLabel('Style scope').selectOption('Hover');
+    await page.getByLabel('Font size', { exact: true }).fill('24');
+    await page.waitForFunction(
+        () =>
+            getComputedStyle(document.querySelector('.viewCanvas').shadowRoot.querySelector('[data-block]'))
+                .fontSize === '24px'
+    );
+    await page.getByLabel('Style scope').selectOption('Base');
     await addBlock('Menu');
     await page.getByText('Add link', { exact: true }).click();
     await page.getByLabel('Link label').last().fill('Customers');
@@ -759,7 +1175,7 @@ try {
     await page.locator('.viewCanvas').getByText('Customers', { exact: true }).waitFor();
     await page.getByLabel('Design', { exact: true }).selectOption('client/sky/home');
     await page.locator('.viewCanvas').getByText('Sky Studio', { exact: true }).waitFor();
-    await page.getByText('Template packages', { exact: true }).click();
+    await page.getByLabel('Template packages', { exact: true }).click();
     const [bundleFile] = await Promise.all([
         page.waitForEvent('download'),
         page.getByText('Export saved design', { exact: true }).click(),
@@ -777,6 +1193,8 @@ try {
     await builder.getByText('Record pages', { exact: true }).click();
     await builder.getByText('Load preview records', { exact: true }).click();
     await preview.getByText('Example name', { exact: true }).waitFor();
+    await builder.getByLabel('Design page').selectOption('dashboard');
+    await preview.getByText('Records on this page', { exact: true }).waitFor();
     await builder.getByLabel('Design page').selectOption('detail');
     await preview.getByText(/name · Example name/).waitFor();
     await builder
@@ -803,8 +1221,27 @@ try {
     await page.click('#cancel');
     await page.getByLabel('Records module', { exact: true }).selectOption('Inventory');
     await page.getByLabel('JSON key for product_name', { exact: true }).fill('productTitle');
+    await page.getByLabel('Success envelope (optional)').fill('data');
+    await page.getByText('Test mapping offline', { exact: true }).click();
+    await assertAligned(
+        page.getByText('Load example', { exact: true }),
+        page.getByRole('button', { name: 'Test mapping', exact: true })
+    );
+    await page.getByLabel('Mapping sample').fill('[{"product_name":"Paper"}]');
+    await page.getByRole('button', { name: 'Test mapping', exact: true }).click();
+    await page.locator('pre').filter({ hasText: '"productTitle": "Paper"' }).waitFor();
+    const [apiFile] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByText('Download OpenAPI', { exact: true }).click(),
+    ]);
+    const contract = JSON.parse(readFileSync(await apiFile.path(), 'utf8'));
+    assert.equal(contract.openapi, '3.1.0');
+    assert.match(JSON.stringify(contract.paths), /productTitle/);
+    await page.getByText('Controller and service action', { exact: true }).click();
+    await page.getByLabel('Generate a service method').check();
     await page.getByText('Review endpoint', { exact: true }).click();
     await page.locator('#apply').waitFor();
+    await page.locator('#diff summary').filter({ hasText: 'Services/ListRecordsApiService.php' }).click();
     assert.match(await page.locator('#diff').innerText(), /productTitle/);
     await page.click('#cancel');
     await page.click('[data-tool="API client"]');
@@ -818,14 +1255,17 @@ try {
     };`
     );
     await page.getByText('Render guest GET', { exact: true }).click();
-    await page
-        .getByText(/200 · .*ms/)
-        .first()
-        .waitFor();
+    await page.getByRole('heading', { name: /200 · .*ms/ }).waitFor();
     await page.frameLocator('iframe[title="Guest application response"]').getByText('Healthy').waitFor();
+    await page.getByText('Recent requests', { exact: true }).click();
+    const replay = page.waitForResponse(
+        (res) => res.url().endsWith('/api') && res.request().postDataJSON()?.action === 'request'
+    );
+    await page.getByRole('button', { name: /^GET \/health · 200/ }).click();
+    assert.equal((await (await replay).json()).status, 200);
     await page.click('[data-tool="Templates"]');
     await page.getByText('Blank page', { exact: true }).click();
-    await page.getByText('Theme and breakpoints', { exact: true }).click();
+    await page.getByLabel('Theme and breakpoints', { exact: true }).click();
     await page.getByLabel('Theme mode').selectOption('Dark');
     await addBlock('Container');
     await page.getByLabel('Container layout').selectOption('Free');
@@ -845,8 +1285,8 @@ try {
                 document.querySelector('.viewCanvas').shadowRoot.querySelector('[data-block="0.0"]').style.top
             ) > 0
     );
-    await page.getByText('Copy layer', { exact: true }).click();
-    await page.getByText('Paste layer', { exact: true }).click();
+    await page.getByRole('button', { name: 'Copy layer', exact: true }).click();
+    await page.getByRole('button', { name: 'Paste layer', exact: true }).click();
     await page.locator('.viewCanvas [data-block="0.1"]').waitFor();
     assert.equal(
         await page.locator('.viewCanvas [data-block="0.1"]').evaluate((el) => getComputedStyle(el).position),
@@ -882,6 +1322,21 @@ try {
     assert.deepEqual(JSON.parse(await sheet.locator('[name="items"]').inputValue()), [
         { title: 'Book', amount: '' },
     ]);
+    await sheet.setContent(`<form data-layout="steps" data-record>
+    <fieldset><legend>First</legend><div data-condition=""><select name="mode"><option>No</option><option>Yes</option></select></div></fieldset>
+    <fieldset><legend>Conditional</legend><div data-condition="mode=Yes"><input name="note" required></div></fieldset>
+    <fieldset><legend>Last</legend><div data-condition=""><input name="end"></div></fieldset><button>Submit</button></form>`);
+    await sheet.addScriptTag({ type: 'module', content: readFileSync('tools/studio/controls.stub', 'utf8') });
+    await sheet.getByText('Step 1 of 2').waitFor();
+    await sheet.getByText('Next').click();
+    await sheet.getByText('Last').waitFor();
+    await sheet.getByText('Previous').click();
+    await sheet.locator('select').selectOption('Yes');
+    await sheet.getByText('Step 1 of 3').waitFor();
+    await sheet.getByText('Next').click();
+    await sheet.getByText('Conditional').waitFor();
+    await sheet.getByText('Next').click();
+    assert.equal(await sheet.getByText('Submit').isVisible(), false);
     await sheet.close();
     mkdirSync(root + '/tools/studio-extensions', { recursive: true });
     writeFileSync(
@@ -927,6 +1382,24 @@ try {
         await builder.getByText('Open starter', { exact: true }).waitFor();
         assert.equal(await builder.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
     }
+    await page.evaluate(() =>
+        startDefinition({
+            type: 'panel',
+            title: 'Review',
+            items: [{ type: 'check', label: 'Ready to ship' }],
+        })
+    );
+    await page.getByLabel('Ready to ship').check();
+    await page.click('#done');
+    await page.evaluate(() =>
+        startDefinition({
+            type: 'panel',
+            title: 'Review',
+            items: [{ type: 'check', label: 'Ready to ship' }],
+        })
+    );
+    assert.ok(await page.getByLabel('Ready to ship').isChecked());
+    await page.click('#done');
     await page.click('[data-tool="Documentation"]');
     await builder.getByText('Download Markdown', { exact: true }).waitFor();
     await builder.getByLabel('Module', { exact: true }).selectOption('Service/SupportTickets');
@@ -957,6 +1430,9 @@ try {
     await builder.getByLabel('Label or text').fill('Healthy');
     await builder.getByText('Run guest check', { exact: true }).click();
     await builder.getByText(/Passed · HTTP 200/).waitFor();
+    await builder.getByText('Add guest case', { exact: true }).click();
+    await builder.getByText('Run regression suite', { exact: true }).click();
+    await builder.getByText('1 / 1 checks passed', { exact: true }).waitFor();
     await builder.getByLabel('Test type').selectOption('Workflow');
     await builder.getByLabel('Label or text').first().fill('Approve');
     await builder.getByLabel('Label or text').last().fill('Approved');
@@ -971,7 +1447,37 @@ try {
     await builder.getByLabel('Document type').selectOption('Report');
     await builder.getByText('Preview document', { exact: true }).click();
     await builder.getByText('Subscription', { exact: true }).waitFor();
+    const [pdf] = await Promise.all([
+        page.waitForEvent('download'),
+        builder.getByText('Download server PDF', { exact: true }).click(),
+    ]);
+    assert.equal(
+        readFileSync(await pdf.path())
+            .subarray(0, 5)
+            .toString(),
+        '%PDF-'
+    );
     await builder.getByText('Review project template', { exact: true }).click();
+    await page.waitForSelector('#apply');
+    await page.click('#cancel');
+    await page.click('[data-tool="Design library"]');
+    await page
+        .getByLabel('HTML source')
+        .fill('<section><h1>Imported heading</h1><script>ignored()</script></section>');
+    await page.getByText('Convert to editable layers', { exact: true }).click();
+    await page.locator('.viewCanvas').getByText('Imported heading', { exact: true }).waitFor();
+    await page.click('[data-tool="Design library"]');
+    await page.getByText('Open component in Templates', { exact: true }).click();
+    await page.locator('.viewCanvas [data-studio-event="notice.open"]').waitFor();
+    await page.getByRole('button', { name: 'Split source', exact: true }).click();
+    await page.locator('.viewStudio pre').filter({ hasText: 'notice.open' }).waitFor();
+    await page.click('[data-tool="Relationships"]');
+    await page.getByLabel('Relation type', { exact: true }).selectOption('Self reference');
+    await page.getByLabel('New table name', { exact: true }).fill('custom_tree');
+    const connection = page.locator('.diagram').getByText('custom_tree.parent_id', { exact: true });
+    await connection.focus();
+    assert.equal(await page.locator('.diagram .related').count(), 2);
+    await page.getByText('Review relationship migration', { exact: true }).click();
     await page.waitForSelector('#apply');
     await page.click('#cancel');
     await page.click('[data-tool="Operations"]');
@@ -1019,19 +1525,86 @@ try {
             })
         );
     }
+    await page.evaluate(() => tool('Templates', { module: 'Shop/Catalog', view: 'invoice' }));
+    await sourceSummary.focus();
+    if (!(await page.getByText('Edit saved source', { exact: true }).isVisible()))
+        await sourceSummary.press('Enter');
+    await page.locator('.designSurface pre').filter({ hasText: 'Receipt' }).waitFor();
+    await page.getByRole('button', { name: 'Edit saved source', exact: true }).press('Enter');
+    const inputSource = page.getByLabel('Merged template');
+    await inputSource.press('Control+a');
+    await page.keyboard.insertText(readFileSync(viewFile, 'utf8').replace('Receipt', 'Adjusted'));
+    await page.getByText('Sync text to canvas', { exact: true }).click();
+    await page.locator('.viewCanvas').getByText('Adjusted INV-204', { exact: true }).waitFor();
+    assert.match(readFileSync(viewFile, 'utf8'), /Receipt/);
+    writeFileSync(viewFile, readFileSync(viewFile, 'utf8') + '\n{# Handwritten footer #}\n');
+    await page.evaluate(() => tool('Templates', { module: 'Shop/Catalog', view: 'invoice' }));
+    await page.getByLabel('Content', { exact: true }).fill('Custom invoice {{number}}');
+    await page.getByText('Review Twig view', { exact: true }).click();
+    await page.getByText(/Merge custom template/).waitFor();
+    const mergedTemplate = page.getByLabel('Merged template');
+    await mergedTemplate
+        .getByText(/Custom invoice/)
+        .first()
+        .waitFor();
+    await page.getByText('Review merged template', { exact: true }).click();
+    await page.click('#cancel');
+    await mergedTemplate
+        .getByText(/Custom invoice/)
+        .first()
+        .waitFor();
+    await page.getByText('Review merged template', { exact: true }).click();
+    await page.click('#apply');
+    await page.waitForSelector('#editor');
+    const afterMerge = readFileSync(viewFile, 'utf8');
+    assert.match(afterMerge, /Handwritten footer/);
+    assert.match(afterMerge, /Custom invoice/);
+    const external = afterMerge.replace('Custom invoice', 'External heading');
+    writeFileSync(viewFile, external);
+    await page.evaluate(() => tool('Templates', { module: 'Shop/Catalog', view: 'invoice' }));
+    await page.getByLabel('Content', { exact: true }).fill('Local heading {{number}}');
+    await page.getByText('Review Twig view', { exact: true }).click();
+    await page.getByText('Review merged template', { exact: true }).click();
+    await page.getByText(/Resolve the conflicting edits/).waitFor();
+    await page.getByText('Use canvas version', { exact: true }).click();
+    await mergedTemplate
+        .getByText(/Local heading/)
+        .first()
+        .waitFor();
+    await page.getByText('Reset to disk', { exact: true }).click();
+    await mergedTemplate
+        .getByText(/External heading/)
+        .first()
+        .waitFor();
+    await page.click('#done');
+    assert.equal(readFileSync(viewFile, 'utf8'), external);
+    await page.getByRole('button', { name: 'Template navigator', exact: true }).click();
+    await navDialog.getByLabel('Filter templates').fill('client/sky/home');
+    await navDialog.getByText('Open', { exact: true }).click();
+    await page.waitForFunction(
+        () =>
+            document.querySelector('.designerReady') &&
+            [...document.querySelectorAll('.designHeader select')].some(
+                (el) => el.value === 'client/sky/home'
+            )
+    );
+    await page.getByRole('button', { name: 'Templates · @CatalogItem/invoice', exact: true }).click();
+    assert.equal(await page.getByLabel('Content', { exact: true }).inputValue(), 'Local heading {{number}}');
+    await page.locator('.viewCanvas').getByText('Local heading INV-204', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log('Browser checks passed');
 } catch (error) {
     console.error(
-        await page?.evaluate(() => [
-            document.querySelector('#status')?.textContent,
-            document.querySelector('#error')?.textContent,
-            document.body.innerText.slice(-340),
-        ])
+        await page
+            ?.evaluate(() => [
+                document.querySelector('#status')?.textContent,
+                document.querySelector('#error')?.textContent,
+                document.body.innerText.slice(-340),
+            ])
+            .catch(() => 'Page unavailable')
     );
     throw error;
 } finally {
     await browser?.close();
-    if (server.exitCode === null) process.kill(-server.pid, 'SIGTERM');
-    rmSync(root, { recursive: true, force: true });
+    close();
 }

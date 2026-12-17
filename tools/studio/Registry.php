@@ -68,13 +68,42 @@ final class Registry
         if (($entry['version'] ?? null) === 1) {
             $entry = ['version' => 2,'type' => $entry['type'],'title' => $entry['name'],'items' => $entry['items']];
         }
-        if (($entry['version'] ?? null) !== 2 || !in_array($entry['type'] ?? '', ['module','template','component','theme','answer'], true)
+        if (($entry['version'] ?? null) !== 2 || !in_array($entry['type'] ?? '', ['panel','application','module','template','component','theme','answer'], true)
             || !is_string($entry['title'] ?? null) || !trim($entry['title']) || strlen($entry['title']) > 100) {
             throw new InvalidArgumentException('Choose an extension type and a title using schema 2.');
         }
         if ($entry['type'] === 'answer') {
             if (!is_string($entry['text'] ?? null)) {
                 throw new InvalidArgumentException('Expected a text answer.');
+            }
+        } elseif ($entry['type'] === 'panel') {
+            $items = $entry['items'] ?? null;
+            if (!is_array($items) || !array_is_list($items) || !$items || count($items) > 30) {
+                throw new InvalidArgumentException('Use one to thirty panel entries.');
+            }
+            foreach ($items as $item) {
+                if (!in_array($item['type'] ?? '', ['note','check','tool'], true)
+                    || !is_string($item['label'] ?? null) || !trim($item['label']) || strlen($item['label']) > 500
+                    || ($item['type'] === 'tool' && !is_string($item['target'] ?? null))) {
+                    throw new InvalidArgumentException('Use a labeled note, check or Studio tool.');
+                }
+            }
+        } elseif ($entry['type'] === 'application') {
+            $items = $entry['items'] ?? null;
+            if (!is_array($items) || !array_is_list($items) || !$items || count($items) > 10) {
+                throw new InvalidArgumentException('Supply one to ten modules.');
+            }
+            $seen = [];
+            foreach ($items as $item) {
+                $name = $item['label'] ?? '';
+                $requires = $item['requires'] ?? '';
+                if (!is_string($name) || !preg_match('/^[A-Z][A-Za-z0-9]{0,49}$/D', $name)
+                    || isset($seen[strtolower($name)]) || !is_string($requires)
+                    || ($requires !== '' && ($seen[strtolower($requires)] ?? null) !== $requires)
+                    || !in_array($item['type'] ?? '', ['Contacts','Orders','Quotations','Invoices','Payments','Inventory','Support tickets','Appointments'], true)) {
+                    throw new InvalidArgumentException('Choose unique PascalCase names, supported screen starters and earlier dependencies.');
+                }
+                $seen[strtolower($name)] = $name;
             }
         } elseif ($entry['type'] === 'theme') {
             if (!is_array($entry['theme'] ?? null)) {

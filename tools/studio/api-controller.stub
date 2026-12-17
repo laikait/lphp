@@ -1,0 +1,19 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Http;
+
+use App\Engine\Http\Request;
+use App\Engine\Http\Response;
+use {{ns}}\Services\{{handler}}Service;
+
+final class {{handler}}
+{
+    public function __construct(private readonly {{handler}}Service $service) {}
+
+    public function __invoke(Request $request): Response
+    {
+        return $this->service->{{action}}($request);
+    }
+}

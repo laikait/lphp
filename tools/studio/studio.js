@@ -39,6 +39,7 @@ function node(tag, text = '') {
     return el;
 }
 function message(text = '', bad = false) {
+    studioFeedback(text, bad);
     $('status').textContent = text;
     $('status').classList.toggle('bad', bad);
 }
@@ -48,19 +49,30 @@ function run(fn) {
             await fn(...args);
         } catch (error) {
             if ($('review').open) $('error').textContent = error.message;
-            else message(error.message, true);
+            else if ($('preferences').open) {
+                const notice = $('settings').querySelector('.configError') || node('p');
+                notice.className = 'configError';
+                notice.setAttribute('role', 'alert');
+                notice.textContent = error.message;
+                $('settings').prepend(notice);
+            } else message(error.message, true);
         }
     };
 }
 async function api(action, data = {}) {
-    const res = await fetch('/api', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Studio': key || '' },
-        body: JSON.stringify({ action, ...data }),
-    });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error);
-    return result;
+    const finish = studioRequest();
+    try {
+        const res = await fetch('/api', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Studio': key || '' },
+            body: JSON.stringify({ action, ...data }),
+        });
+        const result = await res.json();
+        if (!res.ok) throw new Error(result.error);
+        return result;
+    } finally {
+        finish();
+    }
 }
 let project,
     index,
@@ -87,7 +99,11 @@ function cacheTab() {
 }
 window.onbeforeunload = (event) => {
     cacheTab();
-    if ([...tabs.values()].some((tab) => tab.state.doc.toString() !== tab.original)) event.preventDefault();
+    flushBuilderDraft();
+    if (failedDrafts.size || [...tabs.values()].some((tab) => tab.state.doc.toString() !== tab.original)) {
+        event.preventDefault();
+        event.returnValue = true;
+    }
 };
 function paintTabs() {
     cacheTab();
@@ -103,7 +119,7 @@ function paintTabs() {
         close.setAttribute('aria-label', 'Close ' + key);
         close.onclick = run(async () => {
             if (changed && !confirm('Discard unsaved edits to ' + key + '?')) return;
-            sessionStorage.removeItem(sourceKey(tab.module,tab.file));
+            sessionStorage.removeItem(sourceKey(tab.module, tab.file));
             tabs.delete(key);
             if (key === current + '/' + file) {
                 $('editor').hidden = true;
@@ -118,13 +134,15 @@ function paintTabs() {
 }
 function show(id, title, crumb) {
     flushBuilderDraft();
+    parkBuilder();
+    $('pinBuilder').hidden = id !== 'panel';
     builderKeys = null;
     activeJournal = null;
     helpController?.abort();
     if (id !== 'panel') focusStudio(false);
     for (const section of ['editor', 'builder', 'panel']) $(section).hidden = section !== id;
     $('title').textContent = title;
-    $('crumb').textContent = crumb;
+    studioHeading(id, title, crumb);
     message();
     window.scrollTo(0, 0);
 }
@@ -132,6 +150,16 @@ function button(text, handler) {
     const b = node('button', text);
     b.onclick = run(handler);
     return b;
+}
+function primaryButton(text, handler) {
+    const control = button(text, handler);
+    control.classList.add('primary');
+    return control;
+}
+function dangerButton(text, handler) {
+    const control = button(text, handler);
+    control.classList.add('danger');
+    return control;
 }
 function field(parent, label, value = '', options = null, type = 'text') {
     const box = node('label', label);
@@ -150,6 +178,25 @@ function field(parent, label, value = '', options = null, type = 'text') {
     }
     parent.append(box);
     return input;
+}
+let validationNumber = 0;
+function inlineCheck(input, pattern, hint) {
+    const notice = node('small');
+    notice.id = 'inputHint' + ++validationNumber;
+    notice.className = 'inputHint';
+    notice.setAttribute('role', 'alert');
+    input.setAttribute('aria-describedby', notice.id);
+    const label = input.parentElement;
+    (label.closest('.bar') || label).after(notice);
+    function check(submit = true) {
+        const valid = (!submit && !input.value) || pattern.test(input.value.trim());
+        notice.textContent = valid ? '' : hint;
+        input.setAttribute('aria-invalid', String(!valid));
+        if (!valid && submit) input.focus();
+        return valid;
+    }
+    input.addEventListener('input', () => check(false));
+    return check;
 }
 function booleanControl(parent, label, item) {
     const checked = [true, 1, '1'].includes(item.default);
@@ -178,6 +225,24 @@ function menu(id, values, selected, handler) {
 async function refresh() {
     const result = await api('list');
     project = result;
+    if (!$('creation').dataset.recovery) {
+        $('creation').dataset.recovery = 'yes';
+        recoveryDraft(
+            $('creation'),
+            'module',
+            () => ({ data: draft(), preset: $('preset').value }),
+            ({ data, preset }) => {
+                blueprint(data);
+                $('preset').value = preset;
+                $('qualified').checked = !!data.qualified;
+                $('copy').value = data.from;
+                $('standard').hidden = preset === 'Duplicate';
+                $('copyLabel').hidden = preset !== 'Duplicate';
+                sync();
+            },
+            $('builder')
+        );
+    }
     $('copy').replaceChildren(...result.modules.map((m) => new Option(m, m)));
     menu('modules', result.modules, current, (name) => openModule(name));
     if (!$('parts').children.length) {
@@ -205,13 +270,39 @@ async function openModule(name, first, line = 0, reload = false) {
     hash = data.hash;
     show('editor', name, 'Modules / Editor');
     $('path').textContent = file;
-    const draftKey = sourceKey(name,target);
-    const recovered = !cached && JSON.parse(sessionStorage.getItem(draftKey) || 'null');
+    const draftKey = sourceKey(name, target);
+    let recovered;
+    if (!cached && !reload) {
+        try {
+            recovered = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
+            if (recovered && (typeof recovered.text !== 'string' || typeof recovered.hash !== 'string'))
+                throw Error('Invalid draft');
+        } catch {
+            recovered = null;
+            message('Unable to read the recovery copy. Opening the saved file.', true);
+        }
+    }
+    refreshSnippets();
     code.open(file, data.content, cached?.state);
     original = cached ? cached.original : code.value;
-    if (recovered && !reload && recovered.hash === hash && recovered.text !== original
-        && confirm('Restore unsaved changes to '+target+'?')) code.value = recovered.text;
-    if (!cached) keepDraft();
+    if (recovered && recovered.text !== original) {
+        if (recovered.hash === hash) {
+            if (confirm('Restore unsaved changes to ' + target + '?')) code.value = recovered.text;
+        } else {
+            // Never apply a draft from a different revision automatically.
+            review(
+                { [target]: recovered.text },
+                { [target]: original },
+                () => {
+                    code.value = recovered.text;
+                    $('review').close();
+                    message('Draft loaded in the editor. Review edits before saving.');
+                },
+                'Load draft into editor'
+            );
+            $('reviewTitle').textContent = 'File changed on disk · compare browser draft';
+        }
+    } else if (reload || recovered) keepDraft();
     $('save').disabled = !dirty();
     $('renameModule').hidden = project.ids[name] === 'Shared' || project.reserved.includes(project.ids[name]);
     $('editVisual').hidden = $('regenerate').hidden = !files.includes('builder.json');
@@ -283,12 +374,84 @@ $('hover').onclick = run(async () => {
     );
     showSettings();
 });
+function refreshSnippets() {
+    const key = 'studio.snippets.' + project.workspace + '.' + file.split('.').pop();
+    window.studioSnippets = JSON.parse(localStorage.getItem(key) || '[]');
+    return key;
+}
+$('editActions').append(
+    button('References', () => tool('Search', code.word())),
+    button('Resolve markers', () => resolveMarkers()),
+    button('Snippets', () => {
+        const key = refreshSnippets(),
+            box = $('settings');
+        box.replaceChildren(
+            node('h2', 'Project snippets'),
+            node(
+                'p',
+                'Stored in this browser for this project and file type. Use Ctrl + Space for PHP or Twig completions.'
+            )
+        );
+        const name = field(box, 'Snippet name');
+        const text = node('textarea');
+        text.setAttribute('aria-label', 'Snippet source');
+        text.rows = 7;
+        text.style.width = '100%';
+        const range = code.state.selection.main;
+        text.value = code.state.sliceDoc(range.from, range.to);
+        const list = node('div');
+        box.append(text, list);
+        function save(items) {
+            localStorage.setItem(key, JSON.stringify(items));
+            refreshSnippets();
+            draw();
+        }
+        function draw() {
+            list.replaceChildren();
+            for (const item of window.studioSnippets)
+                bar(
+                    list,
+                    button(item.label, () => {
+                        name.value = item.label;
+                        text.value = item.apply;
+                    }),
+                    button('Remove snippet', () => save(window.studioSnippets.filter((s) => s !== item)))
+                );
+        }
+        draw();
+        showSettings(
+            button('Save snippet', () => {
+                const label = name.value.trim();
+                if (
+                    !/^[a-zA-Z][a-zA-Z0-9_]{0,49}$/.test(label) ||
+                    !text.value.trim() ||
+                    text.value.length > 12000
+                )
+                    throw Error('Use a short identifier and 1–12000 characters of source.');
+                save([
+                    ...window.studioSnippets.filter((s) => s.label !== label),
+                    { label, apply: text.value, type: 'text' },
+                ]);
+            }),
+            button('Insert at cursor', () => {
+                $('preferences').close();
+                code.insert(text.value);
+            })
+        );
+    })
+);
 $('definition').onclick = () => palette('symbols', code.word());
 function showSettings(...actions) {
+    $('done').classList.toggle('primary', !actions.some((action) => action.matches?.('.primary, .danger')));
     $('settingsActions').replaceChildren(...actions, $('done'));
     $('preferences').showModal();
 }
 $('done').onclick = () => $('preferences').close();
+$('preferences').addEventListener('close', () => {
+    if ($('preferences').open) return;
+    for (const input of $('settings').querySelectorAll('input[type="password"]')) input.value = '';
+    $('settingsActions').replaceChildren($('done'));
+});
 const defaultEngine = () => (localStorage.getItem('studio.engine') === 'php' ? 'php' : 'twig');
 function engineField(parent, label, engine = defaultEngine()) {
     const input = field(parent, label, engine, ['twig', 'php']);
@@ -303,11 +466,24 @@ $('studioSettings').onclick = () => {
         node('p', 'Applies to new views and forms in this browser. Saved designs keep their current engine.')
     );
     const engine = engineField(box, 'Default template engine');
+    const accent = field(box, 'Studio accent', localStorage.getItem('studio.accent') || 'Indigo', [
+        'Indigo',
+        'Ocean',
+        'Forest',
+        'Plum',
+    ]);
+    const density = field(box, 'Interface density', localStorage.getItem('studio.density') || 'Comfortable', [
+        'Comfortable',
+        'Compact',
+    ]);
     showSettings(
-        button('Save settings', () => {
+        primaryButton('Save settings', () => {
             localStorage.setItem('studio.engine', engine.value);
+            localStorage.setItem('studio.accent', accent.value);
+            localStorage.setItem('studio.density', density.value);
+            studioAppearance();
             $('preferences').close();
-            message('Default template engine saved for new designs.');
+            message('Studio preferences saved.');
         })
     );
 };
@@ -318,6 +494,8 @@ $('validateTwig').onclick = run(async () => {
     if (file === path && code.value === content) message('Twig syntax is valid · ' + path);
 });
 function build(create) {
+    wizardStage = '';
+    $('modulePlan').open = false;
     importedScreen = {};
     $('templateEngine').value = defaultEngine();
     cacheTab();
@@ -419,7 +597,7 @@ function blueprint(data, edit = false) {
         $('component').hidden = true;
         $('table').disabled = true;
         $('title').textContent = 'Edit ' + current;
-        $('crumb').textContent = 'Modules / Regenerate';
+        studioHeading('builder', 'Edit ' + current, 'Modules / Regenerate');
     }
     sync();
 }
@@ -435,9 +613,10 @@ function sync() {
         crud = create && $('crud').checked;
     const kind = $('kind').value;
     groupHint();
+    $('simulateMigration').hidden = regeneration || !(crud || (!create && kind === 'migration'));
     $('schema').hidden = !(crud || regeneration || (!create && kind === 'migration'));
     $('savePreset').hidden = (!create && !regeneration) || $('preset').value === 'Duplicate';
-    $('steps').hidden = !crud;
+    $('moduleGuideBar').hidden = !create;
     $('crudOptions').hidden = $('access').hidden = !crud;
     $('change').hidden = create || regeneration;
     const alter = !$('change').hidden && $('alter').checked;
@@ -495,6 +674,7 @@ function sync() {
         registration.role = field(box, 'New role (optional)');
         registration.declare = field(box, 'Declare capability', true, null, 'checkbox');
     }
+    paintWizard();
 }
 let dragging;
 function addField(data = {}, locked = false) {
@@ -712,7 +892,16 @@ $('review').onclose = () => {
     merges = [];
 };
 function review(files, before, apply, label = 'Apply changes') {
+    const counts = { create: 0, update: 0, delete: 0 };
+    for (const [path, content] of Object.entries(files))
+        counts[content === null ? 'delete' : before[path] == null ? 'create' : 'update']++;
     $('reviewTitle').textContent = 'Review changes · ' + Object.keys(files).length;
+    $('reviewSummary')?.remove();
+    const summary = node('div');
+    summary.id = 'reviewSummary';
+    for (const [action, total] of Object.entries(counts))
+        if (total) summary.append(node('span', total + ' ' + action));
+    $('diff').before(summary);
     $('apply').textContent = label;
     $('error').textContent = '';
     $('diff').replaceChildren();
@@ -757,6 +946,7 @@ async function generate(data, afterApply) {
                 apply,
                 uuid,
             });
+            if (data.merge && $('preferences').classList.contains('mergeTemplate')) $('preferences').close();
             $('review').close();
             $('editor').hidden = true;
             for (const path in files) tabs.delete(data.module + '/' + path);
@@ -817,7 +1007,45 @@ async function generate(data, afterApply) {
         ['upgrade', 'install'].includes(data.kind) ? 'Trust and install PHP source' : 'Apply changes'
     );
 }
-$('preview').onclick = run(() => generate(draft()));
+$('simulateMigration').onclick = run(async () => {
+    const input = draft(),
+        box = $('settings');
+    if (input.kind === 'module') input.alter = false;
+    box.replaceChildren(
+        node('h2', 'Migration SQL'),
+        node(
+            'p',
+            'Dialect preview only. No connection, schema checks or SQL execution. Confirm quoting and server support with Pending SQL before migrating.'
+        )
+    );
+    const dialect = field(box, 'Database dialect', 'sqlite', ['sqlite', 'mysql', 'pgsql', 'sqlsrv']);
+    const output = node('div');
+    box.append(output);
+    let revision = 0;
+    const render = async () => {
+        const id = ++revision;
+        output.replaceChildren(node('p', 'Compiling…'));
+        try {
+            const data = await api('simulateMigration', { ...input, driver: dialect.value });
+            if (id !== revision) return;
+            output.replaceChildren();
+            for (const key of ['up', 'down'])
+                output.append(
+                    node('h3', key === 'up' ? 'Apply' : 'Rollback'),
+                    node('pre', data[key].join(';\n') || 'No rollback. Data loss is permanent.')
+                );
+        } catch (e) {
+            if (id === revision) output.replaceChildren(node('p', e.message));
+        }
+    };
+    dialect.onchange = render;
+    showSettings();
+    await render();
+});
+$('preview').onclick = run(() => {
+    if (!current && !validateModule(true)) return;
+    return generate(draft());
+});
 $('save').onclick = run(async () => {
     if (!(await resolveSource())) return;
     const content = code.value;
@@ -898,7 +1126,7 @@ $('properties').onclick = run(async () => {
     const inputs = Object.entries(properties).map(([key, value]) => [key, field(box, key, value)]);
     if (inputs.length)
         actions.push(
-            button('Review changes', async () => {
+            primaryButton('Review changes', async () => {
                 const values = Object.fromEntries(inputs.map(([key, input]) => [key, input.value]));
                 $('preferences').close();
                 await generate({ module, kind: 'properties', values, digest });
@@ -943,13 +1171,6 @@ $('sample').onchange =
     $('alter').onchange =
         sync;
 
-for (const step of $('steps').children)
-    step.onclick = () =>
-        $(step.dataset.to).scrollIntoView({
-            behavior: 'smooth',
-            block: 'center',
-        });
-
 $('startVisual').onclick = run(() => tool('Visual builder'));
 $('editVisual').onclick = run(() => tool('Visual builder', current));
 $('designView').onclick = run(() =>
@@ -972,6 +1193,11 @@ function renameDialog(module, path, previousId) {
         node('p', identity ? 'UUID ' + identity.uuid : 'A UUID will be assigned on the first rename.')
     );
     const destination = field(box, 'Module path under modules/', path);
+    const validDestination = inlineCheck(
+        destination,
+        /^[A-Z][A-Za-z0-9_]*(\/[A-Z][A-Za-z0-9_]*)*$/,
+        'Start each folder with a capital letter, for example Billing/Invoice.'
+    );
     const newId = field(box, 'Runtime ID', previousId || old);
     box.append(
         node(
@@ -983,7 +1209,8 @@ function renameDialog(module, path, previousId) {
             'Use a development checkout with no other writers. Preview boots the application and reads the default migration table.'
         )
     );
-    const preview = button('Preview rename', async () => {
+    const preview = primaryButton('Preview rename', async () => {
+        if (!validDestination()) return;
         const request = {
             module,
             destination: destination.value.trim(),
@@ -1058,3 +1285,136 @@ function renameDialog(module, path, previousId) {
     });
     showSettings(preview);
 }
+
+let wizardStage = '';
+function validateModule(required = false) {
+    const path = $('module').value.trim();
+    const id =
+        path.includes('/') && $('qualified').checked ? path.replaceAll('/', '_') : path.split('/').pop();
+    const invalid = path.split('/').some((part) => !/^[A-Z][A-Za-z0-9_]*$/.test(part));
+    const used = [...Object.values(project.ids), ...project.reserved].some(
+        (name) => name.toLowerCase() === id.toLowerCase()
+    );
+    const error =
+        !path && !required
+            ? ''
+            : invalid
+              ? 'Start each folder name with a capital letter, for example Billing/Invoice.'
+              : used
+                ? 'The module ID ' + id + ' is already in use.'
+                : '';
+    $('moduleError').textContent = error;
+    $('module').setAttribute('aria-invalid', String(!!error));
+    $('module').setAttribute('aria-describedby', 'moduleError');
+    if (required && error) {
+        if (wizardStage && wizardStage !== 'identity') {
+            paintWizard('identity');
+            return validateModule(true);
+        }
+        $('module').focus();
+    }
+    return !error;
+}
+function modulePlan() {
+    if (current || !$('modulePlan').open) return;
+    const plan = $('planBody');
+    const data = draft();
+    plan.replaceChildren(node('h3', data.module ? 'modules/' + data.module : 'Choose a module name'));
+    if (data.kind === 'duplicate') {
+        plan.append(node('p', 'Copy from ' + (data.from || 'an existing module')));
+        return;
+    }
+    const chips = node('div');
+    chips.className = 'planChips';
+    for (const part of ['module.php', ...data.parts.map((key) => labels[key] || key)])
+        chips.append(node('span', part));
+    if ($('generateTest').checked) chips.append(node('span', 'Boot test'));
+    if (data.parts.includes('templates')) chips.append(node('span', data.engine));
+    plan.append(chips);
+    function link(from, role, to) {
+        const edge = node('div');
+        edge.className = 'planEdge';
+        edge.append(node('strong', from), node('small', role + ' →'), node('strong', to));
+        plan.append(edge);
+    }
+    for (const dep of data.requires
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean))
+        link(data.module || 'Module', 'requires', dep);
+    if (!data.crud) return;
+    const table = data.table || 'Generated table';
+    plan.append(node('h3', table + ' · ' + data.fields.length + ' custom fields'));
+    for (const field of data.fields)
+        if (field.references)
+            link(
+                table + '.' + field.name,
+                field.index === 'unique' ? 'one to one' : 'many to one',
+                field.references + '.id'
+            );
+    if (data.pivot) link(table, 'many to many', data.pivot);
+    plan.append(
+        node('p', data.existing ? 'Uses the existing table.' : 'Review the migration before running it.')
+    );
+}
+function wizardSteps() {
+    const steps = ['identity'];
+    if (!$('standard').hidden) steps.push('components');
+    if (!$('schema').hidden) steps.push('fields');
+    return [...steps, 'review'];
+}
+function paintWizard(next = wizardStage) {
+    const steps = wizardSteps();
+    wizardStage = current ? '' : next && !steps.includes(next) ? 'identity' : next;
+    const active = !!wizardStage;
+    const last = wizardStage === 'review';
+    $('builder').dataset.stage = wizardStage;
+    $('wizardToggle').textContent = active ? 'Show all sections' : 'Guided setup';
+    $('wizardToggle').setAttribute('aria-pressed', String(active));
+    $('wizardBack').hidden = !active || wizardStage === 'identity';
+    $('wizardNext').hidden = !active || last;
+    $('savePreset').hidden =
+        (active && !last) || (!!current && !regeneration) || $('preset').value === 'Duplicate';
+    $('preview').hidden = active && !last;
+    $('modulePlan').hidden = !!current || (active && !last);
+    if (last) $('modulePlan').open = true;
+    $('steps').replaceChildren();
+    $('steps').hidden = !active;
+    const names = { identity: 'Module', components: 'Components', fields: 'Fields', review: 'Review' };
+    if (active)
+        steps.forEach((name, i) => {
+            const action = button(i + 1 + ' · ' + names[name], () => {
+                if (name === 'identity' || validateModule(true)) paintWizard(name);
+            });
+            action.setAttribute('aria-current', name === wizardStage ? 'step' : 'false');
+            $('steps').append(action);
+        });
+    const intro = $('wizardIntro');
+    intro.hidden = !active;
+    intro.textContent = active
+        ? {
+              identity: 'Choose a starting point and a module path.',
+              components: 'Choose the files and features to generate. Enable CRUD to define fields.',
+              fields: 'Define columns and use a bigInteger reference to link a related table.',
+              review: 'Check dependencies and relationships, then preview the exact file changes.',
+          }[wizardStage]
+        : '';
+    if (!current) {
+        validateModule();
+        modulePlan();
+    }
+}
+$('wizardToggle').onclick = () => paintWizard(wizardStage ? '' : 'identity');
+$('wizardBack').onclick = () => paintWizard(wizardSteps()[wizardSteps().indexOf(wizardStage) - 1]);
+$('wizardNext').onclick = () => {
+    if (!validateModule(true)) return;
+    const steps = wizardSteps();
+    paintWizard(steps[steps.indexOf(wizardStage) + 1]);
+    $('wizardToggle').scrollIntoView({ block: 'nearest' });
+};
+$('modulePlan').ontoggle = modulePlan;
+$('builder').addEventListener('input', () => {
+    if (!current) validateModule();
+    modulePlan();
+});
+new MutationObserver(modulePlan).observe($('fields'), { childList: true });

@@ -3,10 +3,10 @@ for (const form of document.querySelectorAll('form[data-calculations]')) {
     const formulas = JSON.parse(form.dataset.calculations);
     form.addEventListener('input', () => {
         const values = new FormData(form);
-        for (const [name, {left, op, right}] of Object.entries(formulas)) {
+        for (const [name, formula] of Object.entries(formulas)) {
             const output = form.querySelector('output[data-result="' + name + '"]');
             try {
-                const value = screenAmount(values.get(left) ?? '', op, values.has(right) ? values.get(right) : right);
+                const value = evaluateFormula(formula, key => values.get(key) ?? '');
                 values.set(name, value);
                 output.value = value;
             } catch (error) {

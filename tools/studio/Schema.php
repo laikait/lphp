@@ -20,7 +20,7 @@ final class Schema
         return $name;
     }
 
-    private static function alteration(array $input, string $stamp, string $name, string $operation): array
+    private static function alteration(array $input, string $stamp, string $name, string $operation, ?array &$plan): array
     {
         $column = self::identifier($input['column']);
         if ($operation === 'widen') {
@@ -39,13 +39,15 @@ final class Schema
                     : throw new InvalidArgumentException('Select a bounded character varying column.'),
                 default=>throw new InvalidArgumentException('Select an integer or bounded character varying column.'),
             };
-            $call = static function (string $type) use ($name, $column, $mysql, $input): string {
-                if ($mysql) {
-                    $sql = sprintf('ALTER TABLE `%s` MODIFY COLUMN `%s` %s %s',$name,$column,$type,$input['nullable']?'NULL':'NOT NULL');
-                    return '$tables->raw(' . var_export($sql,true) . ", 'mysql');";
+            $call = static function (string $type) use ($name, $column, $mysql, $input, &$plan, $to): string {
+                $sql = $mysql
+                    ? sprintf('ALTER TABLE `%s` MODIFY COLUMN `%s` %s %s', $name, $column, $type, $input['nullable'] ? 'NULL' : 'NOT NULL')
+                    : sprintf('ALTER TABLE "%s" ALTER COLUMN "%s" TYPE %s', $name, $column, $type);
+                if ($plan !== null) {
+                    $plan[$type === $to ? 'up' : 'down'] = [$sql];
                 }
-                $sql = sprintf('ALTER TABLE "%s" ALTER COLUMN "%s" TYPE %s', $name, $column, $type);
-                return '$tables->raw(' . var_export($sql,true) . ", 'pgsql');";
+                $driver = $mysql ? 'mysql' : 'pgsql';
+                return '$tables->raw(' . var_export($sql, true) . ", '$driver');";
             };
             return ["Database/Migrations/{$stamp}_widen_{$name}_{$column}.php"=>strtr(file_get_contents(__DIR__ . '/migration.stub'), [
                 '{{up}}'=>$call($to), '{{down}}'=>$call($from),
@@ -98,6 +100,9 @@ final class Schema
         if ($down !== null) {
             $undo->check();
         }
+        if ($plan !== null) {
+            $plan = ['up' => $original, 'down' => $down === null ? [] : $undo];
+        }
         $block = static fn(string $call): string =>
             "\$tables->alter('$name', static function (Table \$table): void {\n            \$table->$call;\n        });";
         $path = "Database/Migrations/{$stamp}_" . strtolower($operation) . "_{$name}_{$column}.php";
@@ -107,14 +112,40 @@ final class Schema
         ])];
     }
 
-    public static function migration(array $input, string $stamp): array
+    /** Compile a draft without loading a migration file or opening a connection. */
+    public static function simulate(array $input): array
+    {
+        $grammar = match ($input['driver']) {
+            'sqlite' => new \App\Engine\Database\SqliteGrammar(),
+            'mysql' => new \App\Engine\Database\MySqlGrammar(),
+            'pgsql' => new \App\Engine\Database\PostgresGrammar(),
+            'sqlsrv' => new \App\Engine\Database\SqlServerGrammar(),
+            default => throw new InvalidArgumentException('Select a database dialect.'),
+        };
+        $plan = [];
+        self::migration($input, 'preview', $plan);
+        $literal = static fn(string $value) => "'" . str_replace("'", "''", $value) . "'";
+        foreach ($plan as $key => $table) {
+            if ($table instanceof Table) {
+                $plan[$key] = $key === 'up' && empty($input['alter'])
+                    ? $grammar->compileCreateTable($table, $literal)
+                    : $grammar->compileAlterTable($table, $literal);
+            } elseif (is_string($table)) {
+                $plan[$key] = [$grammar->compileDropTable($table)];
+            }
+        }
+        return $plan;
+    }
+
+    public static function migration(array $input, string $stamp, ?array &$plan = null): array
     {
         $name = self::identifier($input['table']);
         $alter = !empty($input['alter']);
         if ($alter && ($input['operation'] ?? 'add') !== 'add') {
-            return self::alteration($input, $stamp, $name, $input['operation']);
+            return self::alteration($input, $stamp, $name, $input['operation'], $plan);
         }
         $table = new Table($name, $alter);
+        $rollback = $alter && $plan !== null ? new Table($name, true) : null;
         $up = $down = [];
         if (!$alter) {
             $table->id();
@@ -162,6 +193,7 @@ final class Schema
                 }
                 $definition->$index();
                 $code .= "->$index()";
+                $rollback?->{'drop' . ucfirst($index)}($column);
                 $down[] = '$table->drop' . ucfirst($index) . "('$column');";
             }
             $up[] = "$code;";
@@ -173,6 +205,7 @@ final class Schema
                 $table->foreign($column)->references($target);
                 $up[] = "\$table->foreign('$column')->references('$target');";
             }
+            $rollback?->dropColumn($column);
             $down[] = "\$table->dropColumn('$column');";
         }
         if (!$alter && !empty($input['timestamps'])) {
@@ -193,6 +226,10 @@ final class Schema
             $up[] = '$table->' . $method . "('" . implode("', '", $columns) . "');";
         }
         $table->check();
+        if ($plan !== null) {
+            $rollback?->check();
+            $plan = ['up' => $table, 'down' => $rollback ?? $name];
+        }
         $operation = $alter ? 'alter' : 'create';
         $block = static fn(string $method, array $lines): string =>
             "\$tables->$method('$name', static function (Table \$table): void {\n            "
@@ -233,7 +270,7 @@ final class Schema
         $fields = $properties = $sample = [];
         $custom = [];
         foreach ($input['fields'] as $field) {
-            $settings = array_intersect_key($field, array_flip(['rowKeys','dependsOn','choiceParents','writeRole','errorText','requiredWhen','detail','width','badge','widget','choices','relation','label','list','search','filter','editable','references','section','condition','default','minimum','maximum','format','required']));
+            $settings = array_intersect_key($field, array_flip(['rowKeys','dependsOn','choiceParents','writeRole','errorText','requiredWhen','checks','combine','detail','width','badge','widget','choices','relation','label','list','search','filter','editable','references','section','condition','default','minimum','maximum','format','required']));
             if (!in_array($settings['width'] ?? 'Full', ['Full','Half','Third'], true)) {
                 throw new InvalidArgumentException('Select a form width.');
             }
@@ -355,6 +392,16 @@ final class Schema
         $stub = static fn(string $name) => file_get_contents(__DIR__ . "/$name.stub");
         $pages = ScreenOptions::pages($screen, $permissions, $fields);
         [$locked, $actionRoles, $validation] = ScreenOptions::policy($fields, $rules);
+        $gated = (bool) array_column($pages, 'role');
+        $pageCode = $pages ? str_replace('{{pages}}', var_export($pages, true), $stub('page-mode')) : '';
+        $pageData = $pages ? "                'pageMode' => \$pageMode, 'pageTitle' => \$pageTitle, 'pageView' => \$pageView,\n" : '';
+        foreach (['page-access' => $gated, 'dashboard' => isset($pages['dashboard'])] as $feature => $enabled) {
+            if ($enabled) {
+                $pageCode .= $stub($feature);
+                $key = $feature === 'dashboard' ? 'stats' : 'navigation';
+                $pageData .= "                '$key' => \$$key,\n";
+            }
+        }
         $ordered = (bool) array_column($pages, 'order');
         $display = $locked ? $stub('field-display') : '';
         if ($ordered) {
@@ -380,6 +427,9 @@ final class Schema
         $comparison = array_column($rules['workflows'], 'comparison') ? $stub('comparison') : <<<'PHP'
                 if ($when === '' || (string) ($data[$when] ?? '') === $rule['equals']) {
 PHP;
+        if (array_filter(array_column($rules['workflows'], 'checks'))) {
+            $comparison = $stub('conditions');
+        }
         $otherwise = array_column($rules['workflows'], 'otherwise') ? <<<'PHP'
  elseif (($rule['otherwise'] ?? '') !== '') {
                     $data[$rule['target']] = $rule['otherwise'];
@@ -387,6 +437,12 @@ PHP;
 PHP : '';
         $repeat = $engine === 'twig' && in_array('repeat', array_column($input['fields'], 'widget'), true);
         $effects = WorkflowEffects::tokens($rules['workflows']);
+        if (!empty($screen['traceRules']) && $rules['workflows']) {
+            $effects['{{effectDeps}}'] .= '        private readonly \App\Engine\Core\Application $workflowApp,' . "\n";
+            $effects['{{effectInit}}'] .= '            $workflowMatches = []; $workflowEvent = $id ? "update" : "create";' . "\n";
+            $effects['{{effectMatch}}'] .= '                    $workflowMatches[] = $rule["target"];' . "\n";
+            $effects['{{effectAfter}}'] = $stub('workflow-history') . $effects['{{effectAfter}}'];
+        }
         if (array_filter(array_column($rules['workflows'],'webhook'))) {
             $files['Jobs/StudioWebhook.php'] = str_replace('{{ns}}', $namespace, $stub('webhook'));
         }
@@ -398,8 +454,8 @@ PHP : '';
             '{{loadPivot}}' => $pivot ? strtr($stub('pivot-load'), $mapping) : '',
             '{{changePivot}}' => $pivot ? strtr($stub('pivot-change'), $mapping) : '',
             '{{pivotData}}' => $pivot ? "                'linkOptions' => \$choices, 'linked' => \$linked,\n" : '',
-            '{{pages}}' => $pages ? str_replace('{{pages}}', var_export($pages, true), $stub('page-mode')) : '',
-            '{{pageData}}' => $pages ? "                'pageMode' => \$pageMode, 'pageTitle' => \$pageTitle, 'pageView' => \$pageView,\n" : '',
+            '{{pages}}' => $pageCode,
+            '{{pageData}}' => $pageData,
             '{{fieldDisplay}}' => $display,
             '{{visibleFields}}' => ($locked || $ordered) ? '$visibleFields' : 'self::FIELDS',
             '{{fieldOptions}}' => $options ? $stub('field-options') : '',
@@ -412,7 +468,7 @@ PHP : '';
             '{{formulaScript}}' => $rules['calculations'] ? str_replace('{{id}}', $id, $stub('formula-tag')) : '',
             '{{formulaData}}' => $rules['calculations'] ? ' data-calculations="' . htmlspecialchars(json_encode($rules['calculations'], JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8') . '"' : '',
             '{{resultName}}' => $rules['calculations'] ? ' data-result="<?= $e($name) ?>"' : '',
-            '{{auth}}' => ($rules['links'] || $pivot || $locked || $actionRoles) ? "        private readonly \\App\\Engine\\Auth\\AuthManager \$auth,\n        private readonly \\App\\Engine\\Auth\\Authorizer \$authorizer,\n" : '',
+            '{{auth}}' => ($rules['links'] || $pivot || $locked || $actionRoles || $gated) ? "        private readonly \\App\\Engine\\Auth\\AuthManager \$auth,\n        private readonly \\App\\Engine\\Auth\\Authorizer \$authorizer,\n" : '',
             '{{lookup}}' => $rules['links'] ? $stub('lookup') : '',
             '{{checkLink}}' => $rules['links'] ? $stub('check-link') : '',
             '{{choices}}' => $rules['links'] ? $stub('choices') : '',
@@ -456,6 +512,7 @@ PHP : '';
             $columns = array_diff(array_column($input['fields'], 'width'), ['Full']);
             $width = $twig ? "{{ settings.width|default('Full') }}" : "<?= \$settings['width'] ?? 'Full' ?>";
             $form = strtr($stub($twig ? 'form.twig' : 'form'), ScreenOptions::templates($pages, $twig) + [
+                '@DASH_FILTER@' => '',
                 '@PIVOT@' => $pivot ? $stub($twig ? 'pivot.twig' : 'pivot') : '',
                 '@OPEN@' => $pages ? 'open' : ($twig ? '{% if not row %}open{% endif %}' : "<?= !\$row ? 'open' : '' ?>"),
                 '@post@' => isset($permissions['post']) ? '        <button>Create</button>' . "\n" : '',

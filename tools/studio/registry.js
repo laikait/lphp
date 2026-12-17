@@ -29,6 +29,40 @@ function registryBlocks(items, depth = 0) {
     });
 }
 async function startDefinition(entry) {
+    if (entry.type === 'panel') {
+        const box = $('settings');
+        box.replaceChildren(node('h2', entry.title));
+        const key = 'studio.panel.' + project.workspace + '.' + entry.title;
+        const done = new Set(JSON.parse(localStorage.getItem(key) || '[]'));
+        const checks = [];
+        for (const item of entry.items) {
+            if (item.type === 'check') {
+                const check = field(box, item.label, done.has(item.label), null, 'checkbox');
+                checks.push(check);
+                check.onchange = () => {
+                    if (check.checked) done.add(item.label);
+                    else done.delete(item.label);
+                    localStorage.setItem(key, JSON.stringify([...done]));
+                };
+            } else if (item.type === 'tool') {
+                if (!Object.hasOwn(tools, item.target)) throw Error('Unknown Studio tool ' + item.target);
+                box.append(
+                    button(item.label, () => {
+                        $('preferences').close();
+                        return tool(item.target);
+                    })
+                );
+            } else box.append(node('p', item.label));
+        }
+        return showSettings(
+            button('Reset checklist', () => {
+                for (const check of checks) check.checked = false;
+                done.clear();
+                localStorage.removeItem(key);
+            })
+        );
+    }
+    if (entry.type === 'application') return tool('Application builder', entry);
     if (entry.type === 'module') {
         registryFields(entry);
         return tool('Visual builder', { definition: entry });
@@ -54,11 +88,31 @@ async function extensionPanel() {
             id,
             title: d.title,
             type: d.type,
-            action: button('Open starter', () => startDefinition(d)),
+            action: button(d.type === 'panel' ? 'Open panel' : 'Open starter', () => startDefinition(d)),
         }))
     );
     const examples = bar(box);
     for (const entry of [
+        {
+            version: 2,
+            type: 'panel',
+            title: 'Release review',
+            items: [
+                { type: 'note', label: 'Check the migration plan before packaging.' },
+                { type: 'tool', label: 'Review migrations', target: 'Commands' },
+                { type: 'check', label: 'Verified pending SQL' },
+                { type: 'tool', label: 'Check readiness', target: 'Release preparation' },
+            ],
+        },
+        {
+            version: 2,
+            type: 'application',
+            title: 'Sales',
+            items: [
+                { type: 'Contacts', label: 'Customers' },
+                { type: 'Orders', label: 'Orders', requires: 'Customers' },
+            ],
+        },
         {
             version: 2,
             type: 'module',
@@ -99,6 +153,7 @@ async function extensionPanel() {
     const assistant = article('Optional AI assistant');
     const task = field(assistant, 'Assistant task', 'module', [
         'module',
+        'application',
         'template',
         'relationships',
         'explain',
@@ -120,7 +175,14 @@ async function extensionPanel() {
                 node('pre', entry.text || JSON.stringify(entry, null, 2))
             );
             if (entry.type !== 'answer')
-                result.append(button('Open suggestion in builder', () => startDefinition(entry)));
+                result.append(
+                    button('Open suggestion in builder', () => startDefinition(entry)),
+                    button('Refine suggestion', () => {
+                        prompt.value += '\nRevise the following suggestion.\n' + JSON.stringify(entry);
+                        prompt.focus();
+                    }),
+                    button('Export suggested blueprint', () => downloadData('suggestion.json', entry))
+                );
             else
                 result.append(
                     button('Download answer', () => download('suggestion.txt', new Blob([entry.text])))
@@ -129,13 +191,38 @@ async function extensionPanel() {
             result.replaceChildren(node('p', e.message));
         }
     });
-    const scaffold=bar(assistant);
-    const entity=field(scaffold,'Entity name'), columns=field(scaffold,'Fields and types');
-    scaffold.append(button('Prepare module prompt',()=>{
-        task.value='module';
-        prompt.value='Create a module for '+entity.value+' with these fields and types. '+columns.value+'. Use only the supported fields in the Studio schema.';
-        prompt.focus();
-    }));
+    const scaffold = bar(assistant);
+    const entity = field(scaffold, 'Entity name'),
+        columns = field(scaffold, 'Fields and types');
+    scaffold.append(
+        button('Prepare module prompt', () => {
+            task.value = 'module';
+            prompt.value =
+                'Create a module for ' +
+                entity.value +
+                ' with these fields and types. ' +
+                columns.value +
+                '. Use only the supported fields in the Studio schema.';
+            prompt.focus();
+        })
+    );
+    const contextRow = bar(assistant);
+    const contextModule = chooseModule(contextRow);
+    contextRow.append(
+        button('Append schema summary', async () => {
+            const model = JSON.parse(
+                (await api('read', { module: contextModule.value, file: 'builder.json' })).content
+            );
+            prompt.value +=
+                '\nCurrent table ' +
+                model.table +
+                '\n' +
+                model.fields
+                    .map((f) => f.name + ' · ' + f.type + (f.references ? ' → ' + f.references : ''))
+                    .join('\n');
+            prompt.focus();
+        })
+    );
     ask.disabled = !registry.assistant;
     assistant.append(
         node(

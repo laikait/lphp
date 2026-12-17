@@ -10,6 +10,8 @@
     <script defer src="/editor.bundle.js"></script>
     <script defer src="/registry.js"></script>
     <script defer src="/insight.js"></script>
+    <script defer src="/ConfigProject.js"></script>
+    <script defer src="/ConfigPanel.js"></script>
     <script defer src="/workspace.js"></script>
     <script defer src="/builder-tools.js"></script>
     <script defer src="/studio.js"></script>
@@ -23,9 +25,11 @@
     <script defer src="/guidance.js"></script>
     <script defer src="/applications.js"></script>
     <script defer src="/publishing.js"></script>
+    <script defer src="/project-center.js"></script>
     <script defer src="/workbench.js"></script>
     <body>
-        <aside>
+        <a class="skipLink" href="#title">Skip to workspace</a>
+        <aside aria-label="Studio navigation">
             <header><span class="logo">L</span>LPHP <b>Studio</b></header>
             <button id="new">＋ New module</button>
             <nav aria-label="Studio tools" id="tools"></nav>
@@ -35,58 +39,67 @@
             <nav aria-labelledby="moduleRoot" id="modules"></nav>
             <div class="local">● &nbsp; Local development</div>
         </aside>
+        <div id="requestProgress" role="progressbar" aria-label="Working" hidden></div>
         <main>
             <div class="top">
+                <button id="sidebarToggle" aria-controls="tools modules" aria-label="Toggle sidebar" title="Toggle sidebar"></button>
                 <button id="quick">⌕ &nbsp; Find files or actions &nbsp; Ctrl K</button
                 ><select id="experience" aria-label="Studio mode"><option>Advanced</option><option>Beginner</option></select>
                 <button id="focusStudio" aria-label="Toggle focus mode" aria-pressed="false">Focus</button>
                 <button id="studioSettings">Settings</button><button id="theme">◐ Theme</button>
             </div>
-            <small id="crumb">MODULES / NEW</small>
-            <h1 id="title">Create a module</h1>
+            <nav id="pinnedTools" aria-label="Pinned builders" hidden></nav>
+            <div class="pagePath">
+                <button id="homeStudio" aria-label="Studio dashboard">Studio</button>
+                <small id="crumb"></small>
+            </div>
+            <h1 id="title" tabindex="-1">Create a module</h1>
             <div id="status" role="status"></div>
             <section id="panel" hidden></section>
             <section id="builder" hidden>
-                <div class="bar" id="steps">
-                    <button data-to="module">1 · Module</button
-                    ><button data-to="parts">2 · Components</button>
-                    <button data-to="schema">3 · Fields</button><button data-to="preview">4 · Review</button>
+                <div class="bar" id="moduleGuideBar">
+                    <button id="wizardToggle" aria-pressed="false">Guided setup</button>
+                    <div class="bar" id="steps"></div>
                 </div>
+                <div id="wizardIntro"></div>
                 <div id="creation">
-                    <div class="bar">
-                        <strong>Build a working form without writing code</strong>
-                        <button id="startVisual">Visual builder</button>
-                    </div>
-                    <label for="preset">Start from</label>
-                    <div class="bar preset-row">
-                        <select id="preset">
-                            <option>Standard</option>
-                            <option>Blank</option>
-                            <option>CRUD</option>
-                            <option>REST API</option>
-                            <option>Catalog template</option>
-                            <option>Task template</option>
-                            <option>Blueprint</option>
-                            <option>Duplicate</option>
-                        </select>
-                        <button id="databaseStart">From database</button
-                        ><button id="zipStart">Import package</button>
-                    </div>
-                    <label id="copyLabel" hidden>Copy module<select id="copy"></select></label>
-                    <label id="blueLabel" hidden
-                        >Load builder.json<input id="blue" type="file" accept=".json"
-                    /></label>
-                    <label
-                        >Module name<input
-                            id="module"
-                            placeholder="Product or Shop/Billing/Invoice"
-                            autocomplete="off"
-                    /></label>
-                    <div id="group" hidden>
+                    <div id="moduleIdentity">
+                        <div class="bar">
+                            <strong>Build a working form without writing code</strong>
+                            <button id="startVisual">Visual builder</button>
+                        </div>
+                        <label for="preset">Start from</label>
+                        <div class="bar preset-row">
+                            <select id="preset">
+                                <option>Standard</option>
+                                <option>Blank</option>
+                                <option>CRUD</option>
+                                <option>REST API</option>
+                                <option>Catalog template</option>
+                                <option>Task template</option>
+                                <option>Blueprint</option>
+                                <option>Duplicate</option>
+                            </select>
+                            <button id="databaseStart">From database</button
+                            ><button id="zipStart">Import package</button>
+                        </div>
+                        <label id="copyLabel" hidden>Copy module<select id="copy"></select></label>
+                        <label id="blueLabel" hidden
+                            >Load builder.json<input id="blue" type="file" accept=".json"
+                        /></label>
                         <label
-                            ><input type="checkbox" id="qualified" /> Include groups in the module ID</label
-                        >
-                        <p id="groupHint" aria-live="polite"></p>
+                            >Module name<input
+                                id="module"
+                                placeholder="Product or Shop/Billing/Invoice"
+                                autocomplete="off"
+                        /></label>
+                        <div id="group" hidden>
+                            <label
+                                ><input type="checkbox" id="qualified" /> Include groups in the module ID</label
+                            >
+                            <p id="groupHint" aria-live="polite"></p>
+                        </div>
+                        <small id="moduleError" role="alert"></small>
                     </div>
                     <div id="standard">
                         <details>
@@ -114,32 +127,38 @@
                         </p>
                     </div>
                     <div id="crudOptions" hidden>
-                        <label
-                            >Form layout<select id="formMode">
-                                <option value="sections">Sections</option>
-                                <option value="tabs">Tabs</option>
-                                <option value="steps">Steps</option>
-                            </select></label
-                        >
-                        <label
-                            >New role to receive access (optional)<input
-                                id="grantRole"
-                                placeholder="catalog.editor"
-                        /></label>
-                        <label
-                            ><input type="checkbox" id="split" /> Separate view, create, update and delete
-                            permissions</label
-                        >
-                        <label
-                            ><input type="checkbox" id="sample" /> Generate a sample record for an empty
-                            table</label
-                        >
-                        <label>Route prefix<input id="slug" placeholder="products" /></label>
-                        <label><input type="checkbox" id="apiOnly" /> JSON only</label>
-                        <label
-                            ><input type="checkbox" id="existing" /> Use an existing table without creating
-                            it</label
-                        >
+                        <details open>
+                        <summary>Form and access</summary>
+                            <label
+                                >Form layout<select id="formMode">
+                                    <option value="sections">Sections</option>
+                                    <option value="tabs">Tabs</option>
+                                    <option value="steps">Steps</option>
+                                </select></label
+                            >
+                            <label
+                                >New role to receive access (optional)<input
+                                    id="grantRole"
+                                    placeholder="catalog.editor"
+                            /></label>
+                            <label
+                                ><input type="checkbox" id="split" /> Separate view, create, update and delete
+                                permissions</label
+                            >
+                            <label
+                                ><input type="checkbox" id="sample" /> Generate a sample record for an empty
+                                table</label
+                            >
+                        </details>
+                        <details open>
+                        <summary>Routes and storage</summary>
+                            <label>Route prefix<input id="slug" placeholder="products" /></label>
+                            <label><input type="checkbox" id="apiOnly" /> JSON only</label>
+                            <label
+                                ><input type="checkbox" id="existing" /> Use an existing table without creating
+                                it</label
+                            >
+                        </details>
                     </div>
                 </div>
                 <div id="component" hidden>
@@ -227,9 +246,12 @@
                     </div>
                     <div id="layout"></div>
                 </div>
+                <details id="modulePlan"><summary>Generation plan</summary><div id="planBody"></div></details>
                 <footer>
+                    <button id="wizardBack">Previous step</button>
+                    <button id="wizardNext" class="primary">Next step</button>
                     <button id="savePreset">Save as template</button
-                    ><button class="primary" id="preview">Preview files →</button>
+                    ><button id="simulateMigration" hidden>Preview SQL</button><button class="primary" id="preview">Preview files →</button>
                 </footer>
             </section>
             <section id="editor" hidden>

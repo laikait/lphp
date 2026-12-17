@@ -7,9 +7,9 @@ import { php, phpLanguage } from '@codemirror/lang-php';
 import { json } from '@codemirror/lang-json';
 import { css } from '@codemirror/lang-css';
 import { javascript } from '@codemirror/lang-javascript';
-import { html } from '@codemirror/lang-html';
+import { html, htmlLanguage } from '@codemirror/lang-html';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { MergeView } from '@codemirror/merge';
+import { MergeView, diff } from '@codemirror/merge';
 
 const snippets = [
     snippetCompletion("$routes->get('/${path}', ${Handler}::class)->name('${name}');", {
@@ -29,7 +29,14 @@ const snippets = [
         type: 'function',
     }),
 ];
-function complete(context) {
+const twigSnippets = [
+    snippetCompletion('{% if ${condition} %}\n    ${content}\n{% endif %}', { label: 'twigIf' }),
+    snippetCompletion('{% for ${item} in ${items} %}\n    {{ ${item} }}\n{% endfor %}', { label: 'twigFor' }),
+    snippetCompletion('{% block ${name} %}\n    ${content}\n{% endblock %}', { label: 'twigBlock' }),
+    snippetCompletion("{% extends '${layout}' %}", { label: 'twigExtends' }),
+    snippetCompletion("{% include '${partial}' %}", { label: 'twigInclude' }),
+];
+function complete(context, twigMode = false) {
     const word = context.matchBefore(/[\w$]*/);
     if (!word.text && !context.explicit) return null;
     const words = new Set(
@@ -37,7 +44,11 @@ function complete(context) {
     );
     return {
         from: word.from,
-        options: [...snippets, ...[...words, ...(window.studioSymbols || [])].map((label) => ({ label }))],
+        options: [
+            ...(twigMode ? twigSnippets : snippets),
+            ...(window.studioSnippets || []),
+            ...[...words, ...(window.studioSymbols || [])].map((label) => ({ label })),
+        ],
     };
 }
 // Keep HTML completion and indentation while marking Twig expressions, tags and comments.
@@ -59,7 +70,11 @@ const twigHighlight = StateField.define({
     update: (marks, tr) => (tr.docChanged ? twigMarks(tr.newDoc) : marks),
     provide: (field) => EditorView.decorations.from(field),
 });
-const twig = () => [html(), twigHighlight];
+const twig = () => [
+    html(),
+    twigHighlight,
+    htmlLanguage.data.of({ autocomplete: (context) => complete(context, true) }),
+];
 const language = (path) => ({ php, json, css, js: javascript, html, twig })[path.split('.').pop()]?.() || [];
 const theme = () => (document.documentElement.dataset.theme === 'dark' ? oneDark : []);
 const mode = new Compartment(),
@@ -115,6 +130,10 @@ window.createEditor = (parent, change) => {
             view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
             view.focus();
         },
+        insert(text) {
+            view.dispatch(view.state.replaceSelection(text));
+            view.focus();
+        },
         word() {
             const range = view.state.wordAt(view.state.selection.main.head);
             return range ? view.state.sliceDoc(range.from, range.to) : '';
@@ -134,4 +153,61 @@ window.compareCode = (parent, path, before, after) => {
         b: { doc: after, extensions },
         collapseUnchanged: { margin: 3, minSize: 8 },
     });
+};
+
+// Reapply edits only if the two sets of changes touch disjoint ranges of a verified base.
+function combineView(original, disk, generated) {
+    if (original == null) return null;
+    const edits = [];
+    for (const source of [disk, generated]) {
+        for (const { fromA, toA, fromB, toB } of diff(original, source, { scanLimit: 500, timeout: 150 })) {
+            edits.push({ from: fromA, to: toA, text: source.slice(fromB, toB) });
+        }
+    }
+    edits.sort((a, b) => a.from - b.from || a.to - b.to);
+    const chunks = [];
+    let last;
+    for (const edit of edits) {
+        if (last && last.to >= edit.from) {
+            if (last.from === edit.from && last.to === edit.to && last.text === edit.text) continue;
+            return null;
+        }
+        chunks.push(original.slice(last?.to ?? 0, edit.from), edit.text);
+        last = edit;
+    }
+    chunks.push(original.slice(last?.to ?? 0));
+    return chunks.join('');
+}
+window.mergeDesignCode = (parent, { path, original, disk, generated }) => {
+    const combined = combineView(original, disk, generated);
+    const newline = disk.includes('\r\n') ? '\r\n' : '\n';
+    const shared = [language(path), theme(), EditorView.lineWrapping, EditorState.lineSeparator.of(newline)];
+    const view = new MergeView({
+        parent,
+        a: {
+            doc: generated.replace(/\r?\n/g, newline),
+            extensions: [...shared, EditorState.readOnly.of(true), EditorView.editable.of(false)],
+        },
+        b: {
+            doc: (combined ?? disk).replace(/\r?\n/g, newline),
+            extensions: [
+                ...shared,
+                basicSetup,
+                EditorView.contentAttributes.of({ 'aria-label': 'Merged template' }),
+            ],
+        },
+        revertControls: 'a-to-b',
+        diffConfig: { scanLimit: 500, timeout: 150 },
+    });
+    const replace = (text) =>
+        view.b.dispatch({
+            changes: { from: 0, to: view.b.state.doc.length, insert: text.replace(/\r?\n/g, newline) },
+        });
+    return {
+        combined: combined !== null,
+        read: () => view.b.state.sliceDoc(),
+        reset: () => replace(disk),
+        useCanvas: () => replace(generated),
+        destroy: () => view.destroy(),
+    };
 };

@@ -3,7 +3,8 @@ for (const form of document.querySelectorAll('form[data-record]')) {
         const data = Object.fromEntries(new FormData(form));
         for (const field of form.querySelectorAll('[data-condition]')) {
             if (!field.dataset.condition) continue;
-            const [name, value] = field.dataset.condition.split('=');
+            const [name, ...parts] = field.dataset.condition.split('=');
+            const value = parts.join('=');
             field.hidden = data[name] !== value;
             for (const input of field.querySelectorAll('input,select,textarea')) input.disabled = field.hidden;
         }
@@ -32,27 +33,59 @@ for (const form of document.querySelectorAll('form[data-layout="tabs"],form[data
     const navigation = document.createElement('nav');
     form.prepend(navigation);
     let current = 0;
+    const steps = form.dataset.layout === 'steps';
+    const visible = () => sections.filter(section =>
+        [...section.querySelectorAll('[data-condition]')].some(field => !field.hidden));
+    const progress = document.createElement('span');
+    progress.setAttribute('aria-live', 'polite');
+    const actions = [...form.querySelectorAll('button:not([type="button"])')];
     const go = index => {
-        current = index;
-        sections.forEach((section, i) => section.hidden = i !== index);
-        for (const tab of navigation.children) tab.disabled = Number(tab.dataset.index) === index;
+        const active = visible();
+        current = active.includes(sections[index]) ? index : sections.indexOf(active[0]);
+        sections.forEach((section, i) => section.hidden = i !== current);
+        if (steps) {
+            const pos = active.indexOf(sections[current]);
+            previous.disabled = pos <= 0;
+            next.disabled = pos >= active.length - 1;
+            progress.textContent = active.length ? 'Step ' + (pos + 1) + ' of ' + active.length : '';
+            actions.forEach(button => button.hidden = !next.disabled && button.value !== 'DELETE');
+        } else {
+            [...navigation.children].forEach((tab,i) => {
+                tab.hidden = !active.includes(sections[i]);
+                tab.disabled = i === current;
+            });
+        }
     };
-    const add = (label, index, click) => {
+    const add = (label, click) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.dataset.index = index;
         button.textContent = label;
         button.onclick = click;
         navigation.append(button);
+        return button;
     };
-    if (form.dataset.layout === 'tabs') {
-        sections.forEach((section, i) => add(section.querySelector('legend').textContent, i, () => go(i)));
+    let previous, next;
+    if (!steps) {
+        sections.forEach((section, i) => add(section.querySelector('legend').textContent, () => go(i)));
     } else {
-        add('Previous', 0, () => go(current - 1));
-        add('Next', sections.length - 1, () => {
-            if ([...sections[current].querySelectorAll('input,select,textarea')].every(el => el.reportValidity())) go(current + 1);
+        const move = delta => {
+            const active = visible();
+            const target = active[active.indexOf(sections[current]) + delta];
+            if (target) go(sections.indexOf(target));
+        };
+        previous = add('Previous', () => move(-1));
+        navigation.append(progress);
+        next = add('Next', () => {
+            if ([...sections[current].querySelectorAll('input,select,textarea')].every(el => el.reportValidity())) move(1);
+        });
+        form.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && event.target.matches('input') && !next.disabled) {
+                event.preventDefault();
+                next.click();
+            }
         });
     }
+    form.addEventListener('input', () => go(current));
     form.addEventListener('invalid', event => {
         const index = sections.indexOf(event.target.closest('fieldset'));
         if (index >= 0 && !form.dataset.invalid) {

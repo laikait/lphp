@@ -47,10 +47,7 @@ function flowDiagram(host, rules, draw) {
                 i + 1 + ' · ' + (rule.label || rule.event),
                 rule.event === 'button' ? 'Button label' : 'Run on'
             );
-            link(
-                rule.when ? [rule.when, rule.comparison || 'is', rule.equals].join(' ') : 'Always',
-                'If field'
-            );
+            link(workflowDescription(rule), 'If field');
             link(rule.target + ' = ' + rule.value, 'Set field');
             if (rule.otherwise) link('Else · ' + rule.otherwise, 'Otherwise set');
             for (const [key, label] of [
@@ -197,7 +194,8 @@ function roleMatrix(box, owner, access) {
         grants.set(cap, field(wrap, cap, false, null, 'checkbox'));
         return { grant: wrap, roles: access.roles.filter((r) => access.grants[r].includes(cap)).join(', ') };
     });
-    grid(box, rows);
+    // Checkboxes here change grants. Keep a single selection model.
+    grid(box, rows, true, { selectable: false });
     editing.onchange = existing.onchange = () => {
         const role = access.declarations[existing.value];
         name.disabled = editing.checked;
@@ -213,7 +211,7 @@ function roleMatrix(box, owner, access) {
     };
     editing.onchange();
     box.append(
-        button('Review role grants', () => {
+        primaryButton('Review role grants', () => {
             const editRole = editing.checked,
                 role = editRole ? existing.value : name.value.trim();
             if (!role) throw Error('Choose or name a role.');
@@ -258,6 +256,27 @@ function profile(host, res) {
         entry.total += q.ms;
         grouped.set(key, entry);
     }
+    if (res.queries.some((q) => Number.isFinite(q.startMs))) {
+        const timeline = node('details');
+        timeline.className = 'queryTimeline';
+        timeline.append(node('summary', 'SQL timeline · ' + res.queries.length + ' statements'));
+        for (const [index, q] of res.queries.entries()) {
+            const item = node('details');
+            const title = node(
+                'summary',
+                index + 1 + ' · ' + q.connection + ' · ' + q.startMs + ' ms → ' + q.ms + ' ms duration'
+            );
+            const track = node('div'),
+                duration = node('span');
+            duration.style.left = (100 * q.startMs) / barEl.max + '%';
+            duration.style.width = (100 * q.ms) / barEl.max + '%';
+            track.append(duration);
+            title.append(track);
+            item.append(title, node('pre', q.sql));
+            timeline.append(item);
+        }
+        host.append(timeline);
+    }
     if (grouped.size) {
         host.append(node('h3', 'Query costs'));
         grid(
@@ -274,7 +293,7 @@ async function moduleManual() {
         row = bar(box),
         owner = chooseModule(row),
         body = node('div');
-    row.append(button('Download application reference',applicationManual));
+    row.append(button('Download application reference', applicationManual));
     box.append(body);
     await updateIndex();
     const runtime = await api('inspect');

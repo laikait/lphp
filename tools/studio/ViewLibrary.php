@@ -107,6 +107,7 @@ final class ViewLibrary
     public function catalog(): array
     {
         $items = $models = $screens = $sources = [];
+        $parser = null;
         foreach ([self::PROJECT, ...array_keys($this->ids)] as $module) {
             $base = $this->directory($module);
             if ($module !== self::PROJECT) {
@@ -125,7 +126,7 @@ final class ViewLibrary
                         continue;
                     }
                     try {
-                        $nodes = (new ParserFactory())->createForHostVersion()->parse(file_get_contents($file));
+                        $nodes = ($parser ??= (new ParserFactory())->createForHostVersion())->parse(file_get_contents($file));
                         $class = (new NodeFinder())->findFirstInstanceOf($nodes ?? [], Node\Stmt\Class_::class);
                         if (!$class || $class->extends?->getLast() !== 'Model') {
                             continue;
@@ -276,10 +277,49 @@ final class ViewLibrary
                 $layout = in_array($ext, ['php','twig'], true) ? $changes->read("$path.studio.json") : null;
                 $meta = json_decode($layout ?? '{}', true, 32);
                 $design = ($meta['hash'] ?? '') === hash('sha256', $source) ? $meta['design'] : null;
-                return $this->views[$ref] = ["$owner/$path", $design, $ext, hash('sha256', $layout ?? '')];
+                return $this->views[$ref] = ["$owner/$path", $design, $ext, hash('sha256', $layout ?? ''), hash('sha256', $source)];
             }
         }
         throw new InvalidArgumentException("View $ref is unavailable.");
+    }
+
+    /** Follow only links recorded in Studio metadata. Never execute templates during packaging. */
+    public function releaseLinks(array $files): array
+    {
+        $links = [];
+        $walk = function (array $design, array $parents) use (&$walk, &$links): void {
+            foreach (self::dependencies($design) as $ref) {
+                [$path, $nested, $extension, $revision, $sourceHash] = $this->resolve($ref);
+                if (isset($parents[$path]) || count($parents) >= 12) {
+                    throw new InvalidArgumentException("Circular or excessive template nesting at $ref.");
+                }
+                if ($ref === ($design['extends'] ?? '') && ($nested['kind'] ?? '') !== 'Layout') {
+                    throw new InvalidArgumentException("Check the parent layout at $ref.");
+                }
+                if (isset($links[$ref])) {
+                    continue;
+                }
+                if (count($links) >= 350) {
+                    throw new InvalidArgumentException('Review up to 350 linked templates in one module.');
+                }
+                $links[$ref] = ["$path.$extension", $revision, $sourceHash];
+                if ($nested !== null) {
+                    $walk($nested, $parents + [$path => true]);
+                }
+            }
+        };
+        foreach ($files as $name => $content) {
+            if (!str_starts_with($name, 'Templates/') || !str_ends_with($name, '.studio.json')) {
+                continue;
+            }
+            $meta = json_decode($content, true, 32, JSON_THROW_ON_ERROR);
+            $file = substr($name, 0, -strlen('.studio.json')) . '.' . ($meta['engine'] ?? 'php');
+            if (!isset($files[$file]) || !is_array($meta['design'] ?? null)) {
+                throw new InvalidArgumentException("Check the design and source for $name.");
+            }
+            $walk($meta['design'], []);
+        }
+        return $links;
     }
 
     public function includeView(string $ref, ?array $sample, array $stack, ?array $regions = null): string

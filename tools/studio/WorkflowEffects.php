@@ -67,8 +67,19 @@ final class WorkflowEffects
     {
         $hook = $email = $notice = $webhook = false;
         foreach ($rules as $rule) {
-            if (($rule['webhook'] ?? '') !== '') {
-                $url = $rule['webhook'];
+            $targets = $rule['destinations'] ?? [];
+            $delay = $rule['webhookDelay'] ?? 0;
+            if (!is_array($targets) || !array_is_list($targets) || count($targets) > 4
+                || !is_int($delay) || $delay < 0 || $delay > 604800 || ($targets && empty($rule['webhook']))) {
+                throw new InvalidArgumentException('Use a primary webhook, up to four additional destinations and a delay of at most a week.');
+            }
+            if (!empty($rule['webhook'])) {
+                array_unshift($targets, $rule['webhook']);
+            }
+            if (count($targets) !== count(array_unique($targets))) {
+                throw new InvalidArgumentException('Use each webhook destination once per rule.');
+            }
+            foreach ($targets as $url) {
                 if (strlen($url) > 512 || !filter_var($url, FILTER_VALIDATE_URL) || !preg_match('~^https://[a-zA-Z0-9.-]+(?:/[a-zA-Z0-9_./%-]*)?$~D', $url)) {
                     throw new InvalidArgumentException('Use a public HTTPS webhook URL without credentials, query or fragment.');
                 }
@@ -100,7 +111,10 @@ final class WorkflowEffects
             $after .= <<<'CODE'
                 if (!empty($effect['webhook'])) {
                     $event = ['table'=>'{{table}}','id'=>$id,'field'=>$effect['target'],'value'=>$effect['value']];
-                    $this->queue->push(new \{{ns}}\Jobs\StudioWebhook($effect['webhook'], $event, bin2hex(random_bytes(16))));
+                    foreach ([$effect['webhook'], ...($effect['destinations'] ?? [])] as $url) {
+                        $job = new \{{ns}}\Jobs\StudioWebhook($url, $event, bin2hex(random_bytes(16)));
+                        $this->queue->push($job, null, $effect['webhookDelay'] ?? 0);
+                    }
                 }
 
 CODE;

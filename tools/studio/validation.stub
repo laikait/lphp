@@ -3,6 +3,23 @@
                     [$depends, $expected] = explode('=', $settings['requiredWhen'], 2);
                     $required = $required || $request->input($depends) === $expected;
                 }
+                if (!empty($settings['checks'])) {
+                    $all = ($settings['combine'] ?? 'all') === 'all';
+                    $matched = $all;
+                    foreach ($settings['checks'] as $condition) {
+                        $input = $request->input($condition['when']);
+                        $actual = is_bool($input) ? (string)(int)$input : (is_scalar($input) ? (string)$input : '');
+                        $expected = $condition['equals'];
+                        $matched = match ($condition['comparison'] ?? 'is') {
+                            'above' => is_numeric($actual) && $actual > $expected,
+                            'below' => is_numeric($actual) && $actual < $expected,
+                            'is not' => $actual !== $expected,
+                            default => $actual === $expected,
+                        };
+                        if ($matched !== $all) break;
+                    }
+                    $required = $required || $matched;
+                }
                 $message = trim($settings['errorText'] ?? '');
                 if ($required && ($value === null || (is_string($value) && trim($value) === ''))) {
                     return new JsonResponse(['error' => $message ?: "Required $name"], 422);
