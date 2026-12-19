@@ -118,6 +118,8 @@ final class ViewLibrary
                         $screens[] = $module;
                         $labels = array_filter($config['fields'] ?? [], static fn($f) => ($f['list'] ?? true) && in_array($f['type'], ['string','integer','decimal'], true));
                         $sources[$module] = ['id' => $this->ids[$module], 'table' => $config['table'], 'soft' => !empty($config['soft']),
+                                'methods' => $config['methods'] ?? ['get','post','put'],
+                                'fields' => array_map(static fn(array $field) => array_intersect_key($field, array_flip(['name','widget','required','editable','writeRole'])), $config['fields']),
                                 'split' => !empty($config['split']), 'columns' => array_column($config['fields'], 'type', 'name'), 'labels' => array_column($labels, 'name')];
                     }
                 }

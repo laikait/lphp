@@ -1,0 +1,37 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Http;
+
+use App\Engine\Http\JsonResponse;
+use App\Engine\Http\Request;
+use App\Engine\Http\Response;
+use App\Engine\Template\TemplateManager;
+
+final class {{handler}}
+{
+    public function __construct(private readonly {{provider}} $source, private readonly TemplateManager $templates) {}
+
+    public function __invoke(Request $request): Response
+    {
+        $filters = array_intersect_key($request->query(), array_flip(['q', 'id', 'page']));
+        $result = ($this->source)(Request::create('GET', '/?' . http_build_query($filters), [
+            'headers' => ['Accept' => 'application/json'],
+        ]));
+        if ($result->status() !== 200) {
+            return $result;
+        }
+        $data = $result instanceof JsonResponse ? $result->data() : null;
+        $key = {{envelope}};
+        $data = $key === '' ? $data : ($data[$key] ?? null);
+        if (!is_array($data) || !array_is_list($data)) {
+            return new Response('Unexpected provider response', 502);
+        }
+        $allowed = array_flip({{fields}});
+        $rows = array_map(static fn(array $row) => array_intersect_key($row, $allowed), $data);
+        return (new Response($this->templates->render({{view}}, [
+            'rows' => $rows, 'record' => $rows[0] ?? [], 'count' => count($rows),
+        ])))->withContentType('text/html');
+    }
+}

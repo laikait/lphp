@@ -1,3 +1,4 @@
+import { linter } from '@codemirror/lint';
 import { basicSetup } from 'codemirror';
 import { EditorView, keymap, Decoration } from '@codemirror/view';
 import { EditorState, Compartment, StateField } from '@codemirror/state';
@@ -39,15 +40,32 @@ const twigSnippets = [
 function complete(context, twigMode = false) {
     const word = context.matchBefore(/[\w$]*/);
     if (!word.text && !context.explicit) return null;
-    const words = new Set(
-        [...context.state.doc.toString().matchAll(/\$?\b[A-Za-z_]\w{2,}/g)].map((m) => m[0])
-    );
+    const local = context.state.doc.toString();
+    if (!twigMode && context.matchBefore(/\$this(?:\?|)->\w*$/)) {
+        const members = new Map();
+        for (const [, method, prop] of local.matchAll(
+            /(?:public|private|protected|var)\s+(?:readonly\s+)?(?:function\s+&?(\w+)|(?:[?\w\\|&]+\s+)?\$(\w+))/g
+        )) {
+            const label = method || prop;
+            members.set(label, {
+                label,
+                type: method ? 'method' : 'property',
+                boost: 10,
+                info: window.studioSignatures?.get(label),
+            });
+        }
+        if (members.size) return { from: word.from, options: [...members.values()] };
+    }
+    const words = new Set([...local.matchAll(/\$?\b[A-Za-z_]\w{2,}/g)].map((m) => m[0]));
     return {
         from: word.from,
         options: [
             ...(twigMode ? twigSnippets : snippets),
             ...(window.studioSnippets || []),
-            ...[...words, ...(window.studioSymbols || [])].map((label) => ({ label })),
+            ...[...new Set([...words, ...(window.studioSymbols || [])])].map((label) => ({
+                label,
+                info: window.studioSignatures?.get(label),
+            })),
         ],
     };
 }
@@ -79,6 +97,7 @@ const language = (path) => ({ php, json, css, js: javascript, html, twig })[path
 const theme = () => (document.documentElement.dataset.theme === 'dark' ? oneDark : []);
 const mode = new Compartment(),
     colors = new Compartment();
+const listeners = new WeakMap();
 window.createEditor = (parent, change) => {
     const view = new EditorView({
         parent,
@@ -89,21 +108,43 @@ window.createEditor = (parent, change) => {
             keymap.of([indentWithTab]),
             phpLanguage.data.of({ autocomplete: complete }),
             EditorView.updateListener.of((e) => {
-                if (e.docChanged) change();
+                if (e.docChanged) listeners.get(e.view)?.();
             }),
         ],
     });
+    listeners.set(view, change);
     const state = (path, doc) =>
         EditorState.create({
             doc,
             extensions: [
                 basicSetup,
                 mode.of(language(path)),
+                ...(path.endsWith('.php')
+                    ? [
+                          linter(
+                              async (view) => {
+                                  const doc = view.state.doc;
+                                  try {
+                                      const { issues } = await window.studioLint(doc.toString());
+                                      return issues.map(({ line, message }) => {
+                                          const { from, to } = doc.line(
+                                              Math.min(doc.lines, Math.max(1, line))
+                                          );
+                                          return { from, to, message, severity: 'error' };
+                                      });
+                                  } catch {
+                                      return [];
+                                  }
+                              },
+                              { delay: 600 }
+                          ),
+                      ]
+                    : []),
                 colors.of(theme()),
                 keymap.of([indentWithTab]),
                 phpLanguage.data.of({ autocomplete: complete }),
                 EditorView.updateListener.of((e) => {
-                    if (e.docChanged) change();
+                    if (e.docChanged) listeners.get(e.view)?.();
                 }),
             ],
         });

@@ -14,7 +14,11 @@ final class Changes
         if (!preg_match(self::SOURCE, $relative)) {
             throw new InvalidArgumentException("Unsupported source path $relative.");
         }
-        $path = $this->module === ViewLibrary::PROJECT ? "$this->root/templates/$relative" : "$this->root/modules/$this->module/$relative";
+        $path = match ($this->module) {
+            ViewLibrary::PROJECT => "$this->root/templates/$relative",
+            '@modules' => "$this->root/modules/$relative",
+            default => "$this->root/modules/$this->module/$relative",
+        };
         for ($p = $path; $p !== $this->root; $p = dirname($p)) {
             if (dirname($p) === $p || is_link($p)) {
                 throw new RuntimeException("Cannot follow links for $relative.");

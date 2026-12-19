@@ -1,0 +1,25 @@
+
+                if (!empty($rule['branches'])) {
+                    $runSteps = static function (array $steps) use (&$runSteps, &$data): ?string {
+                        foreach ($steps as $step) {
+                            $actual = (string) ($data[$step['when']] ?? '');
+                            $pass = ($actual === $step['equals']) !== ($step['comparison'] === 'is not');
+                            if ($pass) {
+                                $data[$step['target']] = $step['value'];
+                            } elseif (($step['reject'] ?? '') !== '') {
+                                return $step['reject'];
+                            }
+                            $error = $runSteps($step[$pass ? 'yes' : 'no'] ?? []);
+                            if ($error !== null) return $error;
+                        }
+                        return null;
+                    };
+                    $branches = $rule['branches'];
+                    for ($pass = 0; $pass < $branches['passes']; $pass++) {
+                        $beforeSteps = $data;
+                        $failure = $runSteps($branches[$matched ? 'yes' : 'no'] ?? []);
+                        if ($failure !== null) return new JsonResponse(['error'=>$failure], 422);
+                        if ($beforeSteps === $data) break;
+                    }
+                    unset($runSteps);
+                }

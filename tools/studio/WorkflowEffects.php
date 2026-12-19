@@ -17,7 +17,26 @@ final class WorkflowEffects
             throw new InvalidArgumentException('Choose a class ending in Batch and two distinct states on an editable choice field.');
         }
         $cron = new \App\Engine\Scheduler\CronExpression(trim($input['cron']));
-        $tokens = ['{{class}}' => $input['job'],'{{ns}}' => $ns,'{{table}}' => var_export($config['table'], true),
+        $groups = $input['groups'] ?? [];
+        $fields = array_column($config['fields'], null, 'name');
+        if (!is_array($groups) || !array_is_list($groups) || count($groups) > 8) {
+            throw new InvalidArgumentException('Use up to eight condition groups.');
+        }
+        foreach ($groups as $group) {
+            if (!is_array($group) || !array_is_list($group) || !$group || count($group) > 8) {
+                throw new InvalidArgumentException('Use one to eight conditions per group.');
+            }
+            foreach ($group as $test) {
+                if (!is_array($test) || count($test) !== 3 || !array_is_list($test)
+                    || !is_string($test[0]) || !isset($fields[$test[0]]) || !empty($fields[$test[0]]['readRole'])
+                    || !in_array($test[1], ['=', '!=', '<', '>', '<=', '>='], true)
+                    || !is_string($test[2]) || strlen($test[2]) > 256) {
+                    throw new InvalidArgumentException('Check the workflow condition field, comparison and value.');
+                }
+            }
+        }
+        $tokens = ['{{groups}}' => var_export($groups, true), '{{retries}}' => !empty($input['retry']) ? '2' : '0',
+            '{{class}}' => $input['job'],'{{ns}}' => $ns,'{{table}}' => var_export($config['table'], true),
             '{{event}}' => var_export('studio.' . $config['table'] . '.' . $input['job'], true),
             '{{timestamp}}' => !empty($config['timestamps']) ? ", 'updated_at' => gmdate('Y-m-d H:i:s')" : '',
             '{{filter}}' => !empty($config['soft']) ? "        \$matching = \$matching->whereNull('deleted_at');\n" : '',

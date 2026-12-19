@@ -236,33 +236,7 @@ async function viewDesigner(option) {
     if (project.modules.length && library.views.length) {
         const row = bar(connections);
         const owner = chooseModule(row);
-        const saved = field(
-            row,
-            'Saved view',
-            library.views[0].ref,
-            library.views.map((v) => v.ref)
-        );
-        const pageName = field(row, 'Page name', '');
-        const path = field(row, 'New signed-in GET path');
-        path.placeholder = '/dashboard';
-        row.append(
-            button('Review page', () =>
-                generate({
-                    kind: 'viewPage',
-                    module: owner.value,
-                    reference: saved.value,
-                    name: pageName.value.trim(),
-                    page: path.value.trim(),
-                })
-            )
-        );
-        const snippet = node('pre');
-        connections.append(snippet);
-        saved.onchange = () => {
-            pageName.value = saved.value.replace(/^@[^/]+\//, '');
-            snippet.textContent = "$view->render('" + saved.value + "', $data)";
-        };
-        saved.onchange();
+        pageBuilder(connections, row, owner, library);
     } else connections.hidden = true;
     templatePackages(header, module, open, projectRoot);
     const board = node('div');
@@ -539,7 +513,7 @@ async function viewDesigner(option) {
             return;
         return { parent, index, marker };
     }
-    function dropLayer(from, { parent, index }) {
+    function dropLayer(from, { parent, index }, copy = false) {
         if (typeof from === 'string') {
             pick.value = from;
             insertBlock(parent, index);
@@ -548,6 +522,15 @@ async function viewDesigner(option) {
         const source = items(from.slice(0, -1)),
             start = from.at(-1);
         const target = items(parent);
+        if (copy) {
+            const clone = structuredClone(source[start]);
+            if (clone.type === 'Block') clone.name = namedBlock().name;
+            remember();
+            target.splice(index, 0, clone);
+            enter(parent, index);
+            journal.schedule();
+            return;
+        }
         if (target === source && start < index) index--;
         if (target === source && start === index) return;
         const next = [...parent];
@@ -626,7 +609,7 @@ async function viewDesigner(option) {
             if (!el.draggable) return e.preventDefault();
             drag = path;
             e.dataTransfer.setData('text/plain', path.join('.'));
-            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.effectAllowed = 'copyMove';
         };
         el.ondragover = (e) => {
             e.stopPropagation();
@@ -634,7 +617,7 @@ async function viewDesigner(option) {
             clearDrop();
             if (!slot) return;
             e.preventDefault();
-            e.dataTransfer.dropEffect = typeof drag === 'string' ? 'copy' : 'move';
+            e.dataTransfer.dropEffect = typeof drag === 'string' || e.altKey ? 'copy' : 'move';
             marked = el;
             el.dataset.drop = slot.marker;
         };
@@ -647,7 +630,7 @@ async function viewDesigner(option) {
             const slot = destinationAt(el, path, inside, e),
                 from = drag;
             finishDrag();
-            if (slot) dropLayer(from, slot);
+            if (slot) dropLayer(from, slot, e.altKey);
         };
         el.ondragend = finishDrag;
     }
@@ -673,6 +656,95 @@ async function viewDesigner(option) {
         })
     );
     dataPanel.append(deps);
+    const bindingFields = () => [
+        ...new Set([
+            ...Object.keys(library.sources[design.sourceModule]?.columns || {}),
+            ...(design.fields || []),
+            ...templateFields,
+        ]),
+    ];
+    const gridSource = field(dataPanel, 'Grid fields', 'Mapped fields', [
+        'Mapped fields',
+        'Model',
+        'Record source',
+    ]);
+    const gridColumns = field(dataPanel, 'Columns per record', '2', ['1', '2', '3', '4']);
+    const component = field(dataPanel, 'Shared card component', '', [
+        '',
+        ...library.views.filter((v) => v.kind !== 'Layout').map((v) => v.ref),
+    ]);
+    component.options[0].textContent = 'Generate field labels';
+    dataPanel.append(
+        button('Insert bound grid', () => {
+            const keys =
+                gridSource.value === 'Model'
+                    ? design.fields || []
+                    : gridSource.value === 'Record source'
+                      ? Object.keys(library.sources[design.sourceModule]?.columns || {})
+                      : templateFields;
+            if (!keys.length || keys.length > 12)
+                throw Error(
+                    'Choose 1–12 model fields, a record source or mapped fields from Query builder or API client.'
+                );
+            if (component.value === reference()) throw Error('Choose a different component.');
+            if (trail.length > 3) throw Error('Insert this grid higher in the layer tree.');
+            const card = {
+                ...designBlock('Container'),
+                columns: gridColumns.value,
+                variant: 'Panel',
+                layerName: 'Record card',
+                children: keys.map((key, i) => ({
+                    ...designBlock(i ? 'Text' : 'Heading'),
+                    text: key + ' · {{item.' + key + '}}',
+                    variant: i ? 'Body' : 'Display',
+                })),
+            };
+            if (component.value)
+                card.children.unshift({ ...designBlock('Component'), reference: component.value });
+            const section = {
+                ...designBlock('Container'),
+                flow: 'Stack',
+                repeat: 'rows',
+                layerName: 'Records',
+                children: [card],
+            };
+            const data = JSON.parse(sample.value || '{}');
+            if (!data || typeof data !== 'object' || Array.isArray(data))
+                throw Error('Sample data must be an object.');
+            remember();
+            items().splice(++selected, 0, section);
+            if (
+                !Array.isArray(data.rows) ||
+                !data.rows.length ||
+                !keys.every((k) => Object.hasOwn(data.rows[0] || {}, k))
+            ) {
+                data.rows = Array.from({ length: 3 }, (_, i) =>
+                    Object.fromEntries(keys.map((k) => [k, k + ' ' + (i + 1)]))
+                );
+                data.record = data.rows[0];
+                data.count = data.rows.length;
+                sample.value = JSON.stringify(data, null, 2);
+                refreshRecords();
+            }
+            draw();
+            journal.schedule();
+        })
+    );
+    const mapped = node('div');
+    dataPanel.append(mapped);
+    dataPanel.ontoggle = () => {
+        mapped.replaceChildren();
+        if (templateFields.length)
+            mapped.append(
+                node('small', 'Mapped · ' + templateFields.join(', ')),
+                button('Clear field mapping', () => {
+                    templateFields = [];
+                    mapped.replaceChildren();
+                    draw();
+                })
+            );
+    };
+
     source.onchange = () => {
         remember();
         design.sourceModule = source.value;
@@ -788,6 +860,30 @@ async function viewDesigner(option) {
     selection.setAttribute('role', 'group');
     selection.setAttribute('aria-label', 'Selected layer');
     stage.append(viewport, selection);
+    const follow = field(controls, 'Follow selected layer', false, null, 'checkbox');
+    function positionTools() {
+        const active = canvas.shadowRoot?.querySelector('.chosen');
+        if (!follow.checked || !active || !stage.clientHeight) {
+            selection.style.top = '';
+            selection.style.bottom = '';
+            return;
+        }
+        const bounds = stage.getBoundingClientRect();
+        const target = active.getBoundingClientRect();
+        const y = target.top - bounds.top - selection.offsetHeight - 8;
+        selection.style.bottom = 'auto';
+        selection.style.top =
+            Math.max(
+                5,
+                Math.min(
+                    bounds.height - selection.offsetHeight - 5,
+                    y >= 5 ? y : target.bottom - bounds.top + 8
+                )
+            ) + 'px';
+    }
+    follow.onchange = positionTools;
+    viewport.addEventListener('scroll', positionTools);
+    new ResizeObserver(positionTools).observe(stage);
     duo.append(stage, code);
     controls.append(
         button('Split source', () => {
@@ -1161,6 +1257,7 @@ async function viewDesigner(option) {
         canvas.style.width = custom ? custom + 'px' : '';
 
         const ticket = ++seq;
+        canvas.setAttribute('aria-busy', 'true');
         canvas.style.maxWidth = custom ? custom + 'px' : deviceWidth(size.value);
         updateGuides();
         clearTimeout(timer);
@@ -1202,6 +1299,11 @@ async function viewDesigner(option) {
                             });
                         bar(
                             menu,
+                            act('Select siblings', () => {
+                                selected = 0;
+                                rangeEnd = items().at(-1);
+                                draw(true);
+                            }),
                             act('Copy layer', () => (layerClipboard = structuredClone(layer))),
                             act('Paste after', pasteLayer),
                             act(layer.locked ? 'Unlock' : 'Lock', () => {
@@ -1212,19 +1314,30 @@ async function viewDesigner(option) {
                             }),
                             act('Close', () => {})
                         );
+                        menu.className = 'layerMenu';
                         menu.onclose = () => menu.remove();
                         header.append(menu);
                         menu.showModal();
+                        menu.style.left =
+                            Math.max(4, Math.min(e.clientX, innerWidth - menu.offsetWidth - 8)) + 'px';
+                        menu.style.top =
+                            Math.max(4, Math.min(e.clientY, innerHeight - menu.offsetHeight - 8)) + 'px';
                     };
                     if (layer.locked) {
                         el.draggable = false;
                         continue;
                     }
                     if (parent?.flow === 'Free')
-                        layerPosition(el, layer, remember, () => {
-                            draw();
-                            journal.schedule();
-                        });
+                        layerPosition(
+                            el,
+                            layer,
+                            remember,
+                            () => {
+                                draw();
+                                journal.schedule();
+                            },
+                            () => parseInt(snap.value) || 0
+                        );
                     canvasEditing(
                         el,
                         layer,
@@ -1241,6 +1354,7 @@ async function viewDesigner(option) {
                 }
                 await showMedia(root);
                 if (ticket !== seq) return;
+                positionTools();
                 feedback.textContent = design.blocks.length
                     ? 'Drag blocks to reorder, or use the arrow buttons.'
                     : 'Insert a block to begin.';
@@ -1250,6 +1364,8 @@ async function viewDesigner(option) {
                     codeText.textContent = error.message;
                     feedback.textContent = error.message;
                 }
+            } finally {
+                if (ticket === seq) canvas.setAttribute('aria-busy', 'false');
             }
         }, 100);
     }
@@ -1507,6 +1623,74 @@ async function viewDesigner(option) {
                 bind('props', 'Property mapping');
                 componentProperties(inspector, inspector.lastElementChild.querySelector('textarea'), sample);
                 componentVariants(inspector, b, remember, preview, draw);
+                const instances = [];
+                function collect(blocks, locked = false) {
+                    for (const layer of blocks) {
+                        if (locked || layer.locked) continue;
+                        if (layer !== b && layer.type === b.type && layer.reference === b.reference)
+                            instances.push(layer);
+                        if (layer.children) collect(layer.children);
+                    }
+                }
+                collect(design.blocks);
+                if (b.reference && instances.length)
+                    inspector.append(
+                        button(
+                            'Sync ' +
+                                instances.length +
+                                (instances.length === 1 ? ' other instance' : ' other instances'),
+                            () => {
+                                if (
+                                    !confirm(
+                                        'Replace properties, slots and variants on all other unlocked instances in this design?'
+                                    )
+                                )
+                                    return;
+                                remember();
+                                for (const target of instances)
+                                    for (const key of ['constants', 'slots', 'props', 'variant', 'style']) {
+                                        if (Object.hasOwn(b, key)) target[key] = structuredClone(b[key]);
+                                        else delete target[key];
+                                    }
+                                draw();
+                                journal.schedule();
+                            }
+                        )
+                    );
+                if (b.reference) {
+                    const scope = field(inspector, 'Sync saved designs in', module.value, [
+                        projectRoot,
+                        ...Object.keys(project.ids),
+                    ]);
+                    inspector.append(
+                        designIcon(
+                            button('Review linked designs', () => {
+                                if (
+                                    !revision ||
+                                    open.value !== fullName() ||
+                                    initialDesign !== JSON.stringify(design) ||
+                                    engine.value !== originalEngine
+                                )
+                                    throw Error('Save this template before synchronizing linked designs.');
+                                return generate(
+                                    {
+                                        module: scope.value,
+                                        kind: 'syncInstances',
+                                        instance: structuredClone(b),
+                                    },
+                                    () => tool('Templates', { module: module.value, view: open.value })
+                                );
+                            }),
+                            'Component',
+                            'Review linked designs',
+                            true
+                        ),
+                        node(
+                            'small',
+                            'Copies properties, slots and styling to unlocked instances. Save your draft first.'
+                        )
+                    );
+                }
                 const component = library.views.find((v) => v.ref === b.reference);
                 if (component?.editable && component.ref !== reference())
                     inspector.append(button('Edit linked original', () => openRelated(component)));
@@ -1574,7 +1758,7 @@ async function viewDesigner(option) {
                     }
                 };
             }
-            const bindingKeys = Object.keys(library.sources[design.sourceModule]?.columns || {});
+            const bindingKeys = bindingFields();
             if (
                 bindingKeys.length &&
                 !['Menu', 'Block', 'Container', 'Require', 'Component', 'Divider', 'Image'].includes(b.type)
@@ -1619,7 +1803,15 @@ async function viewDesigner(option) {
             if (['Link', 'Image'].includes(b.type)) bind('url', 'Local URL');
             const appearance = node('div');
             appearance.className = 'appearancePair';
-            bind('variant', 'Design variant', ['', 'Surface', 'Panel', 'Display', 'Body']);
+            bind('variant', 'Design variant', [
+                '',
+                'Surface',
+                'Panel',
+                'Display',
+                'Body',
+                'Brand',
+                'Outline',
+            ]);
             inspector.lastElementChild.querySelector('select').options[0].textContent = 'No variant';
             bind('style', 'Block style', ['Plain', 'Card', 'Tint']);
             const styleLabel = inspector.lastElementChild;
@@ -2108,6 +2300,7 @@ async function viewDesigner(option) {
         pixels.parentElement,
         snap.parentElement,
         guides.parentElement,
+        follow.parentElement,
         state.parentElement
     );
     styles.append(density.parentElement, color.parentElement);
@@ -2123,12 +2316,44 @@ async function viewDesigner(option) {
         })
     );
     designIcon(toolbar.lastElementChild, 'center');
+    const responsive = builderPanel(
+        gridOptions,
+        'Responsive preview',
+        'Templates',
+        'Drag the width slider to preview a breakpoint. Hold Alt while dropping a layer to copy it.'
+    );
+    const slide = field(responsive, 'Viewport width', 390, null, 'range');
+    slide.min = '240';
+    slide.max = '2560';
+    slide.step = '1';
+    const quick = bar(responsive);
+    const resizeTo = (value) => {
+        pixels.value = value;
+        pixels.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    for (const w of [320, 390, 768, 1024, 1440]) quick.append(button(w + ' px', () => resizeTo(w)));
+    quick.append(
+        button('Fit workspace', () => {
+            size.value = 'Desktop';
+            size.dispatchEvent(new Event('change', { bubbles: true }));
+        })
+    );
+    const reportSize = builderNotice(responsive);
+    slide.oninput = () => resizeTo(slide.value);
+    const reportWidth = () => {
+        slide.value = pixels.value || canvas.offsetWidth;
+        reportSize.textContent = slide.value + ' px · ' + size.value;
+    };
+    responsive.ontoggle = reportWidth;
+    pixels.addEventListener('change', reportWidth);
+    size.addEventListener('change', reportWidth);
     const dimensions = node('small');
     dimensions.className = 'previewDimensions';
     dimensions.title = 'Canvas width before zoom';
     toolbar.append(dimensions);
     new ResizeObserver(() => {
         dimensions.textContent = canvas.offsetWidth + ' px';
+        if (responsive.open) reportWidth();
     }).observe(canvas);
     size.parentElement.hidden = true;
     toolbar.append(size.parentElement);
@@ -2338,4 +2563,126 @@ async function reviewDesign(request, sync) {
         update,
         confirm
     );
+}
+
+function pageBuilder(links, row, owner, library) {
+    const saved = field(
+        row,
+        'Saved view',
+        library.views[0].ref,
+        library.views.map((v) => v.ref)
+    );
+    const pageName = field(row, 'Page name', '');
+    const path = field(row, 'New signed-in GET path');
+    path.placeholder = '/dashboard';
+    row.append(
+        button('Review page', () =>
+            generate({
+                kind: 'viewPage',
+                ...options(),
+                module: owner.value,
+                reference: saved.value,
+                name: pageName.value.trim(),
+                page: path.value.trim(),
+            })
+        )
+    );
+    const options = pageProvider(links, owner);
+    const snippet = node('pre');
+    links.append(snippet);
+    saved.onchange = () => {
+        pageName.value = saved.value.replace(/^@[^/]+\//, '');
+        snippet.textContent = "$view->render('" + saved.value + "', $data)";
+    };
+    saved.onchange();
+}
+function pageProvider(host, owner) {
+    const panel = builderPanel(
+        host,
+        'Controller and access',
+        'Routes',
+        'Requires sign-in. Load this module’s record API or a generated GET mapping. The page uses its record permission and passes q, id and page to the handler.'
+    );
+    const row = bar(panel);
+    const capability = field(row, 'Page capability');
+    const rate = field(row, 'Page rate limit');
+    rate.placeholder = '60/1m';
+    const model = field(row, 'Provider model', '', []),
+        table = field(row, 'Provider table', '', []);
+    let models = {},
+        tables = {};
+    model.onchange = table.onchange = present;
+    const source = field(row, 'Runtime provider', '', ['']);
+    source.options[0].textContent = 'Template only';
+    const columns = node('div');
+    const summary = builderNotice(panel);
+    let catalog = {},
+        selected = [],
+        ticket = 0;
+    function present() {
+        columns.replaceChildren();
+        const bound = source.value === '@model';
+        model.parentElement.hidden = table.parentElement.hidden = !bound;
+        const provider = catalog[source.value];
+        capability.disabled = !!provider;
+        rate.disabled = !!provider?.rate;
+        summary.textContent = provider
+            ? 'GET → ' +
+              provider.permission +
+              ' → ' +
+              source.value +
+              ' → rows, record, count' +
+              (provider.rate ? ' · ' + provider.rate : '')
+            : 'GET → signed-in template';
+        if (bound)
+            summary.textContent =
+                'Choose a capability. This page lists all rows from the selected table. Select matching model fields. Use Application pages for owner or tenant filters.';
+        selected = (
+            bound
+                ? (models[model.value] || []).filter((f) => tables[table.value]?.includes(f))
+                : provider?.fields || []
+        ).map((k) => [k, field(columns, k, false, null, 'checkbox')]);
+    }
+    function reset() {
+        ticket++;
+        catalog = {};
+        source.replaceChildren(new Option('Template only', ''));
+        present();
+    }
+    owner.addEventListener('change', reset);
+    source.onchange = present;
+    row.append(
+        button('Load providers', async () => {
+            reset();
+            const n = ticket;
+            const data = await api('pageProviders', { module: owner.value });
+            if (ticket !== n) return;
+            catalog = data.sources;
+            models = data.models;
+            tables = data.tables;
+            model.replaceChildren(...Object.keys(models).map((k) => new Option(k, k)));
+            table.replaceChildren(...Object.keys(tables).map((k) => new Option(k, k)));
+            for (const name of Object.keys(catalog)) source.add(new Option(name, name));
+            if (model.length && table.length) source.add(new Option('Model columns', '@model'));
+            if (source.length === 1)
+                summary.textContent = data.offline
+                    ? 'Connect the database to load model columns.'
+                    : 'Choose a module with a GET records screen or a model with matching columns.';
+            else {
+                source.selectedIndex = 1;
+                present();
+            }
+        })
+    );
+    columns.className = 'providerChoices';
+    panel.append(columns);
+    present();
+    return () => ({
+        provider: source.value,
+        model: model.value,
+        providerTable: table.value,
+        permission: capability.value.trim(),
+        rate: rate.value.trim(),
+        providerFields: selected.filter(([, el]) => el.checked).map(([key]) => key),
+    });
 }

@@ -1854,3 +1854,59 @@ aside :focus-visible {outline-color:#b4caff}
     .configGraph > div > div::after {content:'↓';}
     .configGraph button {min-height:44px;}
 }
+
+/* Guided controls inside Studio editors */
+#panel .builderPanel {
+    min-width:0;
+    padding:12px 14px;
+    margin-block:14px;
+    border-radius:12px;
+    background:color-mix(in srgb, var(--accent, #6054ed) 5%,var(--paper));
+    border:1px solid var(--line);
+}
+#panel .builderPanel > summary {
+    display:flex;
+    align-items:center;
+    gap:10px;
+    cursor:pointer;
+    min-height:32px;
+    font-weight:650;
+    list-style:none;
+}
+#panel .builderPanel > summary::after {content:'+';margin-left:auto;font-size:1.15rem}
+#panel .builderPanel[open] > summary::after {content:'−'}
+#panel .builderPanel > summary:focus-visible {outline:2px solid currentColor; outline-offset:4px}
+#panel .builderPanel > .bar {align-items:flex-end;gap:10px;flex-wrap:wrap}
+#panel .builderPanel .builderNotice {margin:10px 0 0; padding:10px 14px; background:var(--paper);border-radius:8px;overflow-wrap:anywhere}
+#panel .builderNotice:empty {display:none}
+.builderTiles {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:10px;margin-block:10px;}
+#panel .builderTiles button {height:auto;min-height:64px;display:flex;align-items:flex-start;flex-direction:column;gap:6px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#panel .builderTiles button[aria-pressed=true] {box-shadow:inset 0 0 0 2px currentColor}
+#panel .builderPanel :is(select,input,button) {max-width:100%}
+#panel .builderPanel .studioIcon {flex:none;}
+#panel .builderPanel input[type=range] {width:100%;cursor:ew-resize}
+@media (max-width:600px) {
+    #panel .builderPanel .bar > label {min-width:0;flex:1 1 100%}
+    #panel .builderPanel .bar > button {min-height:44px;height:auto;white-space:normal}
+}
+
+.providerChoices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:8px}
+dialog.layerMenu {margin:0;width:210px;padding:6px;max-height:90vh;overflow:auto}
+dialog.layerMenu .bar {display:grid;gap:3px;margin:0}
+dialog.layerMenu .bar button {justify-content:flex-start;width:100%}
+.applicationFrame {display:block;height:550px;max-width:none;border:1px solid var(--line);border-radius:10px;background:white;margin:auto}
+.workspace.sideBySide {grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:10px}
+.companion {min-width:0;height:62vh;display:grid;grid-template-rows:auto minmax(0,1fr);gap:6px}
+.companion > div {min-width:0;overflow:auto}
+.companion > button {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:950px){.workspace.sideBySide{grid-template-columns:minmax(0,1fr)}}
+.branchSteps {border-inline-start: 3px solid var(--accent,#4366dd);padding: 10px 0 10px 14px;margin-block:12px;min-width:0}
+.branchSteps + .branchSteps {border-inline-start-color:#be772d}
+.branchSteps > strong {display:block;margin-bottom:8px}
+.branchSteps .bar {margin-bottom:12px;gap:12px}
+@media (max-width:680px){.branchSteps{padding-inline-start:6px}.branchSteps label{min-width:0;max-width:100%}}
+.schemaMap {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:16px;margin-block:16px}
+.schemaMap > section {display:flex;flex-direction:column;align-items:stretch;gap:8px;border:1px solid currentColor;border-radius:12px;padding:14px;overflow-wrap:anywhere}
+.schemaMap > section:first-child {background:rgba(76,119,241,.1);border-color:#5378dc}
+.schemaMap > section span {padding:5px 8px;font-family:monospace}
+.schemaMap button {text-align:left;white-space:normal;height:auto}

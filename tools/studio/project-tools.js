@@ -60,6 +60,74 @@ function applicationBuilder(definition) {
     const row = bar(box),
         group = field(row, 'Application folder', 'Commerce'),
         engine = engineField(row, 'Application views', 'twig');
+    const wizard = builderPanel(
+        box,
+        'Application wizard',
+        'Application builder',
+        'Choose a folder and template engine above. Generate editable CRUD screens, editor and reader roles, reports and an overview.'
+    );
+    const selection = bar(wizard);
+    const presets = Object.keys(screenStarters).filter((k) => k !== 'Blank');
+    const primary = field(selection, 'Primary screen', 'Contacts', presets);
+    const primaryName = field(selection, 'Primary module', 'Customers');
+    const secondary = field(selection, 'Related screen', 'Orders', presets);
+    const secondaryName = field(selection, 'Related module', 'Orders');
+    const mapping = bar(wizard);
+    const local = field(mapping, 'Replace related field', '', []);
+    const remote = field(mapping, 'Display primary field', '', []);
+    function wizardFields() {
+        for (const [select, preset] of [
+            [local, secondary],
+            [remote, primary],
+        ]) {
+            const fields = starterFields(preset.value).filter((f) =>
+                select === local
+                    ? ['text', 'email'].includes(f.widget)
+                    : f.list && ['string', 'integer', 'decimal'].includes(f.type)
+            );
+            select.replaceChildren(...fields.map((f) => new Option(f.name, f.name)));
+        }
+    }
+    primary.onchange = secondary.onchange = wizardFields;
+    wizardFields();
+    wizard.append(
+        button('Build linked screens', () => {
+            const first = primaryName.value.trim(),
+                second = secondaryName.value.trim(),
+                folder = group.value.trim();
+            if (
+                !/^[A-Za-z][A-Za-z0-9]*(\/[A-Za-z][A-Za-z0-9]*)*$/.test(folder) ||
+                ![first, second].every((k) => /^[A-Za-z][A-Za-z0-9]*$/.test(k)) ||
+                first.toLowerCase() === second.toLowerCase() ||
+                !local.value ||
+                !remote.value
+            )
+                throw Error('Check folder, distinct module names and both link fields.');
+            if (!confirm('Replace the current group draft with these linked screens?')) return;
+            populate(
+                folder,
+                [
+                    { type: primary.value, label: first },
+                    {
+                        type: secondary.value,
+                        label: second,
+                        requires: first,
+                        linkField: local.value,
+                        column: first.toLowerCase() + '_id',
+                        display: remote.value,
+                    },
+                ],
+                {
+                    roles: true,
+                    reports: true,
+                    overviewRole: (folder.replaceAll('/', '_') + '_' + first).toLowerCase() + '.editor',
+                }
+            );
+            mapPanel.open = true;
+            describeGroup();
+            group.dispatchEvent(new Event('input', { bubbles: true }));
+        })
+    );
     const settings = bar(box);
     const roles = field(settings, 'Create editor and reader roles', false, null, 'checkbox');
     const reports = field(settings, 'Include reports and exports', false, null, 'checkbox');
@@ -108,6 +176,62 @@ function applicationBuilder(definition) {
             requires: field(line, 'Requires earlier module', '', []),
             roles: field(line, 'Approval roles in order'),
         };
+        const extra = node('details');
+        extra.append(node('summary', 'Custom fields'));
+        card.append(extra);
+        item.extras = node('input');
+        item.extras.type = 'hidden';
+        item.extras.value = '[]';
+        const custom = node('div');
+        extra.append(custom, item.extras);
+        function redraw() {
+            const entries = JSON.parse(item.extras.value);
+            custom.replaceChildren();
+            const sync = () => {
+                item.extras.value = JSON.stringify(entries);
+                item.extras.dispatchEvent(new Event('input', { bubbles: true }));
+            };
+            for (const entry of entries) {
+                const line = bar(custom),
+                    label = field(line, 'Field label', entry.label),
+                    kind = field(line, 'Field type', entry.kind, [
+                        'Short text',
+                        'Email',
+                        'Website',
+                        'Paragraph',
+                        'Whole number',
+                        'Amount',
+                        'Date',
+                        'Checkbox',
+                        'Switch',
+                    ]),
+                    required = field(line, 'Required', entry.required, null, 'checkbox');
+                line.oninput = () => {
+                    Object.assign(entry, {
+                        label: label.value,
+                        kind: kind.value,
+                        required: required.checked,
+                    });
+                    sync();
+                };
+                line.append(
+                    button('Remove field', () => {
+                        entries.splice(entries.indexOf(entry), 1);
+                        sync();
+                        redraw();
+                    })
+                );
+            }
+            custom.append(
+                button('Add custom field', () => {
+                    entries.push({ label: '', kind: 'Short text', required: false });
+                    sync();
+                    redraw();
+                })
+            );
+        }
+        item.extras.onchange = redraw;
+        redraw();
         const relation = bar(card);
         item.linkField = field(relation, 'Replace text with related record', '', []);
         item.display = field(relation, 'Related display column', '', []);
@@ -170,7 +294,7 @@ function applicationBuilder(definition) {
             replace(
                 m.linkField,
                 starterFields(m.preset.value)
-                    .filter((f) => f.widget === 'text')
+                    .filter((f) => ['text', 'email'].includes(f.widget))
                     .map((f) => f.name),
                 'Dependency only'
             );
@@ -191,6 +315,7 @@ function applicationBuilder(definition) {
             m.display.parentElement.hidden = m.column.parentElement.hidden = !m.linkField.value;
         });
         describe();
+        if (mapPanel.open) describeGroup();
     }
     function populate(title, members, settings = {}) {
         suggestedRole = '';
@@ -203,6 +328,8 @@ function applicationBuilder(definition) {
         for (const m of members) {
             add(m.type || m.preset, m.label || m.name);
             const current = items.at(-1);
+            current.extras.value = m.extras || '[]';
+            current.extras.onchange();
             current.roles.value = m.roles || '';
             current.requires.value = m.requires || '';
             refreshOptions();
@@ -211,11 +338,85 @@ function applicationBuilder(definition) {
             refreshOptions();
             if (m.display) current.display.value = m.display;
         }
+        if (mapPanel.open) describeGroup();
     }
     const restore = (saved) => {
         engine.value = saved.engine;
         populate(saved.group, saved.members || saved.items, saved);
     };
+    const mapPanel = builderPanel(
+        box,
+        'Application map',
+        'Dependencies',
+        'Follow a dependency to its module. Each card opens the corresponding editor.'
+    );
+    const map = node('div');
+    map.className = 'builderTiles';
+    mapPanel.append(map);
+    const mapStatus = builderNotice(mapPanel);
+    function describeGroup() {
+        map.replaceChildren();
+        const names = new Set();
+        const issues = [];
+        for (const [i, m] of items.entries()) {
+            const name = m.name.value.trim();
+            if (!name || names.has(name.toLowerCase())) issues.push('Check module ' + (i + 1) + ' name');
+            names.add(name.toLowerCase());
+            if (m.linkField.value && (!m.column.value.trim() || !m.display.value))
+                issues.push('Complete the link in ' + name);
+            const card = button(name || 'Unnamed module', () => {
+                m.name.focus();
+                m.name.scrollIntoView({ block: 'center' });
+            });
+            const edge = m.requires.value
+                ? m.linkField.value
+                    ? (m.column.value || 'Choose a key') + ' → ' + m.requires.value + '.' + m.display.value
+                    : 'Requires ' + m.requires.value
+                : 'Independent';
+            card.append(
+                node('small', edge),
+                node('small', m.preset.value + (m.roles.value ? ' · Approval enabled' : ''))
+            );
+            map.append(card);
+        }
+        const links = items.filter((m) => m.linkField.value).length;
+        mapStatus.textContent = issues.length
+            ? issues.join(' · ')
+            : items.length + ' modules · ' + links + (links === 1 ? ' record link' : ' record links');
+    }
+    mapPanel.ontoggle = describeGroup;
+    list.addEventListener('input', () => queueMicrotask(describeGroup));
+    list.addEventListener('change', () => queueMicrotask(describeGroup));
+    row.append(
+        button('Service desk starter', () => {
+            if (!confirm('Replace the application draft with Clients, Tickets and Appointments?')) return;
+            populate(
+                'ServiceDesk',
+                [
+                    { type: 'Contacts', label: 'Clients' },
+                    {
+                        type: 'Support tickets',
+                        label: 'Tickets',
+                        requires: 'Clients',
+                        linkField: 'customer_email',
+                        column: 'client_id',
+                        display: 'email',
+                    },
+                    {
+                        type: 'Appointments',
+                        label: 'Appointments',
+                        requires: 'Clients',
+                        linkField: 'customer',
+                        column: 'client_id',
+                        display: 'full_name',
+                    },
+                ],
+                { roles: true, reports: true, overviewRole: 'servicedesk_clients.editor' }
+            );
+            mapPanel.open = true;
+            describeGroup();
+        })
+    );
     if (definition) populate(definition.title, definition.items, definition);
     else
         populate('Commerce', [
@@ -268,38 +469,51 @@ function applicationBuilder(definition) {
         }),
         restore
     );
+    function specification() {
+        const members = items.map((m) => {
+            const fields = starterFields(m.preset.value),
+                rules = [];
+            for (const entry of JSON.parse(m.extras.value)) {
+                const f = screenField(entry.label.trim(), entry.kind, '', entry.required);
+                if (!f.name || fields.some((column) => column.name === f.name))
+                    throw Error('Give each field a unique name.');
+                fields.push(f);
+            }
+            if (m.roles.value.trim()) {
+                const chain = approvalChain(m.roles.value);
+                fields.push(chain.field);
+                rules.push(...chain.rules);
+            }
+            const link =
+                m.requires.value && m.linkField.value
+                    ? {
+                          field: m.linkField.value,
+                          display: m.display.value,
+                          column: m.column.value.trim(),
+                      }
+                    : null;
+            return { name: m.name.value, fields, rules, requires: m.requires.value, link };
+        });
+        return { group: group.value.trim(), engine: engine.value, members, ...options() };
+    }
+    const sandbox = node('section');
     bar(
         box,
         button('Add module', () => add('Inventory', 'Inventory')),
+        button('Test application', () => applicationSandbox(sandbox, specification())),
+        button('Export specification', () =>
+            download(
+                'application.json',
+                new Blob([JSON.stringify(specification(), null, 2)], { type: 'application/json' })
+            )
+        ),
         primaryButton('Review application', async () => {
-            const members = items.map((m) => {
-                const fields = starterFields(m.preset.value),
-                    rules = [];
-                if (m.roles.value.trim()) {
-                    const chain = approvalChain(m.roles.value);
-                    fields.push(chain.field);
-                    rules.push(...chain.rules);
-                }
-                const link =
-                    m.requires.value && m.linkField.value
-                        ? {
-                              field: m.linkField.value,
-                              display: m.display.value,
-                              column: m.column.value.trim(),
-                          }
-                        : null;
-                return { name: m.name.value, fields, rules, requires: m.requires.value, link };
-            });
-            const folder = group.value.trim();
-            const { archive } = await api('assemble', {
-                group: folder,
-                engine: engine.value,
-                members,
-                ...options(),
-            });
-            await reviewGroup(folder, archive);
+            const spec = specification(),
+                { archive } = await api('assemble', spec);
+            await reviewGroup(spec.group, archive);
         })
     );
+    box.append(sandbox);
 }
 async function batchBuilder() {
     const box = article('Scheduled transitions');
@@ -322,9 +536,61 @@ async function batchBuilder() {
     const job = field(row, 'Batch class', 'AdvanceBatch'),
         cron = field(row, 'UTC schedule', '0 6 * * *'),
         limit = field(row, 'Records per run', 50, null, 'number');
+    const conditions = builderPanel(
+        box,
+        'Batch conditions',
+        'Scheduled workflows',
+        'All groups must match. Within a group any comparison may match. Updates run in one transaction. Hooks run afterward.'
+    );
+    const retry = field(conditions, 'Retry transient transaction failures twice', false, null, 'checkbox');
+    let groups = [],
+        columns = [];
+    const rules = node('div');
+    conditions.append(rules);
+    function drawGroups() {
+        rules.replaceChildren();
+        groups.forEach((tests, i) => {
+            const card = article('Match any · ' + (i + 1), rules);
+            tests.forEach((test, j) => {
+                const row = bar(card);
+                for (const [n, label, options] of [
+                    [0, 'Compare field', columns],
+                    [1, 'Comparison', ['=', '!=', '<', '>', '<=', '>=']],
+                    [2, 'Compare value'],
+                ]) {
+                    const control = field(row, label, test[n], options);
+                    control.oninput = () => (test[n] = control.value);
+                }
+                row.append(
+                    button('Remove condition', () => {
+                        tests.splice(j, 1);
+                        if (!tests.length) groups.splice(i, 1);
+                        drawGroups();
+                    })
+                );
+            });
+            if (tests.length < 8)
+                card.append(
+                    button('Add alternative', () => {
+                        tests.push([columns[0], '=', '']);
+                        drawGroups();
+                    })
+                );
+        });
+    }
+    conditions.append(
+        button('Add condition group', () => {
+            if (!columns.length || groups.length >= 8)
+                throw Error('Choose a screen with readable fields and up to eight groups.');
+            groups.push([[columns[0], '=', '']]);
+            drawGroups();
+        })
+    );
     const review = primaryButton('Review scheduled job', () =>
         generate({
             kind: 'scheduleBatch',
+            groups,
+            retry: retry.checked,
             module: module.value,
             column: column.value,
             from: from.value,
@@ -340,6 +606,9 @@ async function batchBuilder() {
         const name = module.value;
         const config = JSON.parse((await api('read', { module: name, file: 'builder.json' })).content);
         if (name !== module.value) return;
+        columns = config.fields.filter((f) => !f.readRole).map((f) => f.name);
+        groups = [];
+        drawGroups();
         const choices = config.fields.filter(
             (f) => ['select', 'radio'].includes(f.widget) && f.editable !== false && !f.writeRole
         );
@@ -360,11 +629,14 @@ async function batchBuilder() {
     recoveryDraft(
         box,
         'batch',
-        () => [module, column, from, to, job, cron, limit].map((el) => el.value),
+        () => [...[module, column, from, to, job, cron, limit].map((el) => el.value), groups, retry.checked],
         async (values) => {
             if (!screens.includes(values[0])) throw Error('The records screen is missing.');
             module.value = values[0];
             await module.onchange();
+            groups = values[7] || [];
+            retry.checked = !!values[8];
+            drawGroups();
             column.value = values[1];
             column.onchange();
             [from, to, job, cron, limit].forEach((el, i) => (el.value = values[i + 2]));
@@ -418,6 +690,10 @@ async function analytics(boardOnly) {
             node('summary', 'Query and results'),
             node('pre', result.sql),
             button('Export rows', () => downloadData('results.json', rows))
+        );
+        templateMapping(
+            details,
+            labels.map((k) => k.replaceAll('.', '_'))
         );
         host.append(details);
     };
@@ -655,6 +931,43 @@ async function analytics(boardOnly) {
             button('Download query', () => downloadData('query.json', plan()))
         );
     };
+    const relations = builderPanel(
+        box,
+        'Join by relationship',
+        'Relationships',
+        'Start a new joined query from a declared database foreign key. Select columns and filters before running.'
+    );
+    relations.ontoggle = run(async () => {
+        if (!relations.open || relations.dataset.loaded) return;
+        const db = await api('database');
+        for (const edge of db.relations) {
+            const [a, x] = edge.from.split('.'),
+                [b, y] = edge.to.split('.');
+            if (a === b || !tables[a]?.includes(x) || !tables[b]?.includes(y)) continue;
+            relations.append(
+                button(edge.from + ' → ' + edge.to, () => {
+                    table.value = a;
+                    join.value = b;
+                    draw({
+                        title: a + ' and ' + b,
+                        kind: 'Table',
+                        plan: {
+                            left: edge.from,
+                            right: edge.to,
+                            columns: [edge.from, edge.to],
+                            filters: [],
+                            aggregate: '',
+                            limit: 25,
+                        },
+                    });
+                    table.dispatchEvent(new Event('input', { bubbles: true }));
+                })
+            );
+        }
+        if (!relations.querySelector('button'))
+            relations.append(node('p', 'No compatible foreign keys. Choose the join columns manually.'));
+        relations.dataset.loaded = 'yes';
+    });
     table.onchange = join.onchange = draw;
     draw();
     recoveryDraft(
@@ -735,7 +1048,7 @@ async function designShelf(host, read, current, insert, apply, library) {
     await refresh();
 }
 
-function testStudio() {
+function testStudio(seed) {
     const box = article('Build a test scenario');
     box.append(
         node(
@@ -794,6 +1107,27 @@ function testStudio() {
     };
     type.onchange = reset;
     reset();
+    const limits = builderPanel(
+        box,
+        'Performance limits and suite files',
+        'Test studio',
+        'Limits apply to local guest checks. Leave blank to skip a limit. Suite files include paths and assertions, so review them before sharing.'
+    );
+    const threshold = bar(limits);
+    const maxMs = field(threshold, 'Maximum duration (ms)', '', null, 'number');
+    const maxQueries = field(threshold, 'Maximum SQL queries', '', null, 'number');
+    maxMs.min = maxQueries.min = '0';
+    maxMs.step = 'any';
+    if (seed?.path) {
+        name.value = 'GET ' + seed.path;
+        path.value = seed.path;
+        status.value = seed.status;
+        maxMs.value = seed.maxMs;
+        maxQueries.value = seed.maxQueries;
+        limits.open = true;
+        steps.length = 0;
+        list.replaceChildren();
+    }
     recoveryDraft(
         box,
         'test',
@@ -815,6 +1149,14 @@ function testStudio() {
         }
     );
     const read = () => {
+        for (const field of [maxMs, maxQueries, status])
+            if (!field.checkValidity()) throw Error('Check status and performance limits.');
+        if (
+            !Number.isInteger(Number(status.value)) ||
+            Number(status.value) < 100 ||
+            Number(status.value) > 599
+        )
+            throw Error('Choose a status from 100 to 599.');
         if (!/^\/(?!\/)[\w./?&=%+-]*$/.test(path.value)) throw Error('Use a local path starting with /.');
         const actions = steps.map((f) => f());
         if (actions.some((r) => !r.target.trim()))
@@ -825,10 +1167,111 @@ function testStudio() {
             name: name.value,
             path: path.value,
             status: Number(status.value),
+            maxMs: maxMs.value === '' ? null : Number(maxMs.value),
+            maxQueries: maxQueries.value === '' ? null : Number(maxQueries.value),
             type: type.value,
             actions,
         };
     };
+    const generator = builderPanel(
+        box,
+        'Generate from routes and forms',
+        'Test studio',
+        'Inspect the registered GET routes. Guest expectations assume standard JSON access checks. Edit paths, expected status and sample values before running. Browser actions require a disposable signed-in session.'
+    );
+    const source = field(generator, 'Test module', project.modules[0], project.modules);
+    const candidates = node('div');
+    generator.append(candidates);
+    const routeActions = bar(generator);
+    routeActions.append(
+        button('Inspect test routes', async () => {
+            const owner = source.value;
+            const data = await api('inspect');
+            if (owner !== source.value) return;
+            candidates.replaceChildren();
+            const routes = data.routes.filter((r) => r.method === 'GET' && r.module === project.ids[owner]);
+            if (!routes.length) candidates.append(node('p', 'No GET routes for this module.'));
+            for (const route of routes) {
+                const row = bar(candidates);
+                const permission = Array.isArray(route.permission)
+                    ? route.permission.join(', ')
+                    : route.permission;
+                const expected = route.auth || permission ? 401 : 200;
+                row.append(
+                    node('strong', route.path + ' · ' + (permission || (route.auth ? 'Signed in' : 'Guest')))
+                );
+                row.append(
+                    button('Use guest check', () => {
+                        name.value = route.name || route.path;
+                        type.value = 'API';
+                        path.value = route.path.replace(/\{\w+\}/g, '1');
+                        status.value = expected;
+                        list.replaceChildren();
+                        steps.length = 0;
+                        path.focus();
+                    })
+                );
+            }
+        })
+    );
+    source.onchange = () => candidates.replaceChildren();
+    async function scaffold(workflow) {
+        const doc = JSON.parse((await api('read', { module: source.value, file: 'builder.json' })).content);
+        if (!doc.crud || doc.apiOnly) throw Error('Choose a visual module with a record form.');
+        const actions = (doc.screen?.rules || []).filter((r) => r.event === 'button');
+        if (workflow && !actions.length) throw Error('Choose a module with a workflow button.');
+        const select = workflow ? actions[0] : null;
+        name.value = source.value + ' · ' + (select?.label || 'Create');
+        path.value = '/' + (doc.slug || doc.table.replaceAll('_', '-'));
+        type.value = workflow ? 'Workflow' : 'Form';
+        status.value = 200;
+        list.replaceChildren();
+        steps.length = 0;
+        if (workflow) {
+            add('Click button', { target: select.label, value: '' });
+            add('See text', { target: select.value, value: '' });
+        } else {
+            for (const f of doc.fields) {
+                if (
+                    f.editable === false ||
+                    f.condition ||
+                    ![
+                        'text',
+                        'email',
+                        'url',
+                        'date',
+                        'number',
+                        'textarea',
+                        'select',
+                        'checkbox',
+                        'toggle',
+                    ].includes(f.widget)
+                )
+                    continue;
+                const op =
+                    f.widget === 'select'
+                        ? 'Choose option'
+                        : ['checkbox', 'toggle'].includes(f.widget)
+                          ? 'Check box'
+                          : 'Fill label';
+                const value =
+                    {
+                        email: 'test@example.com',
+                        url: 'https://example.com',
+                        date: '2026-01-01',
+                        number: '1',
+                        select: (f.choices || '').split(',')[0].trim(),
+                    }[f.widget] || 'Example';
+                add(op, { target: f.label || f.name, value });
+            }
+            add('Click button', { target: 'Create', value: '' });
+        }
+        list.scrollIntoView({ block: 'nearest' });
+    }
+    routeActions.append(
+        button('Draft form test', () => scaffold(false)),
+        button('Draft workflow test', () => scaffold(true))
+    );
     const suite = [],
         runs = node('div');
     box.append(runs);
@@ -837,12 +1280,17 @@ function testStudio() {
             throw Error('Use Download browser test for browser interactions.');
         const data = await api('request', { method: 'GET', path: test.path, body: '', confirm: 'request' });
         const missing = test.actions.filter((a) => !data.body.includes(a.target));
+        if (test.maxMs != null && data.ms > test.maxMs)
+            missing.push({ target: 'Duration exceeded ' + test.maxMs + ' ms' });
+        if (test.maxQueries != null && data.queries.length > test.maxQueries)
+            missing.push({ target: 'Query count exceeded ' + test.maxQueries });
         return {
             name: test.name,
             path: test.path,
             outcome: data.status === test.status && !missing.length ? 'Passed' : 'Failed',
             status: data.status,
             ms: data.ms,
+            queries: data.queries.length,
             missing: missing.map((a) => a.target).join(', '),
         };
     };
@@ -856,6 +1304,8 @@ function testStudio() {
                 path: t.path,
                 status: t.status,
                 assertions: t.actions.length,
+                'Max ms': t.maxMs ?? '—',
+                'Max queries': t.maxQueries ?? '—',
                 remove: button('Remove case', () => {
                     suite.splice(i, 1);
                     drawSuite();
@@ -879,6 +1329,7 @@ function testStudio() {
                             outcome: 'Error',
                             status: '',
                             ms: '',
+                            queries: '',
                             missing: error.message,
                         });
                     }
@@ -904,6 +1355,59 @@ function testStudio() {
         const report = node('div');
         runs.append(start, report);
     };
+    const transfer = bar(limits);
+    const file = field(transfer, 'Guest suite', '', null, 'file');
+    file.accept = '.json';
+    transfer.append(
+        button('Import cases', async () => {
+            const source = file.files[0];
+            if (!source || source.size > 250000) throw Error('Choose a Studio guest suite up to 250 KB.');
+            const data = JSON.parse(await source.text());
+            if (
+                data.format !== 'studio-guests-1' ||
+                !Array.isArray(data.tests) ||
+                !data.tests.length ||
+                suite.length + data.tests.length > 20
+            )
+                throw Error('Choose a valid suite. The combined limit is 20 cases.');
+            const incoming = data.tests.map((t) => {
+                if (
+                    typeof t.name !== 'string' ||
+                    typeof t.path !== 'string' ||
+                    !/^\/(?!\/)[\w./?&=%+-]*$/.test(t.path) ||
+                    !Number.isInteger(t.status) ||
+                    t.status < 100 ||
+                    t.status > 599 ||
+                    (t.maxMs != null && (!Number.isFinite(t.maxMs) || t.maxMs < 0)) ||
+                    (t.maxQueries != null && (!Number.isInteger(t.maxQueries) || t.maxQueries < 0)) ||
+                    !Array.isArray(t.actions) ||
+                    t.actions.length > 100 ||
+                    t.actions.some(
+                        (a) =>
+                            a.action !== 'Response contains' ||
+                            typeof a.target !== 'string' ||
+                            !a.target.trim()
+                    )
+                )
+                    throw Error('Import local GET cases with text assertions and valid limits.');
+                return {
+                    name: t.name,
+                    path: t.path,
+                    status: t.status,
+                    type: 'API',
+                    maxMs: t.maxMs,
+                    maxQueries: t.maxQueries,
+                    actions: t.actions.map((a) => ({ action: 'Response contains', target: a.target })),
+                };
+            });
+            suite.push(...incoming);
+            drawSuite();
+        }),
+        button('Export cases', () => {
+            if (!suite.length) throw Error('Add guest cases first.');
+            downloadData('guest-suite.json', { format: 'studio-guests-1', tests: suite });
+        })
+    );
     bar(
         box,
         button('Add step', () => add('See text')),
@@ -963,6 +1467,77 @@ async function prepareRelease() {
             'Check the local runtime, source and dependencies before creating an installable module ZIP. Install required modules on the target first. This step never deploys files.'
         )
     );
+    const probe = builderPanel(
+        box,
+        'Target runtime compatibility',
+        'Operations',
+        'Run the downloaded CLI script with PHP on the target and redirect its output to runtime.json. The script reads version, extensions and PDO drivers only. Import the JSON here before deployment.'
+    );
+    const probeRow = bar(probe);
+    const driver = field(probeRow, 'Required PDO driver', 'sqlite', ['sqlite', 'mysql', 'pgsql', 'sqlsrv']);
+    const probeFile = field(probeRow, 'Target runtime JSON', '', null, 'file');
+    probeFile.accept = '.json';
+    const checkResults = node('div');
+    probe.append(checkResults);
+    let compatibility;
+    probeRow.append(
+        button('Download runtime probe', () => {
+            const php = `<?php
+if (PHP_SAPI !== 'cli') exit(1);
+echo json_encode([
+    'format'=>'lphp-runtime-1',
+    'php'=>PHP_VERSION,
+    'extensions'=>get_loaded_extensions(),
+    'drivers'=>class_exists(PDO::class) ? PDO::getAvailableDrivers() : [],
+], JSON_PRETTY_PRINT), PHP_EOL;
+`;
+            download('studio-runtime.php', new Blob([php], { type: 'text/plain' }));
+        }),
+        button('Compare target', async () => {
+            const file = probeFile.files[0];
+            if (!file || file.size > 64000) throw Error('Select the runtime probe JSON file.');
+            const data = JSON.parse(await file.text());
+            if (
+                data.format !== 'lphp-runtime-1' ||
+                !/^\d+\.\d+\.\d+/.test(data.php) ||
+                ![data.extensions, data.drivers].every(
+                    (values) => Array.isArray(values) && values.every((v) => typeof v === 'string')
+                )
+            )
+                throw Error('Invalid target runtime report.');
+            const [major, minor] = data.php.split('.').map(Number);
+            const tests = [{ requirement: 'PHP ^8.2', actual: data.php, pass: major === 8 && minor >= 2 }];
+            for (const extension of ['intl', 'json', 'mbstring', 'pdo']) {
+                const pass = data.extensions.map((e) => e.toLowerCase()).includes(extension);
+                tests.push({ requirement: extension, actual: pass ? 'Installed' : 'Missing', pass });
+            }
+            tests.push({
+                requirement: 'PDO ' + driver.value,
+                actual: data.drivers.join(', '),
+                pass: data.drivers.includes(driver.value),
+            });
+            compatibility = { checks: tests, ready: tests.every((t) => t.pass) };
+            checkResults.replaceChildren(
+                node('strong', compatibility.ready ? 'Base requirements met' : 'Resolve target requirements')
+            );
+            grid(
+                checkResults,
+                tests.map((t) => ({
+                    requirement: t.requirement,
+                    actual: t.actual,
+                    result: t.pass ? 'Pass' : 'Failed',
+                })),
+                false
+            );
+            checkResults.append(
+                button('Download comparison', () => downloadData('runtime-check.json', compatibility))
+            );
+        })
+    );
+    driver.onchange = probeFile.onchange = () => {
+        compatibility = null;
+        checkResults.replaceChildren();
+    };
     const audit = node('div');
     const readiness = primaryButton('Check entire project', async () => {
         const result = await api('projectReadiness');
@@ -985,6 +1560,17 @@ async function prepareRelease() {
     const validation = field(box, 'Check configuration and migration status', false, null, 'checkbox');
     const smoke = field(box, 'Guest smoke checks');
     smoke.placeholder = '/health=200, /account=302';
+    const budgets = builderPanel(
+        box,
+        'Performance budgets',
+        'Operations',
+        'Apply these limits to each guest smoke check. Leave blank to measure without a limit.'
+    );
+    const limits = bar(budgets);
+    const duration = field(limits, 'Maximum duration (ms)', '', null, 'number');
+    const count = field(limits, 'Query budget', '', null, 'number');
+    duration.min = 1;
+    count.min = 0;
     let generation = 0;
     const invalidate = () => {
         generation++;
@@ -1005,9 +1591,11 @@ async function prepareRelease() {
         smoke: smoke.value,
         files: required.value,
         migration: deployment.value,
+        duration: duration.value,
+        queries: count.value,
     });
     const scope = () => 'release-profile.' + module.value + '.' + environment.value;
-    for (const control of [suite, validation, smoke, environment, required, deployment])
+    for (const control of [suite, validation, smoke, environment, required, deployment, duration, count])
         control.oninput = invalidate;
     bar(
         box,
@@ -1027,6 +1615,8 @@ async function prepareRelease() {
             smoke.value = data.smoke;
             required.value = data.files;
             deployment.value = data.migration;
+            duration.value = data.duration ?? '';
+            count.value = data.queries ?? '';
         })
     );
     const configFiles = () => [
@@ -1041,6 +1631,9 @@ async function prepareRelease() {
         api('releaseReport', { module, build, configFiles: configFiles() });
     const check = async () => {
         const selected = module.value;
+        if (!duration.checkValidity() || !count.checkValidity()) throw Error('Check the performance limits.');
+        const maxMs = duration.value,
+            maxQueries = count.value;
         const paths = smoke.value
             .split(',')
             .map((s) => s.trim())
@@ -1051,6 +1644,7 @@ async function prepareRelease() {
                     throw Error('Use local paths and expected statuses such as /health=200.');
                 return { path: m[1], status: Number(m[2]) };
             });
+        if ((maxMs || maxQueries) && !paths.length) throw Error('Add a smoke check to measure performance.');
         if (paths.length > 10) throw Error('Use up to ten smoke checks.');
         const commands = validation.checked ? ['config:validate', 'migrate:status'] : [];
         if (suite.value !== 'Readiness only')
@@ -1067,6 +1661,8 @@ async function prepareRelease() {
         const progress = node('p', 'Checking release inputs…');
         output.append(progress);
         const report = await reportFor(selected);
+        const measurements = [];
+        report.performance = measurements;
         report.profile = profile();
         const jobs = [
             ...commands.map((command) => [
@@ -1093,7 +1689,19 @@ async function prepareRelease() {
                         path,
                         html: true,
                     });
-                    return [result.status === status, 'Expected ' + status + ' · received ' + result.status];
+                    const queries = result.queries.length;
+                    const within =
+                        (!maxMs || result.ms <= Number(maxMs)) &&
+                        (!maxQueries || queries <= Number(maxQueries));
+                    measurements.push({ path, ms: result.ms, queries, limits: within ? 'Pass' : 'Exceeded' });
+                    return [
+                        result.status === status && within,
+                        'Expected ' +
+                            status +
+                            ' · received ' +
+                            result.status +
+                            (!within ? ' · Performance budget exceeded' : ''),
+                    ];
                 },
             ]),
         ];
@@ -1127,7 +1735,24 @@ async function prepareRelease() {
             ? 'Ready for package review'
             : 'Resolve failed checks before packaging';
         if (selected !== module.value) return;
+        const failures = report.checks.filter((c) => c.result === 'Failed').length;
+        output.append(
+            node(
+                'h3',
+                report.checks.length + ' checks · ' + failures + ' failed · ' + report.profile.environment
+            )
+        );
+        if (measurements.length) grid(output, measurements, false);
         grid(output, report.checks, false);
+        if (report.routeAccess?.length) {
+            const access = builderPanel(
+                output,
+                'Review route access',
+                'Permissions',
+                'Verify guest access and CSRF exemptions. Route metadata excludes application hooks and record-level checks.'
+            );
+            grid(access, report.routeAccess, false);
+        }
         output.append(button('Download readiness report', () => downloadData('readiness.json', report)));
         if (report.ready) {
             const plan = node('details');
@@ -1147,7 +1772,10 @@ async function prepareRelease() {
                         selected !== module.value
                     )
                         throw Error('Rerun readiness checks before exporting.');
+                    if (compatibility && !compatibility.ready)
+                        throw Error('Resolve failed target requirements first.');
                     downloadData('deployment-plan.json', {
+                        compatibility: compatibility || 'Not checked',
                         environment: environment.value,
                         report,
                         steps: [
@@ -1245,4 +1873,140 @@ function trendChart(host, rows, labels) {
                 Math.max(...values)
         )
     );
+}
+
+function applicationSandbox(host, spec) {
+    const names = spec.members.map((m) => m.name);
+    if (!names.length || names.some((n) => !n.trim()) || new Set(names).size !== names.length)
+        throw Error('Provide unique module names first.');
+    const records = new Map(names.map((n) => [n, []]));
+    let sequence = 1;
+    host.replaceChildren(
+        node('h3', 'Application sandbox'),
+        node(
+            'p',
+            'Use test data only. SQLite checks send these rows to a temporary local database. Reopen after editing the specification. Permissions and side effects do not run here.'
+        )
+    );
+    const controls = bar(host),
+        active = field(controls, 'Test module', names[0], names),
+        role = field(controls, 'Test access', 'Editor', ['Editor', 'Reader']),
+        body = node('div');
+    const report = node('div');
+    host.append(report, body);
+    const verify = field(controls, 'Validate writes in SQLite', false, null, 'checkbox');
+    const check = async () => {
+        report.replaceChildren();
+        const result = await api('sandbox', { spec, rows: Object.fromEntries(records) });
+        report.append(node('strong', 'Temporary SQLite checks passed · transaction rolled back'));
+        grid(report, result.tables, false);
+    };
+    controls.append(
+        button('Check test database', check),
+        button('Reset data', () => {
+            report.replaceChildren();
+            for (const rows of records.values()) rows.length = 0;
+            render();
+        }),
+        button('Close sandbox', () => host.replaceChildren())
+    );
+    active.onchange = role.onchange = () => render();
+    function render(current = null) {
+        body.replaceChildren();
+        const m = spec.members.find((v) => v.name === active.value),
+            rows = records.get(m.name),
+            editor = role.value === 'Editor';
+        if (editor) {
+            const form = bar(body),
+                inputs = new Map();
+            for (const f of m.fields) {
+                if (!f.editable) continue;
+                const relation = m.link?.field === f.name;
+                const choices = relation
+                    ? ['', ...(records.get(m.requires) || []).map((row) => String(row.id))]
+                    : f.widget === 'select'
+                      ? ['', ...f.choices.split(',').map((s) => s.trim())]
+                      : null;
+                const input = field(
+                    form,
+                    f.label,
+                    current?.[f.name] ?? f.default ?? '',
+                    choices,
+                    ['toggle', 'checkbox'].includes(f.widget)
+                        ? 'checkbox'
+                        : f.widget === 'textarea'
+                          ? 'text'
+                          : f.widget
+                );
+                if (relation)
+                    for (const row of records.get(m.requires) || [])
+                        Array.from(input.options).find((o) => o.value === String(row.id)).textContent =
+                            row[m.link.display] || '#' + row.id;
+                input.required = f.required || relation;
+                if (f.type === 'decimal') input.step = '0.01';
+                inputs.set(f.name, input);
+            }
+            form.append(
+                button(current ? 'Update record' : 'Add test record', async () => {
+                    const data = {};
+                    for (const [name, input] of inputs) {
+                        if (!input.reportValidity()) return;
+                        data[name] = input.type === 'checkbox' ? input.checked : input.value;
+                    }
+                    for (const f of m.fields)
+                        if (f.formula)
+                            data[f.name] = screenAmount(
+                                data[f.formula.left],
+                                f.formula.op,
+                                data[f.formula.right]
+                            );
+                        else if (!f.editable) data[f.name] = f.default || '';
+                    const copy = rows.slice();
+                    if (current) rows[rows.indexOf(current)] = { ...current, ...data };
+                    else rows.push({ ...data, id: sequence++ });
+                    report.replaceChildren();
+                    try {
+                        if (verify.checked) await check();
+                    } catch (error) {
+                        rows.splice(0, rows.length, ...copy);
+                        throw error;
+                    }
+                    render();
+                })
+            );
+        }
+        for (const row of rows) {
+            const line = bar(body);
+            line.append(
+                node(
+                    'span',
+                    '#' +
+                        row.id +
+                        ' · ' +
+                        m.fields.map((f) => f.label + ' = ' + (row[f.name] ?? '')).join(' · ')
+                )
+            );
+            if (editor)
+                line.append(
+                    button('Edit', () => render(row)),
+                    dangerButton('Delete', () => {
+                        if (
+                            spec.members.some(
+                                (child) =>
+                                    child.requires === m.name &&
+                                    child.link &&
+                                    records
+                                        .get(child.name)
+                                        .some((v) => v[child.link.field] === String(row.id))
+                            )
+                        )
+                            throw Error('Remove linked test records first.');
+                        report.replaceChildren();
+                        rows.splice(rows.indexOf(row), 1);
+                        render();
+                    })
+                );
+        }
+    }
+    render();
 }

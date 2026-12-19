@@ -59,16 +59,17 @@ function run(fn) {
         }
     };
 }
-async function api(action, data = {}) {
+async function api(action, data = {}, signal) {
     const finish = studioRequest();
     try {
         const res = await fetch('/api', {
             method: 'POST',
+            signal,
             headers: { 'Content-Type': 'application/json', 'X-Studio': key || '' },
             body: JSON.stringify({ action, ...data }),
         });
         const result = await res.json();
-        if (!res.ok) throw new Error(result.error);
+        if (!res.ok || (action === 'command' && result.error)) throw new Error(result.error);
         return result;
     } finally {
         finish();
@@ -79,6 +80,47 @@ let project,
     regeneration = false;
 let importedScreen = {};
 const tabs = new Map();
+window.studioLint = (content) => api('phpDiagnostics', { content });
+let splitKey = '';
+const companion = node('div');
+companion.className = 'companion';
+companion.hidden = true;
+$('code').after(companion);
+const companionTitle = node('button');
+const side = node('div');
+companion.append(companionTitle, side);
+let sideEditor;
+function sideChange() {
+    const tab = tabs.get(splitKey);
+    if (!tab) return;
+    tab.state = sideEditor.state;
+    try {
+        const key = sourceKey(tab.module, tab.file);
+        if (tab.original === sideEditor.value) sessionStorage.removeItem(key);
+        else sessionStorage.setItem(key, JSON.stringify({ hash: tab.hash, text: sideEditor.value }));
+    } catch {
+        message('Cannot store a recovery copy.', true);
+    }
+    paintTabs();
+}
+function splitSource(key = '') {
+    const tab = tabs.get(key);
+    splitKey = tab ? key : '';
+    companion.hidden = !tab;
+    companion.parentElement.classList.toggle('sideBySide', !!tab);
+    if (!tab) return;
+    companionTitle.textContent = 'Switch to ' + key;
+    companionTitle.onclick = run(() => openModule(tab.module, tab.file));
+    sideEditor ??= createEditor(side, sideChange);
+    sideEditor.open(tab.file, tab.original, tab.state);
+}
+function toggleSplit() {
+    if (splitKey) return splitSource();
+    const key = [...tabs.keys()].reverse().find((k) => k !== current + '/' + file);
+    if (!key) throw Error('Open a second file to split the editor.');
+    splitSource(key);
+}
+
 const code = createEditor($('code'), () => {
     $('save').disabled = code.value === original;
     keepDraft();
@@ -107,6 +149,7 @@ window.onbeforeunload = (event) => {
 };
 function paintTabs() {
     cacheTab();
+    if (splitKey && !tabs.has(splitKey)) splitSource();
     $('tabs').replaceChildren();
     for (const [key, tab] of tabs) {
         const box = node('div');
@@ -263,6 +306,8 @@ async function openModule(name, first, line = 0, reload = false) {
     const { files } = await api('files', { module: name });
     const target = first || (files.includes('module.php') ? 'module.php' : files[0]);
     if (!target) throw new Error('No editable files.');
+    const swap = splitKey === name + '/' + target ? current + '/' + file : '';
+    if (swap) splitSource();
     const cached = !reload && tabs.get(name + '/' + target);
     const data = cached || (await api('read', { module: name, file: target }));
     current = name;
@@ -311,6 +356,7 @@ async function openModule(name, first, line = 0, reload = false) {
     menu('files', files, file, (value) => openModule(current, value));
     menu('modules', project.modules, current, (value) => openModule(value));
     paintTabs();
+    if (swap && swap !== name + '/' + file) splitSource(swap);
     if (line) code.go(line);
     if (file.startsWith('Database/Migrations/'))
         message('For applied migrations, create a separate migration using + Component.');
@@ -380,7 +426,22 @@ function refreshSnippets() {
     return key;
 }
 $('editActions').append(
-    button('References', () => tool('Search', code.word())),
+    button('References', symbolLookup),
+    button('Split editor', toggleSplit),
+    button('Save layout', () => {
+        cacheTab();
+        localStorage.setItem(
+            'studio.layout.' + project.workspace,
+            JSON.stringify({
+                files: [...tabs.values()].map(({ module, file }) => ({ module, file })),
+                current,
+                file,
+                splitKey,
+            })
+        );
+        message('Saved open paths and split layout.');
+    }),
+    button('Restore layout', restoreLayout),
     button('Resolve markers', () => resolveMarkers()),
     button('Snippets', () => {
         const key = refreshSnippets(),
@@ -419,6 +480,38 @@ $('editActions').append(
                 );
         }
         draw();
+        const upload = node('input');
+        upload.type = 'file';
+        upload.accept = '.json';
+        upload.setAttribute('aria-label', 'Import snippets');
+        upload.onchange = run(async () => {
+            const file = upload.files[0];
+            if (!file || file.size > 500000) throw Error('Choose a snippet bundle under 500 KB.');
+            const data = JSON.parse(await file.text());
+            if (
+                !Array.isArray(data) ||
+                data.length > 100 ||
+                data.some(
+                    (s) =>
+                        !s ||
+                        typeof s.label !== 'string' ||
+                        !/^[a-zA-Z]\w{0,49}$/.test(s.label) ||
+                        typeof s.apply !== 'string' ||
+                        !s.apply.trim() ||
+                        s.apply.length > 12000
+                )
+            )
+                throw Error('Invalid snippet bundle.');
+            const all = new Map(window.studioSnippets.map((s) => [s.label, s]));
+            for (const { label, apply } of data)
+                if (!all.has(label)) all.set(label, { label, apply, type: 'text' });
+            save([...all.values()]);
+        });
+        bar(
+            box,
+            upload,
+            button('Export snippets', () => downloadData('snippets.json', window.studioSnippets))
+        );
         showSettings(
             button('Save snippet', () => {
                 const label = name.value.trim();
@@ -440,7 +533,117 @@ $('editActions').append(
         );
     })
 );
-$('definition').onclick = () => palette('symbols', code.word());
+async function restoreLayout() {
+    const saved = JSON.parse(localStorage.getItem('studio.layout.' + project.workspace) || 'null');
+    if (!saved) throw Error('Save a layout first.');
+    await updateIndex();
+    for (const item of [...saved.files, saved]) {
+        const owner = item.module || item.current;
+        if (index.catalog[owner]?.files.includes(item.file)) await openModule(owner, item.file);
+    }
+    if (saved.splitKey !== current + '/' + file) splitSource(saved.splitKey);
+}
+async function symbolLookup() {
+    const symbol = code.word().replace(/^\$/, '');
+    if (!file.endsWith('.php') || !symbol) return tool('Search', symbol);
+    const module = current,
+        path = file;
+    const { matches } = await api('symbolReferences', { module, symbol });
+    const box = $('settings');
+    box.replaceChildren(
+        node('h2', 'PHP references · ' + symbol),
+        node(
+            'p',
+            'Matching identifiers on disk across modules. Comments and strings are excluded. Up to 500 matching lines.'
+        )
+    );
+    const row = bar(box);
+    const kind = field(row, 'Rename symbol type', 'method', ['method', 'property', 'class']);
+    const replacement = field(row, 'Replacement identifier');
+    const projectWide = field(
+        box,
+        'Update PHP references in all discovered modules',
+        false,
+        null,
+        'checkbox'
+    );
+    kind.onchange = () => {
+        projectWide.parentElement.hidden = kind.value !== 'class';
+        if (kind.value !== 'class') projectWide.checked = false;
+    };
+    kind.onchange();
+    box.append(
+        node(
+            'p',
+            'Rename a class in its own file or a direct private instance member. Review aliases, string callbacks, dynamic usage and references outside modules separately.'
+        )
+    );
+    row.append(
+        button('Preview rename', async () => {
+            $('preferences').close();
+            const target =
+                kind.value === 'class'
+                    ? path.slice(0, -(symbol.length + 4)) + replacement.value + '.php'
+                    : path;
+            await generate(
+                {
+                    module: projectWide.checked ? '@modules' : module,
+                    file: projectWide.checked ? module + '/' + path : path,
+                    kind: 'renameSymbol',
+                    symbol,
+                    symbolKind: kind.value,
+                    replacement: replacement.value,
+                },
+                () => openModule(module, target, 0, true)
+            );
+        })
+    );
+    grid(
+        box,
+        matches.map((m) => ({
+            location: button(m.owner + '/' + m.file + ' #' + m.line, () => {
+                $('preferences').close();
+                return openModule(m.owner, m.file, m.line);
+            }),
+            source: m.source,
+        }))
+    );
+    showSettings();
+}
+$('definition').onclick = run(async () => {
+    const word = code.word();
+    await updateIndex();
+    const exact = index.symbols.filter((s) => s.name.toLowerCase() === word.toLowerCase());
+    if (exact.length === 1) return openModule(exact[0].module, exact[0].file, exact[0].line);
+    return palette('symbols', word);
+});
+document.addEventListener(
+    'keydown',
+    run(async (e) => {
+        if ($('editor').hidden || document.querySelector('dialog[open]')) return;
+        if (e.key === 'F12') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (side.contains(e.target)) {
+                const other = tabs.get(splitKey);
+                await openModule(other.module, other.file);
+            }
+            return e.shiftKey ? symbolLookup() : $('definition').click();
+        }
+        if ((e.ctrlKey || e.metaKey) && e.code === 'Backslash') {
+            e.preventDefault();
+            toggleSplit();
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && side.contains(e.target)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            const other = tabs.get(splitKey);
+            await openModule(other.module, other.file);
+            if (dirty()) $('save').click();
+        }
+    }),
+    true
+);
 function showSettings(...actions) {
     $('done').classList.toggle('primary', !actions.some((action) => action.matches?.('.primary, .danger')));
     $('settingsActions').replaceChildren(...actions, $('done'));
@@ -668,6 +871,7 @@ function sync() {
         registration.auth = field(box, 'Require login', true, null, 'checkbox');
         registration.openapi = field(box, 'Publish in OpenAPI', true, null, 'checkbox');
         registration.permission = field(box, 'Existing permission');
+        routePipeline(box, registration);
     } else if (!create && !regeneration && kind === 'permission') {
         registration.permission = field(box, 'Capability', 'products.manage');
         registration.description = field(box, 'Description');
@@ -932,7 +1136,7 @@ async function generate(data, afterApply) {
     cacheTab();
     const { files, before, stamp, apply, uuid } = await api('generate', data);
     for (const path in files) {
-        const tab = tabs.get(data.module + '/' + path);
+        const tab = tabs.get(data.module === '@modules' ? path : data.module + '/' + path);
         if (tab && tab.original !== tab.state.doc.toString())
             throw new Error('Save or close your edited tab first · ' + path);
     }
@@ -949,7 +1153,8 @@ async function generate(data, afterApply) {
             if (data.merge && $('preferences').classList.contains('mergeTemplate')) $('preferences').close();
             $('review').close();
             $('editor').hidden = true;
-            for (const path in files) tabs.delete(data.module + '/' + path);
+            for (const path in files)
+                tabs.delete(data.module === '@modules' ? path : data.module + '/' + path);
             await refresh();
             if (afterApply) return afterApply(result);
             if (data.module === '@templates') {
@@ -1418,3 +1623,96 @@ $('builder').addEventListener('input', () => {
     modulePlan();
 });
 new MutationObserver(modulePlan).observe($('fields'), { childList: true });
+
+function routePipeline(parent, route) {
+    const details = node('details');
+    details.append(node('summary', 'Request lifecycle'));
+    parent.append(details);
+    const row = bar(details),
+        identity = field(row, 'Simulate as', 'Guest', ['Guest', 'Member', 'Member with capability']),
+        limited = field(row, 'Over rate limit', false, null, 'checkbox');
+    const flow = node('ol'),
+        csrf = field(row, 'Valid CSRF token', true, null, 'checkbox');
+    let catalog;
+    const list = node('datalist');
+    list.id = 'routeCapabilities';
+    route.permission.setAttribute('list', list.id);
+    row.append(
+        button('Load roles and routes', async () => {
+            catalog = await api('routeAccess');
+            list.replaceChildren(...Object.keys(catalog.access).map((name) => new Option(name, name)));
+            identity.replaceChildren(
+                ...[
+                    'Guest',
+                    'Member',
+                    'Member with capability',
+                    ...catalog.roles.map((name) => 'Role · ' + name),
+                ].map((name) => new Option(name, name))
+            );
+            refresh();
+        }),
+        list
+    );
+    details.append(
+        flow,
+        node(
+            'small',
+            'Simulates native route metadata. Check record policies and application hooks with the API client.'
+        )
+    );
+    function refresh() {
+        const path =
+            '/' + [route.prefix.value, route.path.value].join('/').split('/').filter(Boolean).join('/');
+        const shape = (p) => p.replace(/\{\w+\}/g, '{}');
+        flow.replaceChildren();
+        const step = (text) => flow.append(node('li', text));
+        step(route.method.value + ' ' + path);
+        const conflict = catalog?.routes.find(
+            (r) =>
+                (!editingRoute || editingRoute !== r.name) &&
+                r.method === route.method.value &&
+                shape(r.path) === shape(path)
+        );
+        if (conflict) return step('Conflict · ' + conflict.path + ' · ' + conflict.module);
+        if (route.rate.value) {
+            step('Rate limit ' + route.rate.value);
+            if (limited.checked) return step('429 · Rate limit reached');
+        }
+        if (route.method.value !== 'GET') {
+            step('CSRF protection when enabled');
+            if (!csrf.checked) return step('403 · Invalid CSRF token');
+        }
+        const required = route.permission.value.trim();
+        if (route.auth.checked || required) {
+            step('Require sign-in');
+            if (identity.value === 'Guest') return step('401 · Sign in');
+        }
+        if (required) {
+            const roles = catalog?.access[required];
+            if (catalog && !roles) return step('Declare capability ' + required + ' first');
+            step('Check ' + required + (roles ? ' · ' + (roles.join(', ') || 'No declared roles') : ''));
+            if (identity.value !== 'Member with capability' && !roles?.includes(identity.value.slice(7)))
+                return step('403 · Capability required');
+        }
+        step('Dispatch ' + route.handler.value);
+    }
+    for (const input of [...Object.values(route), identity, limited, csrf])
+        input.addEventListener('input', refresh);
+    details.ontoggle = refresh;
+    for (const [label, auth, rate] of [
+        ['Public read', false, '30/1m'],
+        ['Signed-in read', true, '60/1m'],
+        ['Signed-in write', true, '10/1m'],
+    ]) {
+        row.append(
+            button(label, () => {
+                route.method.value = label.endsWith('write') ? 'POST' : 'GET';
+                route.auth.checked = auth;
+                route.rate.value = rate;
+                if (!auth) route.permission.value = '';
+                refresh();
+            })
+        );
+    }
+    refresh();
+}

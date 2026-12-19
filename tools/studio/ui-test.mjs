@@ -9,14 +9,19 @@ const mobile = process.argv.includes('--iphone');
 const folder = 'tools/studio/screenshots';
 const failures = [];
 async function snapshot(page, name) {
-    // Use a common Linux font in captures only. Audit the real system font separately.
+    // Playwright injects this into shadow roots too. The preview sets an inline
+    // system-ui shorthand, so it cannot inherit the document's capture font.
     const png = await page.screenshot({
         animations: 'disabled',
         caret: 'hide',
-        style: ':root,body,button,select,input,textarea {font-family:Arial,sans-serif!important}',
+        style: ':root,body,button,select,input,textarea,[style*="system-ui"] {font-family:Arial,sans-serif!important}',
     });
     const path = folder + '/' + name + '.png';
-    if (update || (process.argv.includes('--update-config') && name.includes('-Config-manager-'))) {
+    if (
+        update ||
+        (process.argv.includes('--update-config') && name.includes('-Config-manager-')) ||
+        (process.argv.includes('--update-templates') && name.includes('-Templates-'))
+    ) {
         mkdirSync(folder, { recursive: true });
         writeFileSync(path, png);
         return;

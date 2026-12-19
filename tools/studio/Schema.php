@@ -427,7 +427,7 @@ final class Schema
         $comparison = array_column($rules['workflows'], 'comparison') ? $stub('comparison') : <<<'PHP'
                 if ($when === '' || (string) ($data[$when] ?? '') === $rule['equals']) {
 PHP;
-        if (array_filter(array_column($rules['workflows'], 'checks'))) {
+        if (array_filter(array_column($rules['workflows'], 'checks')) || array_column($rules['workflows'], 'alternative')) {
             $comparison = $stub('conditions');
         }
         $otherwise = array_column($rules['workflows'], 'otherwise') ? <<<'PHP'
@@ -435,6 +435,17 @@ PHP;
                     $data[$rule['target']] = $rule['otherwise'];
                 }
 PHP : '';
+        if (array_column($rules['workflows'], 'reject')) {
+            $otherwise .= <<<'PHP'
+ elseif (($rule['reject'] ?? '') !== '') {
+                    return new JsonResponse(['error' => $rule['reject']], 422);
+                }
+PHP;
+        }
+        if (array_column($rules['workflows'], 'branches')) {
+            $comparison = str_replace('if ($test(', 'if ($matched = $test(', $stub('conditions'));
+            $otherwise .= $stub('nested-rules');
+        }
         $repeat = $engine === 'twig' && in_array('repeat', array_column($input['fields'], 'widget'), true);
         $effects = WorkflowEffects::tokens($rules['workflows']);
         if (!empty($screen['traceRules']) && $rules['workflows']) {

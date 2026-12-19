@@ -846,6 +846,8 @@ async function visualBuilder(owner) {
                 delete rule.checks;
                 delete rule.combine;
                 delete rule.otherwise;
+                delete rule.alternative;
+                delete rule.reject;
                 rule.equals = values(fields.find((f) => f.name === when.value))[0] || '';
                 drawRules();
             };
@@ -879,6 +881,8 @@ async function visualBuilder(owner) {
             target.onchange = () => {
                 rule.target = target.value;
                 delete rule.otherwise;
+                delete rule.alternative;
+                delete rule.reject;
                 rule.value = values(targets.find((f) => f.name === target.value))[0] || '';
                 drawRules();
             };
@@ -891,14 +895,33 @@ async function visualBuilder(owner) {
             value.onchange = () => (rule.value = value.value);
             if (rule.when && rule.event !== 'button') {
                 workflowConditions(box, rule, fields, values);
+                const branch = node('details');
+                branch.append(node('summary', 'OR · alternative conditions'));
+                box.append(branch);
+                const alternative = rule.alternative || {};
+                workflowConditions(branch, alternative, fields, values, true);
+                branch.addEventListener('input', () => {
+                    if (alternative.checks?.length) rule.alternative = alternative;
+                    else delete rule.alternative;
+                });
+                const reject = field(branch, 'Rejection message', rule.reject || '');
+                reject.maxLength = 200;
+                reject.oninput = () => {
+                    rule.reject = reject.value;
+                    if (rule.reject) alt.value = rule.otherwise = '';
+                };
                 const alt = field(line, 'Otherwise set', rule.otherwise || '', [
                     '',
                     ...values(targets.find((f) => f.name === rule.target)),
                 ]);
                 alt.options[0].textContent = 'Leave unchanged';
-                alt.onchange = () => (rule.otherwise = alt.value);
+                alt.onchange = () => {
+                    rule.otherwise = alt.value;
+                    if (alt.value) reject.value = rule.reject = '';
+                };
             }
             if (rule.event !== 'button') {
+                branchDesigner(box, rule, fields, targets, values, () => journal.schedule());
                 const effects = node('details');
                 effects.append(node('summary', 'After a matching save'));
                 const opts = bar(effects);
@@ -958,6 +981,21 @@ async function visualBuilder(owner) {
                 ]
                     .filter(Boolean)
                     .join(' → '));
+            diagram.draggable = true;
+            diagram.title = 'Drag to reorder';
+            diagram.style.cursor = 'grab';
+            diagram.ondragstart = (e) => e.dataTransfer.setData('application/studio-rule', String(i));
+            box.ondragover = (e) => {
+                if (e.dataTransfer.types.includes('application/studio-rule')) e.preventDefault();
+            };
+            box.ondrop = (e) => {
+                const from = e.dataTransfer.getData('application/studio-rule');
+                if (!/^\d+$/.test(from) || !rules[from]) return;
+                e.preventDefault();
+                rules.splice(i, 0, rules.splice(Number(from), 1)[0]);
+                drawRules();
+                journal.schedule();
+            };
             box.prepend(diagram);
             describe();
             box.onchange = box.oninput = describe;
@@ -1024,11 +1062,112 @@ async function visualBuilder(owner) {
                 summary.scrollIntoView({ block: 'center' });
             }
         });
+        stateTransitions(logic, targets, values, rules, drawRules);
         workflowCanvas(logic, fields, targets, values, rules, drawRules);
         ruleDebugger(logic, fields, rules, drawRules);
         flowDiagram(logic, rules, drawRules);
     }
+    const stepsPanel = builderPanel(
+        left,
+        'Form steps and dependencies',
+        'Visual builder',
+        'Split before the selected field. Move complete steps together. Visibility and validation inputs must come from earlier fields.'
+    );
+    const stepsList = node('div');
+    stepsPanel.append(stepsList);
+    function formSteps() {
+        if (!stepsPanel.open) return;
+        stepsList.replaceChildren();
+        const groups = [];
+        for (const f of fields) {
+            const name = f.section || 'General';
+            if (groups.at(-1)?.name !== name) groups.push({ name, items: [] });
+            groups.at(-1).items.push(f);
+        }
+        const dependencies = (f) =>
+            [
+                f.dependsOn,
+                f.condition?.split('=')[0],
+                f.requiredWhen?.split('=')[0],
+                ...(f.checks || []).map((c) => c.when),
+            ].filter(Boolean);
+        function apply(next) {
+            const ordered = next.flatMap((g) => g.items);
+            for (const [i, f] of ordered.entries())
+                for (const key of dependencies(f)) {
+                    if (!ordered.slice(0, i).some((x) => x.name === key))
+                        throw Error(f.name + ' needs ' + key + ' earlier in the form.');
+                }
+            const current = fields[active];
+            for (const group of next) for (const f of group.items) f.section = group.name;
+            active = ordered.indexOf(current);
+            fields = ordered;
+            layout.value = 'steps';
+            draw();
+            journal.schedule();
+        }
+        const line = bar(stepsList);
+        const title = field(line, 'New step name');
+        line.append(
+            button('Split before selection', () => {
+                const group = groups.find((g) => g.items.includes(fields[active]));
+                const index = group?.items.indexOf(fields[active]);
+                if (!index || !title.value.trim() || groups.some((g) => g.name === title.value.trim()))
+                    throw Error('Select a later field and enter a unique step name.');
+                apply(
+                    groups.flatMap((g) =>
+                        g !== group
+                            ? [g]
+                            : [
+                                  { name: g.name, items: g.items.slice(0, index) },
+                                  { name: title.value.trim(), items: g.items.slice(index) },
+                              ]
+                    )
+                );
+            })
+        );
+        groups.forEach((group, i) => {
+            const card = article(group.name, stepsList);
+            const row = bar(card);
+            for (const f of group.items) {
+                const deps = dependencies(f);
+                row.append(
+                    button(f.label + (deps.length ? ' ← ' + deps.join(', ') : ''), () => {
+                        active = fields.indexOf(f);
+                        draw();
+                    })
+                );
+            }
+            const actions = bar(card);
+            for (const [label, offset] of [
+                ['Step up', -1],
+                ['Step down', 1],
+            ]) {
+                const move = button(label, () => {
+                    const next = [...groups];
+                    next.splice(i + offset, 0, ...next.splice(i, 1));
+                    apply(next);
+                });
+                move.disabled = !groups[i + offset];
+                actions.append(move);
+            }
+            if (i)
+                actions.append(
+                    button('Merge into previous', () =>
+                        apply(
+                            groups
+                                .filter((g) => g !== group)
+                                .map((g) =>
+                                    g === groups[i - 1] ? { ...g, items: [...g.items, ...group.items] } : g
+                                )
+                        )
+                    )
+                );
+        });
+    }
+    stepsPanel.ontoggle = formSteps;
     function draw() {
+        formSteps();
         drawRules();
         list.replaceChildren();
         fields.forEach((f, i) => {
@@ -1584,17 +1723,24 @@ async function visualBuilder(owner) {
         function tryRules(set) {
             const changes = [],
                 steps = [];
+            const record = new Map(
+                fields.map((f) => {
+                    const el = getControl(f.name);
+                    return [f.name, el?.type === 'checkbox' ? String(Number(el.checked)) : el?.value];
+                })
+            );
             for (const rule of set) {
-                const el = getControl(rule.target);
-                const pass = matches(rule),
+                const pass = workflowMatches(rule, (key) => record.get(key)),
                     next = pass ? rule.value : rule.otherwise;
+                const before = record.get(rule.target);
+                if (next) record.set(rule.target, next);
                 steps.push({
                     step: rules.indexOf(rule) + 1,
                     test: workflowDescription(rule),
                     branch: pass ? 'Match' : 'Otherwise',
                     field: rule.target,
-                    before: el?.type === 'checkbox' ? Number(el.checked) : el?.value,
-                    after: !el || (el.disabled && !rule.approval) || !next ? 'Skipped' : next,
+                    before,
+                    after: next || 'Skipped',
                     effects: pass
                         ? [
                               rule.hook && 'Event',
@@ -1606,10 +1752,18 @@ async function visualBuilder(owner) {
                               .join(', ')
                         : '',
                 });
-                if (!el || (el.disabled && !rule.approval) || !next) continue;
-                if (el.type === 'checkbox') el.checked = next === '1';
-                else el.value = next;
-                changes.push(rule.target + ' → ' + next);
+                const failure = (!pass && rule.reject) || nestedSteps(rule, pass, record, steps);
+                if (failure) {
+                    outcome.textContent = 'Save rejected · ' + failure;
+                    return;
+                }
+            }
+            for (const step of steps) {
+                const el = getControl(step.field);
+                if (!el || step.after === 'Skipped') continue;
+                if (el.type === 'checkbox') el.checked = step.after === '1';
+                else el.value = step.after;
+                changes.push(step.field + ' → ' + step.after);
             }
             outcome.textContent = changes.length
                 ? 'Preview only · ' + changes.join(', ')
@@ -1946,5 +2100,121 @@ function screenReady(data, result, old) {
         button('Edit visually', () => tool('Visual builder', data.module)),
         button('Open files', () => openModule(data.module)),
         button('Backups', () => tool('Backups'))
+    );
+}
+
+// Each connection is an ordinary conditional action. The server validates it with other rules.
+function stateTransitions(host, targets, values, rules, redraw) {
+    const choices = targets.filter((f) => !f.writeRole && values(f).length >= 2);
+    if (!choices.length) return;
+    const panel = builderPanel(
+        host,
+        'State transitions',
+        'Routes',
+        'Pick two states or drag one onto another to create a record action. Each action still requires update access.'
+    );
+    const selector = field(
+        panel,
+        'Transition field',
+        choices[0].name,
+        choices.map((f) => f.name)
+    );
+    const cards = node('div');
+    cards.className = 'builderTiles';
+    panel.append(cards);
+    const line = bar(panel);
+    const from = field(line, 'Current state', '', []),
+        to = field(line, 'Next state', '', []);
+    const settings = bar(panel);
+    const caption = field(settings, 'Action caption'),
+        role = field(settings, 'Additional role');
+    const status = builderNotice(panel);
+    const states = () => values(choices.find((f) => f.name === selector.value));
+    const matches = () =>
+        rules.filter((r) => r.event === 'button' && r.when === selector.value && r.target === selector.value);
+    const title = (v) =>
+        ['toggle', 'checkbox'].includes(choices.find((f) => f.name === selector.value).widget)
+            ? v === '1'
+                ? 'On'
+                : 'Off'
+            : v;
+    let picking = false;
+    const show = () => {
+        const actions = matches();
+        caption.value = selector.value + ' · ' + title(from.value) + ' → ' + title(to.value);
+        status.textContent =
+            title(from.value) + ' → ' + title(to.value) + ' · ' + actions.length + ' existing transitions';
+        cards.replaceChildren();
+        for (const value of states()) {
+            const tile = button(title(value), () => {
+                if (picking && from.value !== value) {
+                    to.value = value;
+                    picking = false;
+                } else {
+                    from.value = value;
+                    picking = true;
+                    if (to.value === value) to.value = states().find((v) => v !== value);
+                }
+                show();
+                cards.children[states().indexOf(value)]?.focus();
+            });
+            const next = actions.filter((r) => r.equals === value).map((r) => title(r.value));
+            tile.append(node('small', next.length ? '→ ' + next.join(', ') : 'No outgoing action'));
+            tile.setAttribute('aria-pressed', String(from.value === value));
+            tile.draggable = true;
+            tile.ondragstart = (e) => e.dataTransfer.setData('application/x-studio-state', value);
+            tile.ondragover = (e) => e.preventDefault();
+            tile.ondrop = (e) => {
+                e.preventDefault();
+                const origin = e.dataTransfer.getData('application/x-studio-state');
+                if (!states().includes(origin) || origin === value) return;
+                from.value = origin;
+                to.value = value;
+                picking = false;
+                show();
+            };
+            cards.append(tile);
+        }
+    };
+    selector.onchange = () => {
+        picking = false;
+        for (const el of [from, to]) el.replaceChildren(...states().map((v) => new Option(title(v), v)));
+        to.selectedIndex = 1;
+        show();
+    };
+    from.onchange = to.onchange = show;
+    selector.onchange();
+    panel.append(
+        primaryButton('Add transition', () => {
+            const label = caption.value.trim();
+            if (from.value === to.value) throw Error('Choose two different states.');
+            if (
+                !label ||
+                new TextEncoder().encode(label).length > 80 ||
+                rules.some((r) => r.event === 'button' && r.label === label)
+            )
+                throw Error('Choose a distinct action caption up to 80 bytes.');
+            if (
+                matches().some(
+                    (r) =>
+                        r.equals === from.value &&
+                        r.value === to.value &&
+                        (r.role || '') === role.value.trim()
+                )
+            )
+                throw Error('This transition already exists.');
+            rules.push({
+                event: 'button',
+                label,
+                role: role.value.trim(),
+                when: selector.value,
+                equals: from.value,
+                target: selector.value,
+                value: to.value,
+            });
+            redraw();
+            const last = host.querySelectorAll('.recordRule');
+            last[last.length - 1]?.querySelector('input')?.focus();
+        })
     );
 }

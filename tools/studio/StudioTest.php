@@ -482,6 +482,142 @@ SOURCE;
         $this->studio->handle($set+$plan);
     }
 
+    public function test_route_order_preserves_generated_blocks_and_rejects_duplicates(): void
+    {
+        $this->generate([]);
+        $changes = new Changes($this->root, 'StudioExample');
+        foreach (['first','second'] as $name) {
+            $files = Source::component(['kind'=>'route','name'=>$name,'moduleId'=>'StudioExample','handler'=>ucfirst($name),
+                'method'=>'GET','auth'=>true,'permission'=>'','path'=>'/'.$name,'rate'=>'','openapi'=>true],$changes,'App\\Modules\\StudioExample');
+            file_put_contents("$this->root/modules/StudioExample/module.php",$files['module.php']);
+        }
+        $request = ['action'=>'generate','kind'=>'orderRoutes','module'=>'StudioExample','names'=>['second','first']];
+        $preview = $this->studio->handle($request);
+        self::assertSame($request['names'], array_keys(Source::registrations($preview['files']['module.php'])));
+        $this->studio->handle($request+$preview);
+        $this->expectException(InvalidArgumentException::class);
+        $this->studio->handle(['names'=>['first','first']]+$request);
+    }
+
+    public function test_project_class_rename_reverses_imports_across_modules(): void
+    {
+        $this->generate([]);
+        $this->generate(['module'=>'Sales']);
+        $base = "$this->root/modules";
+        file_put_contents("$base/StudioExample/Receipt.php", '<?php namespace Shop; class Receipt {}');
+        $usage = '<?php namespace Billing; use Shop\Receipt; new Receipt();';
+        file_put_contents("$base/Sales/Checkout.php", $usage);
+        $scope = ['action'=>'generate','module'=>'@modules'];
+        $rename = $scope+['kind'=>'renameSymbol','file'=>'StudioExample/Receipt.php','symbolKind'=>'class',
+            'symbol'=>'Receipt','replacement'=>'Invoice'];
+        $preview = $this->studio->handle($rename);
+        self::assertCount(3, $preview['files']);
+        $id = $this->studio->handle($rename+$preview)['revision'];
+        self::assertStringContainsString('new Invoice()',file_get_contents("$base/Sales/Checkout.php"));
+        $undo = $scope+['kind'=>'undo','revision'=>$id];
+        $this->studio->handle($undo+$this->studio->handle($undo));
+        self::assertSame($usage,file_get_contents("$base/Sales/Checkout.php"));
+        self::assertFileExists("$base/StudioExample/Receipt.php");
+    }
+
+    public function test_application_sqlite_preview_rejects_orphans_and_restarts_empty(): void
+    {
+        $field = ['name'=>'title','type'=>'string','size'=>60,'nullable'=>false];
+        $spec = ['group'=>'Shop','engine'=>'twig','members'=>[
+            ['name'=>'Customers','fields'=>[$field]],
+            ['name'=>'Payments','requires'=>'Customers','fields'=>[$field],
+             'link'=>['field'=>'title','column'=>'customer_id','display'=>'title']],
+        ]];
+        $rows = ['Customers'=>[['id'=>5,'title'=>'Test']], 'Payments'=>[['id'=>6,'title'=>'5']]];
+        $request = ['action'=>'sandbox','spec'=>$spec];
+        $tables = $this->studio->handle($request+compact('rows'))['tables'];
+        self::assertSame([1,1],array_column($tables,'rows'));
+        self::assertSame(1,$tables[1]['relationships']);
+        self::assertSame([0,0],array_column($this->studio->handle($request)['tables'],'rows'));
+        $rows['Customers'] = [];
+        $this->expectException(InvalidArgumentException::class);
+        $this->studio->handle($request+compact('rows'));
+    }
+
+    public function test_nested_steps_disallow_unbounded_repetition(): void
+    {
+        $this->expectExceptionMessage('1–10 passes');
+        RecordRules::compile(['fields'=>[],'screen'=>['rules'=>[['event'=>'save','branches'=>['passes'=>11]]]]]);
+    }
+
+    public function test_editor_resolves_imports_and_private_members_without_rewriting_text(): void
+    {
+        $this->generate([]);
+        $dir = "$this->root/modules/StudioExample";
+        $module = ['module'=>'StudioExample','file'=>'Cart.php','action'=>'generate','kind'=>'renameSymbol'];
+        file_put_contents("$dir/Cart.php", '<?php namespace Shop; class Cart { private int $sum; private function read(){return $this->sum;} public function total(){return $this->read();} }');
+        file_put_contents("$dir/Order.php", '<?php namespace Sales; use Shop\Cart; new Cart(); echo "Cart"; \Shop\Cart();');
+        self::assertSame(1, PhpSymbols::diagnostics('<?php class {')[0]['line']);
+        self::assertSame([], PhpSymbols::references('<?php /* Cart */ echo "Cart";', 'Cart'));
+        foreach ([['method','read','amount'],['property','sum','subtotal'],['class','Cart','Basket']] as [$symbolKind,$symbol,$replacement]) {
+            $request = $module + compact('symbolKind','symbol','replacement');
+            $this->studio->handle($request + $this->studio->handle($request));
+        }
+        self::assertFileDoesNotExist("$dir/Cart.php");
+        $body = file_get_contents("$dir/Basket.php");
+        self::assertStringContainsString('return $this->subtotal;', $body);
+        self::assertStringContainsString('return $this->amount();', $body);
+        self::assertStringContainsString('use Shop\Basket; new Basket(); echo "Cart"; \Shop\Cart();',file_get_contents("$dir/Order.php"));
+    }
+
+    public function test_sync_preserves_locked_instances_and_motion_respects_reduced_motion(): void
+    {
+        $this->projectView('parts/label', [['type'=>'Text','text'=>'{{title}}']]);
+        $instance = ['type'=>'Component','reference'=>'parts/label','props'=>'title=name'];
+        $this->projectView('shop/home', [$instance]);
+        $this->projectView('shop/locked', [['locked'=>true]+$instance]);
+        $instance['props'] = 'title=customer';
+        $request = ['action'=>'generate','kind'=>'syncInstances','module'=>'@templates','instance'=>$instance];
+        $plan = $this->studio->handle($request);
+        self::assertSame(['shop/home.php','shop/home.studio.json'], array_keys($plan['files']));
+        $this->studio->handle($request+$plan);
+        $this->projectView('shop/motion', [['type'=>'Text','text'=>'Motion','animation'=>'Rise','motionTrigger'=>'Hover','motionSpeed'=>'Slow']]);
+        $view = file_get_contents("$this->root/templates/shop/motion.php");
+        self::assertStringContainsString('prefers-reduced-motion:no-preference', $view);
+        self::assertStringContainsString(':hover { animation:', $view);
+        self::assertStringContainsString('800ms', $view);
+    }
+
+    public function test_staging_preview_tracks_untracked_changes_and_initial_unstage_preserves_source(): void
+    {
+        $this->generate([]);
+        exec('git init -q '.escapeshellarg($this->root), $output, $code);
+        self::assertSame(0, $code);
+        $git = new Development($this->root);
+        $path = 'modules/StudioExample/module.php';
+        foreach ([true,false] as $stage) {
+            $input = compact('path','stage');
+            $preview = $git->staging('StudioExample', $input);
+            $git->staging('StudioExample', $input+$preview);
+            self::assertSame($stage?'A ':'??', $git->staging('StudioExample', [])['paths'][$path]);
+            self::assertFileExists("$this->root/$path");
+        }
+    }
+
+    public function test_selective_restore_includes_the_compiled_template_and_blueprint(): void
+    {
+        $this->projectView('site/home', [['type'=>'Text','text'=>'Home']]);
+        $this->projectView('site/help', [['type'=>'Text','text'=>'Help']]);
+        $scope = ['module'=>'@templates'];
+        $snapshot = $this->studio->handle($scope+['action'=>'snapshot','label'=>'Before']);
+        foreach (['home','help'] as $name) {
+            $meta = "$this->root/templates/site/$name.studio.json";
+            $this->projectView("site/$name", [['type'=>'Text','text'=>'Updated']], hash_file('sha256', $meta));
+        }
+        $request = $scope+['action'=>'generate','kind'=>'restoreSnapshot','id'=>$snapshot['items'][0]['id'],
+            'selectedFiles'=>['site/home.php']];
+        $preview = $this->studio->handle($request);
+        self::assertEqualsCanonicalizing(['site/home.php','site/home.studio.json'], array_keys($preview['files']));
+        $this->studio->handle($request+$preview);
+        self::assertStringContainsString('Updated', file_get_contents("$this->root/templates/site/help.php"));
+        self::assertStringContainsString('Home', file_get_contents("$this->root/templates/site/home.php"));
+    }
+
     public function test_project_snapshots_import_pdf_and_notification_generation(): void
     {
         $this->generate(['parts'=>['model']]);
@@ -631,6 +767,17 @@ SOURCE;
         $this->studio->handle($replace + $preview);
     }
 
+    public function test_application_step_iterations_are_bounded_before_generation(): void
+    {
+        $step = ['left'=>'price','op'=>'*','right'=>'2','out'=>'total','yes'=>'','no'=>'','repeat'=>37];
+        $page = ['role'=>'manager','title'=>'Sales','path'=>'/sales','links'=>[],'forms'=>[],
+            'widgets'=>[['title'=>'Sales','kind'=>'Table','plan'=>[],'steps'=>[$step]]]];
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('repeat arithmetic');
+        Portal::plan(['moduleId'=>'Demo','portal'=>$page], 'Demo', new ViewLibrary($this->root, []),
+            static fn() => ['labels'=>['price']]);
+    }
+
     public function test_application_pages_generate_standalone_code_and_share_preview_rules(): void
     {
         $page = ['role'=>'manager','title'=>'Sales','path'=>'/sales','widgets'=>[],
@@ -667,6 +814,9 @@ SOURCE;
         self::assertSame('large',$result[0]['band']);
         self::assertCount(1,$result);
         self::assertSame($result, App\Modules\Office\Overview\Http\Portal::transform($rows,$rules));
+        $loop = [['left'=>'price','op'=>'*','right'=>'qty','out'=>'running','when'=>'state','equals'=>'Open','repeat'=>3]];
+        self::assertSame([24,5], array_column(Portal::transform($rows, $loop), 'running'));
+        self::assertSame(Portal::transform($rows, $loop), App\Modules\Office\Overview\Http\Portal::transform($rows,$loop));
         self::assertFalse($this->studio->handle(['action'=>'simulatePortal','portal'=>$page,'role'=>'guest'])['allowed']);
         $page['forms']['Register']='//example.org';
         $this->expectException(InvalidArgumentException::class);
@@ -1594,12 +1744,24 @@ PHP);
         self::assertSame(48, (int) $db->select($compiled["sql"],$compiled["bindings"])[0]["metric1"]);
         $fields=[['name'=>'state','type'=>'string','size'=>40,'widget'=>'select','choices'=>'Open,Closed']];
         $this->generate(['fields'=>$fields,'table'=>'sample_items','parts'=>['database','http','templates'],'crud'=>true]);
-        $this->generate(['kind'=>'scheduleBatch','column'=>'state','from'=>'Open','to'=>'Closed','limit'=>1,'cron'=>'0 8 * * *','job'=>'CloseBatch']);
+        $groups = [[['state','=','Open'],['state','=','Pending']], [['state','!=','Closed']]];
+        $this->generate(['kind'=>'scheduleBatch','groups'=>$groups,'retry'=>true,'column'=>'state','from'=>'Open','to'=>'Closed','limit'=>2,'cron'=>'0 8 * * *','job'=>'CloseBatch']);
         require "$this->root/modules/StudioExample/Jobs/CloseBatch.php";
         $hooks=new App\Engine\Hook\HookEngine();
-        (new App\Modules\StudioExample\Jobs\CloseBatch())->handle($manager,$hooks);
+        $batch = new App\Modules\StudioExample\Jobs\CloseBatch();
+        $db->execute("CREATE TRIGGER stop_batch BEFORE UPDATE ON sample_items WHEN NEW.id=2 BEGIN SELECT RAISE(ABORT,'stop batch'); END");
+        try {
+            $batch->handle($manager,$hooks);
+            self::fail('The second row should fail');
+        } catch (App\Engine\Database\DatabaseException $e) {
+            self::assertSame(2, $db->table('sample_items')->where('state','Open')->count());
+            self::assertSame(0, $hooks->didCount('studio.sample_items.CloseBatch'));
+        }
+        $db->execute('DROP TRIGGER stop_batch');
+        $db->execute("INSERT INTO sample_items VALUES (4,1,'Open',12,2,NULL)");
+        $batch->handle($manager,$hooks);
         self::assertSame(1,$db->table('sample_items')->where('state','Open')->count());
-        self::assertSame(1,$hooks->didCount('studio.sample_items.CloseBatch'));
+        self::assertSame(2,$hooks->didCount('studio.sample_items.CloseBatch'));
         $this->expectException(InvalidArgumentException::class);
         DataWorkbench::run($db,['columns'=>['sample_items.password']]+$plan);
     }
@@ -1868,6 +2030,25 @@ PHP);
             require "$folder/Http/ListApi.php";
             $api = $app->container()->make($namespace . '\\Http\\ListApi');
             self::assertSame([['subject'=>'Other']], $api(Request::create('GET','/api/items'))->data());
+            $restricted = array_replace($route, ['handler'=>'RestrictedList','accessRole'=>'reviewer']);
+            $restrictedCode = MappedApi::handler($namespace, $restricted, ['title'=>'subject']);
+            file_put_contents("$folder/Http/RestrictedList.php", $restrictedCode);
+            $changes = new Changes($this->root, $route['module']);
+            $sources = MappedApi::providers($changes, $route['module'], $route['moduleId'], ['routes'=>[$restricted]]);
+            self::assertSame(['subject'], $sources['RestrictedList']['fields']);
+            file_put_contents("$folder/Http/RestrictedList.php", $restrictedCode . "\n// edited");
+            self::assertArrayNotHasKey('RestrictedList', MappedApi::providers($changes, $route['module'], $route['moduleId'], ['routes'=>[$restricted]]));
+            require "$folder/Http/RestrictedList.php";
+            $view = '@' . $route['moduleId'] . '/live';
+            file_put_contents("$folder/Templates/live.$engine", $engine === 'php'
+                ? '<?= $e($record["subject"]) ?>' : "{{ view.data()['record']['subject'] }}");
+            $page = MappedApi::page($namespace, 'BoundPage', 'RestrictedList', $view, ['subject'], $sources['RestrictedList']);
+            file_put_contents("$folder/Http/BoundPage.php", $page);
+            require "$folder/Http/BoundPage.php";
+            $bound = $app->container()->make($namespace . '\Http\BoundPage');
+            self::assertSame(403, $bound(Request::create('GET','/live'))->status());
+            $restrictedApi = $app->container()->make($namespace . '\Http\RestrictedList');
+            self::assertSame(403, $restrictedApi(Request::create('GET','/api/items'))->status());
             self::assertStringNotContainsString('screen=dashboard', $index);
             self::assertSame(403, $request('GET','?screen=dashboard')->status());
             self::assertStringContainsString('All tickets', $index);
@@ -1886,6 +2067,8 @@ PHP);
             self::assertStringNotContainsString('name="notes"', $edit);
             self::assertStringNotContainsString('Approve', $edit);
             $auth->login(new App\Engine\Auth\Identity('2','Supervisor', ['reviewer']));
+            self::assertSame('Other', trim($bound(Request::create('GET','/live?id=1'))->body()));
+            self::assertSame([['subject'=>'Other']], $restrictedApi(Request::create('GET','/api/items'))->data());
             $edit = $request('GET','?screen=edit&id=1')->body();
             self::assertStringContainsString('screen=dashboard', $request('GET')->body());
             $overview = $request('GET','?screen=dashboard')->body();
@@ -1993,6 +2176,14 @@ PHP);
             ['name' => 'status','type' => 'string','size' => 30,'widget' => 'select','choices' => 'Open,Pending,Paid'],
         ];
         $rules = [
+            ['event'=>'create','when'=>'status','equals'=>'Open','target'=>'available','value'=>'0',
+                'alternative'=>['checks'=>[['when'=>'status','equals'=>'Paid'],['when'=>'price','comparison'=>'above','equals'=>'2']]],
+                'reject'=>'Paid orders require a higher price',
+                'branches'=>['passes'=>3,'yes'=>[
+                    ['when'=>'quantity','comparison'=>'is not','equals'=>'9','target'=>'available','value'=>'0',
+                        'yes'=>[['when'=>'quantity','comparison'=>'is not','equals'=>'8','target'=>'available','value'=>'0','reject'=>'Eight unavailable']],
+                        'reject'=>'Nine unavailable'],
+                ]]],
             ['event' => 'create','when' => 'status','equals' => 'Open','target' => 'status','value' => 'Pending'],
             ['event' => 'create','when' => 'quantity','comparison' => 'above','equals' => '2','target' => 'featured','value' => '1',
                 'checks'=>[['when'=>'status','equals'=>'Pending']], 'combine'=>'all','otherwise'=>'0'],
@@ -2025,6 +2216,11 @@ PHP);
         self::assertSame(403, $send('POST', $data)->status());
         $app->container()->get(App\Engine\Auth\AuthManager::class)->login(new App\Engine\Auth\Identity('1', 'Test', ['clients.editor']));
         self::assertSame(422, $send('POST', ['client_id' => '999'] + $data)->status());
+        foreach (['8'=>'Eight unavailable','9'=>'Nine unavailable'] as $quantity=>$reason) {
+            $response = $send('POST', ['quantity'=>(string)$quantity]+$data);
+            self::assertSame(422, $response->status());
+            self::assertStringContainsString($reason,$response->body());
+        }
         self::assertSame(200, $send('POST', $data)->status());
         $row = $db->table('studio_sales')->first();
         self::assertSame(200,$send('PUT',['_link'=>'attach','_related'=>'1'])->status());
@@ -2057,6 +2253,9 @@ PHP);
         $row = $db->table('studio_sales')->first();
         self::assertSame('Paid', $row['status']);
         self::assertEquals(1.10, $row['price']);
+        $invalid = $send('POST', ['status'=>'Paid'] + $data);
+        self::assertSame(422, $invalid->status());
+        self::assertStringContainsString('Paid orders require a higher price', $invalid->body());
         self::assertSame(200, $send('POST', ['price'=>'3.00','status'=>'Paid'] + $data)->status());
         $second = $db->table('studio_sales')->where('id', 2)->first();
         self::assertEquals(0, $second['featured']);

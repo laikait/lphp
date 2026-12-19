@@ -60,6 +60,37 @@ final class Portal
     }
 
 
+    /** Render Studio's own view stub without executing the project's template files. */
+    public static function preview(array $config, array $results, ViewLibrary $library, array $sample, bool $account, bool $guest): string
+    {
+        $title = $config['title'];
+        $forms = $config['forms'];
+        $links = $config['links'];
+        $base = $token = '';
+        $displayName = (string) ($sample['name'] ?? 'Sample user');
+        $filterValue = (string) ($sample['filter'] ?? '');
+        $detailId = (string) ($sample['detail'] ?? '');
+        $hasFilter = (bool) array_filter($config['widgets'], static fn($widget) => !empty($widget['filter']));
+        $pageNumber = 1;
+        $cards = [];
+        foreach ($results as $i => $rows) {
+            $widget = $config['widgets'][$i];
+            $limit = (int) ($widget['plan']['limit'] ?? 25);
+            $html = empty($widget['view']) ? '' : $library->includeView($widget['view'], [
+                'rows'=>$rows, 'record'=>$rows[0] ?? [], 'count'=>count($rows),
+            ], []);
+            $cards[] = compact('rows','limit','html') + $widget;
+        }
+        $e = static fn(string $value) => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        ob_start();
+        try {
+            require __DIR__ . '/portal-view.stub';
+            return str_replace('{{path}}', $e($config['path']), ob_get_contents());
+        } finally {
+            ob_end_clean();
+        }
+    }
+
     public static function plan(array $data, string $ns, ViewLibrary $library, callable $compile): array
     {
         $id = $data['moduleId'];
@@ -112,6 +143,14 @@ final class Portal
                 throw new InvalidArgumentException('Use unique field aliases and at most 24 steps.');
             }
             foreach ($widget['steps'] as $step) {
+                $repeat = $step['repeat'] ?? 1;
+                $guard = $step['when'] ?? '';
+                if (!is_int($repeat) || $repeat < 1 || $repeat > 36
+                    || ($repeat > 1 && !in_array($step['op'], ['+','-','*','/'], true))
+                    || ($guard !== '' && (!in_array($guard, $keys, true) || !is_string($step['equals'] ?? null)
+                        || in_array($step['op'], ['Keep','Exclude'], true)))) {
+                    throw new InvalidArgumentException('Choose an earlier field for conditions and repeat arithmetic 1–36 times.');
+                }
                 if (!is_string($step['right']) || !is_string($step['yes']) || !is_string($step['no'])
                     || !in_array($step['left'], $keys, true) || !in_array($step['op'], ['+','-','*','/','=','>','<','Keep','Exclude'], true)
                     || (!is_numeric($step['right']) && !in_array($step['right'], $keys, true) && !str_starts_with($step['right'], '"'))

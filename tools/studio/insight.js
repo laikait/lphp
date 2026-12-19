@@ -189,6 +189,62 @@ function roleMatrix(box, owner, access) {
     const capabilities = [
         ...new Set([...access.capabilities, ...Object.values(access.grants).flat()]),
     ].sort();
+    const inheritance = builderPanel(
+        box,
+        'Role inheritance and simulator',
+        'Permissions',
+        'A new role can inherit existing roles. The simulation combines inherited and direct grants. Route-specific checks still apply.'
+    );
+    const parents = node('div');
+    parents.className = 'providerChoices';
+    inheritance.append(parents);
+    const choices = access.roles.map((key) => [
+        key,
+        field(parents, 'Inherit ' + key, false, null, 'checkbox'),
+    ]);
+    const selectedParents = () => choices.filter(([, el]) => el.checked).map(([key]) => key);
+    const decision = node('div');
+    inheritance.append(
+        button('Simulate route access', () => {
+            const roles = editing.checked
+                ? access.declarations[existing.value]?.inherits || []
+                : selectedParents();
+            const effective = new Set([
+                ...roles.flatMap((r) => access.grants[r] || []),
+                ...[...grants].filter(([, el]) => el.checked).map(([k]) => k),
+            ]);
+            decision.replaceChildren(
+                node('p', 'Effective grants · ' + ([...effective].join(', ') || 'None'))
+            );
+            grid(
+                decision,
+                access.routes
+                    .map((r) => ({
+                        ...r,
+                        required: [r.permission].flat().filter((value) => typeof value === 'string' && value),
+                    }))
+                    .filter((r) => r.required.length)
+                    .map((r) => ({
+                        route: r.method + ' ' + r.path,
+                        required: r.required.join(' + '),
+                        capability: r.required.every((permission) =>
+                            [...effective].some(
+                                (g) =>
+                                    g === '*' ||
+                                    g === permission ||
+                                    (g.endsWith('.*') && permission.startsWith(g.slice(0, -1)))
+                            )
+                        )
+                            ? 'Granted'
+                            : 'Denied',
+                    }))
+            );
+        }),
+        decision
+    );
+    box.addEventListener('change', (e) => {
+        if (!decision.contains(e.target)) decision.replaceChildren();
+    });
     const rows = capabilities.map((cap) => {
         const wrap = node('div');
         grants.set(cap, field(wrap, cap, false, null, 'checkbox'));
@@ -199,6 +255,7 @@ function roleMatrix(box, owner, access) {
     editing.onchange = existing.onchange = () => {
         const role = access.declarations[existing.value];
         name.disabled = editing.checked;
+        parents.hidden = editing.checked;
         const selected = editing.checked ? role?.direct : access.grants[existing.value];
         if (editing.checked && role) {
             const path = project.modules.find((path) => project.ids[path] === role.module);
@@ -222,6 +279,7 @@ function roleMatrix(box, owner, access) {
                     role,
                     editRole,
                     previous: access.declarations[role]?.direct,
+                    inherits: editRole ? [] : selectedParents(),
                     grants: [...grants].filter(([, v]) => v.checked).map(([k]) => k),
                 },
                 () => tool('Permissions')
@@ -337,7 +395,7 @@ async function moduleManual() {
                     ' ' +
                     r.path +
                     ' · ' +
-                    (r.permission || (r.auth ? 'Authenticated' : 'Check middleware'))
+                    (r.permission || (r.auth ? 'Authenticated' : 'Check route access'))
             ),
             '## Files',
             ...meta.files.map((f) => '- ' + f),
@@ -363,4 +421,70 @@ async function moduleManual() {
     });
     owner.onchange = draw;
     await draw();
+}
+
+function profileComparison(parent, res, request, baselines) {
+    const key = request.method + ' ' + request.path;
+    const sample = {
+        Duration: res.ms,
+        Queries: res.queries.length,
+        'SQL time': Number(res.queries.reduce((total, q) => total + q.ms, 0).toFixed(2)),
+        'Peak MiB': Number((res.peak / 1048576).toFixed(2)),
+    };
+    const panel = builderPanel(
+        parent,
+        'Compare request performance',
+        'Operations',
+        'Baselines last until you leave the API client. Use equivalent request data for each comparison. Only the method and path are matched.'
+    );
+    const result = node('div');
+    panel.append(result);
+    function render() {
+        const previous = baselines.get(key);
+        result.replaceChildren();
+        if (!previous) {
+            result.append(
+                node('p', 'Pin this response, then send the same request again to see the difference.')
+            );
+            return;
+        }
+        grid(
+            result,
+            Object.entries(sample).map(([metric, value]) => {
+                const change = Number((value - previous[metric]).toFixed(2));
+                return {
+                    Metric: metric + (['Duration', 'SQL time'].includes(metric) ? ' (ms)' : ''),
+                    Baseline: previous[metric],
+                    Current: value,
+                    Change: (change > 0 ? '+' : '') + change,
+                };
+            }),
+            false,
+            { selectable: false }
+        );
+    }
+    const line = bar(
+        panel,
+        button('Pin baseline', () => {
+            baselines.set(key, sample);
+            render();
+        }),
+        button('Clear baseline', () => {
+            baselines.delete(key);
+            render();
+        })
+    );
+    if (request.method === 'GET')
+        line.append(
+            primaryButton('Create regression case', () =>
+                tool('Test studio', {
+                    path: request.path,
+                    status: res.status,
+                    maxMs: Math.ceil(Math.max(1, res.ms) * 1.25),
+                    maxQueries: res.queries.length,
+                })
+            )
+        );
+    panel.open = baselines.has(key);
+    render();
 }

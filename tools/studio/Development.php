@@ -78,7 +78,7 @@ final class Development
                     $args[] = '--module=' . $input['moduleId'];
                 }
             }
-            return $this->process($args);
+            return $this->process($args, cancellable: !empty($input['cancellable']) && PHP_SAPI === 'cli-server');
         }
         if ($action === 'format') {
             $text = $input['content'];
@@ -189,6 +189,40 @@ final class Development
         return ['output'=>$run(['commit','--only','-m',$message,'--',...$selected])];
     }
 
+    public function staging(string $module, array $input): array
+    {
+        $run = function (array $args): string {
+            $res = $this->process(['--literal-pathspecs','--no-pager',...$args], '', 'git');
+            if ($res['exit']) throw new RuntimeException($res['output'] ?: 'Git staging failed.');
+            return $res['output'];
+        };
+        $prefix = "modules/$module/";
+        $raw = $run(['status','--porcelain=v1','--no-renames','--untracked-files=all','-z','--',$prefix]);
+        $paths = [];
+        foreach (explode("\0", $raw) as $item) {
+            $path = substr($item,3);
+            if (str_starts_with($path,$prefix) && preg_match(Changes::SOURCE, substr($path,strlen($prefix)))) {
+                $paths[$path] = substr($item,0,2);
+            }
+        }
+        if (!isset($input['path'])) return compact('paths');
+        $path = $input['path'];
+        $stage = ($input['stage'] ?? false) === true;
+        if (!isset($paths[$path])) throw new RuntimeException('Refresh the changed files.');
+        $diff = $run(['diff','--no-ext-diff','--no-textconv','--no-color',...($stage ? [] : ['--cached']),'--',$path]);
+        if ($paths[$path] === '??') {
+            if (!$stage) throw new RuntimeException('This file is untracked.');
+            $diff = (new Changes($this->root,$module))->read(substr($path,strlen($prefix))) ?? throw new RuntimeException('File missing.');
+        }
+        $apply = hash('sha256', serialize([$path,$stage,$paths[$path],$diff,$run(['ls-files','-s','--',$path])]));
+        if (!isset($input['apply'])) return compact('apply','diff');
+        if ($apply !== $input['apply']) throw new RuntimeException('Changes moved. Preview again.');
+        if (!$stage && $paths[$path][0] === 'A' && $this->process(['rev-parse','--verify','HEAD'], '', 'git')['exit']) {
+            return ['output'=>$run(['rm','--cached','--',$path])];
+        }
+        return ['output'=>$run([$stage ? 'add' : 'restore', ...($stage ? [] : ['--staged']), '--', $path])];
+    }
+
     public function git(string $module): array
     {
         $scope = 'modules/' . $module;
@@ -203,7 +237,7 @@ final class Development
         return ['status' => $run(['status','--short','--untracked-files=all']), 'working' => $run($diff), 'staged' => $run([...$diff,'--cached'])];
     }
 
-    private function process(array $args, string $stdin = '', string $program = PHP_BINARY, bool $debug = false): array
+    private function process(array $args, string $stdin = '', string $program = PHP_BINARY, bool $debug = false, bool $cancellable = false): array
     {
         $in = tmpfile();
         $out = tmpfile();
@@ -215,8 +249,20 @@ final class Development
             unset($env['XDEBUG_CONFIG'], $env['XDEBUG_MODE'], $env['XDEBUG_TRIGGER']);
         }
         $process = proc_open([$program, ...$args], [$in, $out, ['redirect', 1]], $pipes, $this->root, $env);
-        $start = microtime(true);
+        $start = $heartbeat = microtime(true);
+        if ($cancellable) ignore_user_abort(true);
         do {
+            if ($cancellable && microtime(true) - $heartbeat > 0.25) {
+                $heartbeat = microtime(true);
+                echo str_repeat(' ', 4096);
+                if (ob_get_level()) ob_flush();
+                flush();
+                if (connection_aborted()) {
+                    proc_terminate($process, 9);
+                    proc_close($process);
+                    throw new RuntimeException('Studio command cancelled.');
+                }
+            }
             usleep(20000);
             $status = proc_get_status($process);
             if (!$status['running']) {

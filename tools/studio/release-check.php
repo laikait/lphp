@@ -112,7 +112,7 @@ PHP;
     sort($times);
     printf("60-layer preview median %.2f ms, p95 %.2f ms, %d files\n", $times[19], $times[37], count($hashes));
     mkdir("$dir/templates/client", 0700, true);
-    for ($i = 0;$i < 300;$i++) {
+    for ($i = 0;$i < 5000;$i++) {
         mkdir("$dir/modules/Example$i");
         file_put_contents("$dir/modules/Example$i/module.php", "<?php return static function () {};\n");
         file_put_contents("$dir/templates/client/page$i.twig", '<p>Example</p>');
@@ -120,10 +120,10 @@ PHP;
     $start = hrtime(true);
     $index = $studio->handle(['action' => 'index']);
     $catalog = $studio->handle(['action' => 'viewLibrary']);
-    if (count($index['catalog']) < 300 || count($catalog['views']) < 300) {
+    if (count($index['catalog']) < 5000 || count($catalog['views']) < 5000) {
         throw new RuntimeException('Incomplete project index.');
     }
-    printf("300 modules and templates indexed in %.1f ms, peak %.1f MB\n", (hrtime(true) - $start) / 1e6, memory_get_peak_usage(true) / 1048576);
+    printf("5000 modules and templates indexed in %.1f ms, peak %.1f MB\n", (hrtime(true) - $start) / 1e6, memory_get_peak_usage(true) / 1048576);
 } finally {
     $zip->close();
     foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST) as $file) {

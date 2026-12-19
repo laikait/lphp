@@ -8,13 +8,13 @@ use App\Engine\Module\ModuleDiscovery;
 use App\Engine\Module\ModuleIdentity;
 use App\Engine\Module\ModulePath;
 
-foreach (['ProjectStudio','ProjectEdits','PortalLogic','Portal','Registry','Workspace','MappedApi','StudioMedia','RecordRules', 'Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor','ViewLibrary','ViewDesigner'] as $service) {
+foreach (['PhpSymbols','ProjectStudio','ProjectEdits','PortalLogic','Portal','Registry','Workspace','MappedApi','StudioMedia','RecordRules', 'Schema', 'Changes', 'Source', 'Development', 'Packages', 'LanguageServer','Refactor','ViewLibrary','ViewDesigner'] as $service) {
     require_once __DIR__ . "/$service.php";
 }
 
 final class Studio
 {
-    public const VERSION = '1.0.0-beta.1';
+    public const VERSION = '1.0.0-rc.1';
     private string $modules;
 
     public function __construct(private string $root)
@@ -57,6 +57,17 @@ final class Studio
             return (new ConfigManager())->handle($this->root, $input);
         }
         $action=$input['action'];
+        if ($action === 'sandbox') return ProjectStudio::sandbox($input);
+        if ($action === 'phpDiagnostics') return ['issues'=>PhpSymbols::diagnostics($input['content'])];
+        if ($action === 'routeAccess') {
+            $runtime = (new Development($this->root))->run(['action'=>'inspect'], array_keys(ModuleDiscovery::catalog($this->modules)));
+            $access = [];
+            foreach ($runtime['capabilities'] as $name) {
+                $capability = App\Engine\Auth\Capability::of($name);
+                $access[$name] = array_keys(array_filter($runtime['grants'], $capability->coveredByAny(...)));
+            }
+            return ['roles'=>$runtime['roles'], 'access'=>$access, 'routes'=>$runtime['routes']];
+        }
         if ($action==='registry') return Registry::catalog($this->root);
         if ($action==='assist') return (new Development($this->root))->assist($input);
         if ($action==='projectDefaults') return Workspace::defaults($this->root,$input);
@@ -134,6 +145,9 @@ final class Studio
         if ($action === 'restSource') return ProjectStudio::sources($input);
         if ($action === 'simulatePortal') {
             $portal = $input['portal'];
+            if (!empty($input['account'])) {
+                return ['allowed'=>true,'cards'=>[],'html'=>Portal::preview($portal, [], $library, $input['sample'] ?? [], true, $input['role'] === '')];
+            }
             if ($input['role'] === '' || $input['role'] !== $portal['role']) return ['allowed'=>false];
             $dev = new Development($this->root);
             $cards = [];
@@ -150,7 +164,7 @@ final class Studio
                 return $result;
             });
             foreach ($cards as $i=>$rows) $cards[$i] = Portal::transform($rows, $portal['widgets'][$i]['steps']);
-            return ['allowed'=>true, 'cards'=>$cards];
+            return ['allowed'=>true, 'cards'=>$cards, 'html'=>Portal::preview($portal, $cards, $library, $input['sample'] ?? [], false, false)];
         }
         if ($action === 'branches') return (new Development($this->root))->branches($input);
         if ($action === 'version' && ($input['module']===ViewLibrary::PROJECT || isset($this->ids[$input['module']]))) {
@@ -182,6 +196,24 @@ final class Studio
             return ['manifest' => $package['manifest'], 'installed' => in_array($package['manifest']['module'], $modules, true)];
         }
         $module = $input['module'];
+        if ($module === '@modules') {
+            $changes = new Changes($this->root, $module);
+            if ($action === 'backups') return ['items'=>$changes->revisions()];
+            if ($action === 'generate' && $input['kind'] === 'undo') {
+                $files = $changes->rollback($input['revision']);
+                return $changes->apply(array_intersect_key($input, ['apply'=>true]), $files, array_keys($files), '');
+            }
+            if ($action !== 'generate' || $input['kind'] !== 'renameSymbol' || $input['symbolKind'] !== 'class') {
+                throw new InvalidArgumentException('Select a class for a project rename.');
+            }
+            $paths = [];
+            foreach ($modules as $owner) {
+                foreach ($this->files("$this->modules/$owner") as $file) {
+                    if (str_ends_with($file, '.php')) $paths[] = "$owner/$file";
+                }
+            }
+            return PhpSymbols::rename($changes, $paths, $input);
+        }
         if ($action === 'snapshot' || ($action==='generate' && $input['kind']==='restoreSnapshot')) {
             if ($module===ViewLibrary::PROJECT || isset($this->ids[$module])) {
                 $folder=$module===ViewLibrary::PROJECT ? "$this->root/templates" : "$this->modules/$module";
@@ -204,6 +236,12 @@ final class Studio
             $dir = $module === ViewLibrary::PROJECT ? "$this->root/templates" : "$this->modules/$module";
             if (!is_dir($dir) || realpath($dir) !== $dir) throw new RuntimeException('Choose a local source directory.');
             return ProjectEdits::edit($input, new Changes($this->root,$module), $this->files($dir));
+        }
+        if ($action === 'generate' && ($input['kind'] ?? '') === 'syncInstances'
+            && ($module === ViewLibrary::PROJECT || isset($this->ids[$module]))) {
+            $changes = new Changes($this->root, $module);
+            $files = ViewDesigner::syncInstances($changes, $input, $library);
+            return $changes->apply(array_intersect_key($input, ['apply'=>true]), $files, array_keys($files), '');
         }
         if ($action === 'syncDesignText' && ($module === ViewLibrary::PROJECT || isset($this->ids[$module]))) {
             return ViewDesigner::syncText($input, $library);
@@ -260,6 +298,41 @@ final class Studio
         }
         $input['moduleId'] = $new ? $id : $this->ids[$module];
         $changes = new Changes($this->root, $module);
+        if ($action === 'generate' && $kind === 'renameSymbol') {
+            return PhpSymbols::rename($changes, $this->files($dir), $input);
+        }
+        if ($action === 'symbolReferences') {
+            $matches = [];
+            foreach ($modules as $owner) {
+                $reader = new Changes($this->root, $owner);
+                foreach ($this->files("$this->modules/$owner") as $file) {
+                    if (!str_ends_with($file, '.php')) continue;
+                    $body = $reader->read($file);
+                    if (stripos($body, $input['symbol']) === false) continue;
+                    $lines = explode("\n",$body);
+                    foreach (PhpSymbols::references($body,$input['symbol']) as $line) {
+                        $matches[] = compact('owner','file','line') + ['source'=>trim($lines[$line-1])];
+                        if (count($matches) >= 500) break 3;
+                    }
+                }
+            }
+            return compact('matches');
+        }
+        if ($action === 'pageProviders') {
+            $runtime = (new Development($this->root))->run(['action'=>'inspect'], $modules);
+            $models = array_filter($library->catalog()['models'], static fn($k) => dirname($k) === $module, ARRAY_FILTER_USE_KEY);
+            $tables = [];
+            $offline = false;
+            if ($models) {
+                try {
+                    $tables = (new Development($this->root))->run(['action'=>'dataView'], $modules)['tables'];
+                } catch (RuntimeException) {
+                    $offline = true;
+                }
+            }
+            $sources = MappedApi::providers($changes, $module, $input['moduleId'], $runtime);
+            return compact('sources', 'models', 'tables', 'offline');
+        }
         if ($action === 'inferModel') return ProjectStudio::infer($changes->read($input['file']) ?? '');
         if ($action === 'openPortal') return Portal::open($changes,$input['moduleId'],'App\\Modules\\'.str_replace('/','\\',$module));
         if ($action === 'watchModule') {
@@ -269,6 +342,7 @@ final class Studio
             }
             return ['hash'=>hash_final($hash)];
         }
+        if ($action === 'staging') return (new Development($this->root))->staging($module, $input);
         if ($action === 'selectCommit') return (new Development($this->root))->selectCommit($module,$input);
         if ($action === 'git') {
             return (new Development($this->root))->git($module);
@@ -447,6 +521,9 @@ final class Studio
             $blueprint = json_decode($files['builder.json'] ?? '{}', true);
             $replace = array_filter(array_keys($files), Schema::managedAsset(...));
             $replace = array_merge($replace, ['module.php', 'builder.json', 'Http/Records.php', 'Templates/index.php', 'Templates/index.twig', 'Templates/navigation.php', 'Templates/navigation.twig', 'Model/' . ($blueprint['modelClass'] ?? $input['moduleId']) . '.php']);
+        } elseif ($kind === 'orderRoutes') {
+            $files = ['module.php'=>Source::orderRoutes($changes->read('module.php'), $input['names'])];
+            $replace = ['module.php'];
         } elseif (in_array($kind, ['route','permission','translation','test'], true)) {
             if ($kind === 'permission' && isset($input['grants'])) {
                 $access = (new Development($this->root))->run(['action' => 'inspect'], $modules);
@@ -455,8 +532,12 @@ final class Studio
                     if (($declaration['module'] ?? null) !== $input['moduleId'] || $declaration['direct'] !== $input['previous']) {
                         throw new RuntimeException('Refresh Permissions and select the declaring module.');
                     }
-                } elseif ($declaration || !$input['grants']) {
-                    throw new InvalidArgumentException('Choose a new role and select at least one grant.');
+                } elseif ($declaration || (!$input['grants'] && empty($input['inherits']))) {
+                    throw new InvalidArgumentException('Choose a new role and select a grant or parent role.');
+                }
+                if (isset($input['inherits']) && (!is_array($input['inherits']) || !array_is_list($input['inherits'])
+                    || array_diff($input['inherits'], $access['roles']) || (!empty($input['editRole']) && $input['inherits']))) {
+                    throw new InvalidArgumentException('Choose declared parents for a new role.');
                 }
                 if (array_diff($input['grants'], array_merge($access['capabilities'], ...array_values($access['grants'])))) {
                     throw new InvalidArgumentException('Select known grants.');
@@ -472,7 +553,8 @@ final class Studio
                     if (!empty($input['remove']) || (!empty($input['original']) && $route['name'] === $input['original'] && $route['module'] === $input['moduleId'])) {
                         continue;
                     }
-                    if ($input['name'] === $route['name'] || ($fullPath === $route['path'] && strtoupper($input['method']) === $route['method'])) {
+                    if ($input['name'] === $route['name'] || (strtoupper($input['method']) === $route['method']
+                        && preg_replace('/\{\w+\}/', '{}', $fullPath) === preg_replace('/\{\w+\}/', '{}', $route['path']))) {
                         throw new RuntimeException('Route name or method and path already registered.');
                     }
                 }
@@ -613,12 +695,49 @@ final class Studio
                 throw new RuntimeException('This route already exists.');
             }
         }
+        $provider = $input['provider'] ?? '';
+        $permission = $input['permission'] ?? '';
+        $rate = $input['rate'] ?? '';
+        if ($provider === '@model') {
+            $model = $input['model'];
+            $properties = (new ViewLibrary($this->root, $this->ids))->catalog()['models'][$model] ?? [];
+            $fields = $input['providerFields'] ?? [];
+            $table = $input['providerTable'];
+            if ($permission === '' || dirname($model) !== $input['module'] || !$fields || !array_is_list($fields)
+                || array_diff($fields, $properties) || count($fields) > 16) {
+                throw new InvalidArgumentException('Choose a local model, 1–16 matching columns and an existing page capability.');
+            }
+            $plan = ['table'=>$table, 'columns'=>array_map(static fn($f)=>"$table.$f", $fields), 'limit'=>25, 'sortBy'=>'Label'];
+            $compiled = (new Development($this->root))->run(['action'=>'dataView','compile'=>true,'plan'=>$plan], $modules);
+        } elseif ($provider !== '') {
+            $source = MappedApi::providers($changes, $input['module'], $id, $runtime)[$provider] ?? throw new InvalidArgumentException('Refresh the page providers.');
+            $fields = $input['providerFields'] ?? [];
+            if (!$fields || !array_is_list($fields) || array_diff($fields, $source['fields'])) {
+                throw new InvalidArgumentException('Select fields from the current provider.');
+            }
+            $permission = $source['permission'];
+            $rate = $source['rate'] ?: $rate;
+        }
+        if ($permission !== '' && !in_array($permission, $runtime['capabilities'], true)) {
+            throw new InvalidArgumentException('Declare the page capability first.');
+        }
         $files = Source::component([
             'kind' => 'route','name' => $name,'path' => $path,'handler' => $handler,'method' => 'GET',
-            'auth' => true,'openapi' => false,'rate' => '','permission' => '','module' => $input['module'],'moduleId' => $id,
+            'auth' => true,'openapi' => false,'rate' => $rate,'permission' => $permission,'module' => $input['module'],'moduleId' => $id,
         ], $changes, $ns);
         $starter = ModuleScaffold::files($id, $ns, ['http','templates'])['Http/Index.php'];
         $reference = $input['kind'] === 'viewPage' ? $input['reference'] : "@$id/$view";
+        if ($provider === '@model') {
+            $files["Http/$handler.php"] = strtr(file_get_contents(__DIR__.'/model-page.stub'), [
+                '{{ns}}'=>$ns, '{{handler}}'=>$handler, '{{sql}}'=>var_export($compiled['sql'],true),
+                '{{view}}'=>var_export($reference,true), '{{fields}}'=>var_export(array_values(array_unique($fields)),true),
+            ]);
+            return $files;
+        }
+        if ($provider !== '') {
+            $files["Http/$handler.php"] = MappedApi::page($ns, $handler, $provider, $reference, $fields, $source);
+            return $files;
+        }
         $files["Http/$handler.php"] = str_replace(['final class Index', "@$id/index"], ["final class $handler", $reference], $starter);
         return $files;
     }
@@ -890,8 +1009,10 @@ final class Studio
             $linked = (new ViewLibrary($this->root, $this->ids))->releaseLinks($files);
             return count($linked) . ' linked template sources resolved';
         });
-        $check('Runtime',function()use($id){
-            $runtime=(new Development($this->root))->run(['action'=>'inspect'],array_keys($this->ids));
+        $routeAccess = [];
+        $check('Runtime',function()use($id, &$routeAccess){
+            $runtime=(new Development($this->root))->run(['action'=>'inspect','reviewAccess'=>$id],array_keys($this->ids));
+            $routeAccess = $runtime['routeAccess'] ?? [];
             if(!in_array($id,$runtime['moduleIds'],true)) throw new RuntimeException('Module not discovered. Check configured paths.');
             return count($runtime['routes']).' registered routes';
         });
@@ -916,8 +1037,8 @@ final class Studio
             });
         }
         $ready=!in_array('Failed',array_column($checks,'result'),true);
-        $digest=hash('sha256',serialize([$files,$versions,$linked,$configHashes]));
-        $result=compact('checks','ready','digest','module')+['version'=>$versions[$id],'studio'=>self::VERSION,'framework'=>\App\Engine\Core\Application::VERSION];
+        $digest=hash('sha256',serialize([$files,$versions,$linked,$configHashes,$routeAccess]));
+        $result=compact('checks','ready','digest','module','routeAccess')+['version'=>$versions[$id],'studio'=>self::VERSION,'framework'=>\App\Engine\Core\Application::VERSION];
         if ($ready && !empty($input['build'])) {
             $package=Packages::export($module,$files);
             Packages::unpack($package['archive']);
@@ -974,6 +1095,7 @@ final class Studio
 
     private function index(array $modules, array $known): array
     {
+        $known = array_fill_keys($known, true);
         $counts = array_count_values($this->ids);
         $catalog = $matches = $symbols = [];
         foreach ($modules as $module) {
@@ -987,14 +1109,15 @@ final class Studio
             }
             $catalog[$module]['managedRoutes'] = array_keys(Source::registrations($entry));
             foreach ($catalog[$module]['dependencies'] as $required => $constraint) {
-                if (!in_array($required, $known, true)) {
+                if (!isset($known[$required])) {
                     $catalog[$module]['problems'][] = "Cannot find $required $constraint locally";
                 }
             }
             if (in_array('builder.json', $files, true)) {
+                $fileSet = array_fill_keys($files, true);
                 $blueprint = json_decode($changes->read('builder.json'), true);
                 foreach (($blueprint['generated'] ?? []) as $generated => $digest) {
-                    if (!in_array($generated, $files, true)) {
+                    if (!isset($fileSet[$generated])) {
                         $catalog[$module]['problems'][] = "Missing $generated";
                     } elseif (hash('sha256', $changes->read($generated)) !== $digest) {
                         $catalog[$module]['customized'][] = $generated;
@@ -1015,13 +1138,14 @@ final class Studio
                     $catalog[$module]['problems'][] = "$file: " . $error->getMessage() . ' at line ' . $error->getLine();
                     continue;
                 }
+                $sourceLines = explode("\n", $source ?? "");
                 $declaration = false;
                 foreach ($tokens as $token) {
                     if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG], true)) {
                         continue;
                     }
                     if ($declaration && is_array($token) && $token[0] === T_STRING) {
-                        $symbols[] = compact('module', 'file') + ['name' => $token[1], 'line' => $token[2]];
+                        $symbols[] = compact('module', 'file') + ['name' => $token[1], 'line' => $token[2], 'signature'=>substr(trim($sourceLines[$token[2]-1]),0,240)];
                     }
                     $declaration = is_array($token) && in_array($token[0], [T_FUNCTION, T_CLASS, T_INTERFACE, T_ENUM, T_TRAIT], true);
                 }

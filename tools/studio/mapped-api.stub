@@ -12,11 +12,11 @@ final class {{handler}}
 {
     private const MAP = {{map}};
 
-    public function __construct(private readonly Records $records{{connection}}) {}
+    public function __construct(private readonly Records $records{{connection}}{{auth}}) {}
 
 {{wrapper}}    {{methodName}}(Request $request): Response
     {
-        $method = '{{method}}';
+{{guard}}        $method = '{{method}}';
         $query = array_intersect_key($request->query(), array_flip(['page','id','q']));
         $body = [];
         if ($method !== 'GET') {

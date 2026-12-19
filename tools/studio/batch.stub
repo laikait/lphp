@@ -14,13 +14,27 @@ final class {{class}} implements Job
 
     public function handle(ConnectionManager $db, HookEngine $hooks): void
     {
-        $table = $db->connection()->table({{table}});
-        $matching = $table->where({{column}}, {{from}});
-{{filter}}        foreach ($matching->select('id')->orderBy('id')->limit({{limit}})->get() as $row) {
-            $affected = $matching->where('id', $row['id'])->update([{{column}} => {{to}}{{timestamp}}]);
-            if ($affected) {
-                $hooks->do({{event}}, $row['id'], {{from}}, {{to}});
+        $connection = $db->connection();
+        $matching = $connection->table({{table}})->where({{column}}, {{from}});
+{{filter}}        foreach ({{groups}} as $tests) {
+            $matching = $matching->where(static function ($group) use ($tests) {
+                foreach ($tests as $i => [$field, $op, $value]) {
+                    $group = $i ? $group->orWhere($field, $op, $value) : $group->where($field, $op, $value);
+                }
+                return $group;
+            });
+        }
+        $changed = $connection->transaction(static function () use ($matching): array {
+            $ids = [];
+            foreach ($matching->select('id')->orderBy('id')->limit({{limit}})->get() as $row) {
+                if ($matching->where('id', $row['id'])->update([{{column}} => {{to}}{{timestamp}}])) {
+                    $ids[] = $row['id'];
+                }
             }
+            return $ids;
+        }, retries: {{retries}});
+        foreach ($changed as $id) {
+            $hooks->do({{event}}, $id, {{from}}, {{to}});
         }
     }
 }

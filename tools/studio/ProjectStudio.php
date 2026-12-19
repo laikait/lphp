@@ -84,12 +84,71 @@ final class ProjectStudio
         return $plans;
     }
 
+    /** Compile the same migration plan as the builder into a disposable connection. */
+    public static function sandbox(array $input): array
+    {
+        if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+            throw new RuntimeException('Enable PDO SQLite for database simulation.');
+        }
+        $spec = $input['spec'];
+        $plans = self::application($spec);
+        $db = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+        $db->exec('PRAGMA foreign_keys = ON');
+        $db->beginTransaction();
+        $tables = [];
+        foreach ($spec['members'] as $member) {
+            $name = $member['name'];
+            $plan = $plans[$name];
+            $fields = $plan['fields'];
+            $rows = $input['rows'][$name] ?? [];
+            if (!is_array($rows) || !array_is_list($rows) || count($rows) > 250 || !$fields || count($fields) > 100) {
+                throw new InvalidArgumentException('Use 1–100 fields and up to 250 test records per module.');
+            }
+            $migration = Schema::simulate(['driver'=>'sqlite','fields'=>$fields,'table'=>$plan['table']]);
+            $columns = ['id', ...array_column($fields, 'name')];
+            $placeholders = implode(',', array_fill(0, count($columns), '?'));
+            $names = '"' . implode('","', $columns) . '"';
+            $table = $plan['table'];
+            try {
+                foreach ($migration['up'] as $sql) $db->prepare($sql)->execute();
+                $insert = $db->prepare("INSERT INTO \"$table\" ($names) VALUES ($placeholders)");
+                foreach ($rows as $i=>$row) {
+                    if (!is_int($row['id'] ?? null) || $row['id'] <= 0) throw new InvalidArgumentException('Expected a positive test record ID.');
+                    $values = [$row['id']];
+                    foreach ($fields as $field) {
+                        $key = $field['name'];
+                        if (isset($member['link']['column']) && $key === $member['link']['column']) $key = $member['link']['field'];
+                        $value = $row[$key] ?? $field['default'] ?? null;
+                        if ($value === '') $value = null;
+                        if ($value !== null && !is_scalar($value)) throw new InvalidArgumentException("Invalid test value in $name.$key.");
+                        if ($value !== null && in_array($field['type'], ['integer','bigInteger'], true) && filter_var($value, FILTER_VALIDATE_INT) === false) {
+                            throw new InvalidArgumentException("Use a whole number for $name.$key.");
+                        }
+                        if ($value !== null && $field['type'] === 'decimal' && !is_numeric($value)) throw new InvalidArgumentException("Use a number for $name.$key.");
+                        $values[] = is_bool($value) ? (int)$value : $value;
+                    }
+                    $insert->execute($values);
+                }
+                $tables[] = ['module'=>$name,'table'=>$table,'rows'=>(int)$db->query("SELECT COUNT(*) FROM \"$table\"")->fetchColumn(),
+                    'relationships'=>count($db->query("PRAGMA foreign_key_list(\"$table\")")->fetchAll())];
+            } catch (PDOException $error) {
+                throw new InvalidArgumentException("Check $name fields, required values, unique keys and linked records. " . $error->getMessage());
+            }
+        }
+        $db->rollBack();
+        return compact('tables');
+    }
+
     public static function snapshots(string $root, array $input, array $paths): array
     {
         $owner = $input['module'];
         $changes = new Changes($root, $owner);
         $scope = ['scope' => 'source-history.' . $owner];
         if ($input['action'] === 'snapshot' && !isset($input['label'])) {
+            if (isset($input['inspect'])) {
+                $version = Workspace::drafts($root, $scope + ['id'=>$input['inspect']]);
+                return ['files'=>array_keys($version['data']['files'])];
+            }
             return Workspace::drafts($root, $scope);
         }
         $files = [];
@@ -115,6 +174,22 @@ final class ProjectStudio
         };
         if ($roots($files) !== $roots($saved)) {
             throw new RuntimeException('Module membership changed. Restore the same group before comparing source.');
+        }
+        if (isset($input['selectedFiles'])) {
+            $selected = $input['selectedFiles'];
+            if (!$selected || array_diff($selected, array_keys($saved)) || !empty($input['removeExtra'])) {
+                throw new InvalidArgumentException('Choose saved files only for a partial restore.');
+            }
+            // A compiled view and its visual blueprint describe one revision.
+            foreach ($selected as $path) {
+                $base = preg_replace('/\.(?:php|twig|studio\.json)$/D', '', $path);
+                if ($path !== $base && isset($saved["$base.studio.json"])) {
+                    foreach (['php','twig','studio.json'] as $suffix) {
+                        if (isset($saved["$base.$suffix"])) $selected[] = "$base.$suffix";
+                    }
+                }
+            }
+            $saved = array_intersect_key($saved, array_flip($selected));
         }
         if (!empty($input['removeExtra'])) {
             foreach (array_diff_key($files, $saved) as $file => $body) {

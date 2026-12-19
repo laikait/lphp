@@ -28,7 +28,7 @@ async function travelDesigns(forward) {
             from.pop();
             throw Error('This design has a newer saved revision. Use Backups to review earlier files.');
         }
-        activeJournal.replay(forward ? entry.after : entry.before);
+        await activeJournal.replay(forward ? entry.after : entry.before);
         to.push(from.pop());
         message((forward ? 'Redid' : 'Undid') + ' an edit in ' + entry.page + '. Review to save.');
     } finally {

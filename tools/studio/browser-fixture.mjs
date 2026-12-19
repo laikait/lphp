@@ -59,7 +59,20 @@ export async function studioFixture() {
         }
         rmSync(root + '/modules/Broken', { recursive: true });
         const url = line.toString().match(/http:\/\/\S+/)[0];
-        return { root, url, close };
+        // Studio prints its URL before PHP starts listening. A warm browser can get there first.
+        const asset = new URL('/amount.js', url);
+        const deadline = Date.now() + 5000;
+        while (server.exitCode === null && Date.now() < deadline) {
+            try {
+                const response = await fetch(asset, { signal: AbortSignal.timeout(1000), redirect: 'error' });
+                if (response.ok && (await response.text()).includes('function screenAmount'))
+                    return { root, url, close };
+            } catch (error) {
+                if (error.cause?.code !== 'ECONNREFUSED' && error.name !== 'TimeoutError') throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        throw new Error('The Studio fixture did not start listening within five seconds.');
     } catch (error) {
         close();
         throw error;

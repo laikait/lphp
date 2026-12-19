@@ -16,6 +16,42 @@ final class ViewDesigner
         return $engine;
     }
 
+    public static function syncInstances(Changes $changes, array $input, ViewLibrary $library): array
+    {
+        $instance = $input['instance'];
+        if (!in_array($instance['type'] ?? '', ['Component','Require'], true) || empty($instance['reference'])) {
+            throw new InvalidArgumentException('Choose a linked component or include.');
+        }
+        $visit = static function (array &$blocks) use (&$visit, $instance): void {
+            foreach ($blocks as &$block) {
+                if (!empty($block['locked'])) continue;
+                if ($block['type'] === $instance['type'] && ($block['reference'] ?? '') === $instance['reference']) {
+                    foreach (['constants','slots','props','variant','style'] as $key) {
+                        if (array_key_exists($key, $instance)) $block[$key] = $instance[$key];
+                        else unset($block[$key]);
+                    }
+                }
+                if (!empty($block['children'])) $visit($block['children']);
+            }
+        };
+        $files = [];
+        $module = $input['module'];
+        foreach ($library->catalog()['views'] as $view) {
+            if (!$view['editable'] || $view['module'] !== $module) continue;
+            $name = $view['name'];
+            $base = ($module === ViewLibrary::PROJECT ? '' : 'Templates/') . $name;
+            $meta = $changes->read("$base.studio.json");
+            $previous = Registry::blueprint(json_decode($meta, true, 32, JSON_THROW_ON_ERROR));
+            $design = $previous['design'];
+            $visit($design['blocks']);
+            if ($design === $previous['design']) continue;
+            $revision = hash('sha256', $meta);
+            $files += self::plan($changes, compact('module','name','revision','design'), clone $library);
+        }
+        if (!$files) throw new InvalidArgumentException('No unlocked instances need updating in this scope.');
+        return $files;
+    }
+
     public static function plan(Changes $changes, array $input, ViewLibrary $library, bool $compare = false): array
     {
         $name = ViewLibrary::name($input['name']);
@@ -480,7 +516,15 @@ final class ViewDesigner
                 default=>throw new InvalidArgumentException('Choose an entrance animation.'),
             };
             $rules[] = "@keyframes in-%layer% { from { $from } }";
-            $rules[] = '@media (prefers-reduced-motion:no-preference) { .%layer% { animation:in-%layer% 420ms ease-out } }';
+            $trigger = match ($block['motionTrigger'] ?? '') {
+                '', 'Load'=>'', 'Hover'=>':hover', 'Focus'=>':focus-within', 'Press'=>':active',
+                default=>throw new InvalidArgumentException('Choose a motion trigger.'),
+            };
+            $speed = match ($block['motionSpeed'] ?? '') {
+                '', 'Normal'=>420, 'Fast'=>180, 'Slow'=>800,
+                default=>throw new InvalidArgumentException('Choose a motion speed.'),
+            };
+            $rules[] = "@media (prefers-reduced-motion:no-preference) { .%layer%$trigger { animation:in-%layer% {$speed}ms ease-out } }";
         }
         if (!empty($block['duration'])) {
             $rules[] = '@media (prefers-reduced-motion:reduce) { .%layer% { transition:none!important } }';

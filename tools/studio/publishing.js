@@ -3,7 +3,7 @@
 async function documentsStudio() {
     const box = article('Email and report designer'),
         controls = bar(box);
-    const mode = field(controls, 'Document type', 'Email', ['Email', 'Report']);
+    const mode = field(controls, 'Document type', 'Email', ['Email', 'Report', 'Invoice']);
     const name = field(controls, 'Template path', 'mail/welcome');
     const engine = engineField(controls, 'Document engine', 'twig');
     const accent = field(controls, 'Accent color', '#3152cc', null, 'color');
@@ -20,7 +20,85 @@ async function documentsStudio() {
         null,
         2
     );
-    box.append(layers);
+    const invoice = node('section'),
+        standardSample = sample.value;
+    box.append(layers, invoice);
+    function invoiceEditor() {
+        invoice.replaceChildren();
+        if (mode.value !== 'Invoice') return;
+        const top = bar(invoice),
+            number = field(top, 'Invoice number', 'INV-001'),
+            customer = field(top, 'Customer', 'Example Co'),
+            tax = field(top, 'Tax %', '5');
+        const body = node('div'),
+            total = node('output'),
+            lines = [{ description: 'Subscription', quantity: '2', price: '25.00' }];
+        total.setAttribute('aria-live', 'polite');
+        function calculate() {
+            try {
+                let subtotal = '0.00';
+                const rows = lines.map((line) => {
+                    if (!line.quantity || !line.price) throw Error('Enter quantity and price');
+                    const amount = screenAmount(line.quantity, '*', line.price);
+                    subtotal = screenAmount(subtotal, '+', amount);
+                    return { ...line, amount };
+                });
+                const taxAmount = screenAmount(subtotal, '%', tax.value || '0'),
+                    amountDue = screenAmount(subtotal, '+', taxAmount);
+                sample.value = JSON.stringify(
+                    {
+                        number: number.value,
+                        customer: customer.value,
+                        rows,
+                        subtotal,
+                        tax: taxAmount,
+                        total: amountDue,
+                    },
+                    null,
+                    2
+                );
+                total.textContent = 'Subtotal ' + subtotal + ' · Tax ' + taxAmount + ' · Total ' + amountDue;
+            } catch (e) {
+                sample.value = '';
+                total.textContent = e.message;
+            }
+        }
+        function refresh() {
+            body.replaceChildren();
+            for (const line of lines) {
+                const row = bar(body);
+                for (const [key, label] of Object.entries({
+                    description: 'Description',
+                    quantity: 'Quantity',
+                    price: 'Unit price',
+                })) {
+                    const input = field(row, label, line[key]);
+                    input.oninput = () => {
+                        line[key] = input.value;
+                        calculate();
+                    };
+                }
+                row.append(
+                    button('Remove line', () => {
+                        lines.splice(lines.indexOf(line), 1);
+                        refresh();
+                    })
+                );
+            }
+            calculate();
+        }
+        top.oninput = calculate;
+        invoice.append(
+            body,
+            button('Add invoice line', () => {
+                if (lines.length >= 20) throw Error('Use up to 20 sample lines');
+                lines.push({ description: '', quantity: '1', price: '0.00' });
+                refresh();
+            }),
+            total
+        );
+        refresh();
+    }
     const draw = orderedRows(layers, items, (row, b) => {
         const type = field(row, 'Content block', b.type, [
             'Title',
@@ -45,6 +123,22 @@ async function documentsStudio() {
         }
     });
     mode.onchange = () => {
+        sample.value = standardSample;
+        invoiceEditor();
+        if (mode.value === 'Invoice') {
+            name.value = 'reports/invoice';
+            items.splice(
+                0,
+                items.length,
+                { type: 'Title', text: 'Invoice {{number}}' },
+                { type: 'Text', text: 'Bill to {{customer}}' },
+                { type: 'Table', text: 'description, quantity, price, amount' },
+                { type: 'Text', text: 'Subtotal {{subtotal}} · Tax {{tax}}' },
+                { type: 'Callout', text: 'Total due {{total}}' }
+            );
+            draw();
+            return;
+        }
         const mail = mode.value === 'Email';
         name.value = mail ? 'mail/welcome' : 'reports/summary';
         items.splice(
@@ -77,6 +171,7 @@ async function documentsStudio() {
         () => ({ mode: mode.value, name: name.value, engine: engine.value, accent: accent.value, items }),
         (saved) => {
             mode.value = saved.mode;
+            invoiceEditor();
             name.value = saved.name;
             engine.value = saved.engine;
             accent.value = saved.accent;
@@ -309,7 +404,7 @@ async function applicationManual() {
                     ' ' +
                     r.path +
                     ' · ' +
-                    (r.permission || (r.auth ? 'Authenticated' : 'Check middleware'))
+                    (r.permission || (r.auth ? 'Authenticated' : 'Check route access'))
             );
         lines.push('');
     }

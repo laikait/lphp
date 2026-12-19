@@ -68,25 +68,45 @@ function schemaSync(box, db, table, module) {
                     })
                 );
             }
-            if (additions.length)
-                area.append(
-                    primaryButton('Review additive migration', () =>
-                        generate({
-                            kind: 'migration',
-                            module: owner,
-                            table: name,
-                            alter: true,
-                            operation: 'add',
-                            fields: additions,
-                        })
-                    )
+            if (additions.length) {
+                const pick = node('fieldset');
+                pick.append(node('legend', 'Add nullable columns'));
+                area.append(pick);
+                const inputs = additions.map((f) =>
+                    field(pick, f.name + ' · ' + f.type, true, null, 'checkbox')
                 );
+                function request() {
+                    if (module.value !== owner || table.value !== name)
+                        throw Error('Compare the new selection first.');
+                    const fields = additions.filter((f, i) => inputs[i].checked);
+                    if (!fields.length) throw Error('Choose a column to add.');
+                    return {
+                        kind: 'migration',
+                        module: owner,
+                        table: name,
+                        alter: true,
+                        operation: 'add',
+                        fields,
+                    };
+                }
+                const plan = node('pre');
+                bar(
+                    area,
+                    button('Preview database SQL', async () => {
+                        const sql = await api('simulateMigration', { ...request(), driver: db.driver });
+                        plan.textContent = ['Apply', ...sql.up, 'Rollback', ...sql.down].join('\n');
+                    }),
+                    primaryButton('Review additive migration', () => generate(request()))
+                );
+                pick.onchange = () => plan.replaceChildren();
+                area.append(plan);
+            }
         }),
         area
     );
 }
 
-function orderedRows(host, items, render) {
+function orderedRows(host, items, render, removable = true) {
     function draw() {
         host.replaceChildren();
         items.forEach((item, i) => {
@@ -114,10 +134,14 @@ function orderedRows(host, items, render) {
                 row,
                 button('Earlier', () => move(i - 1)),
                 button('Later', () => move(i + 1)),
-                dangerButton('Remove', () => {
-                    items.splice(i, 1);
-                    draw();
-                })
+                ...(removable
+                    ? [
+                          dangerButton('Remove', () => {
+                              items.splice(i, 1);
+                              draw();
+                          }),
+                      ]
+                    : [])
             );
         });
     }
@@ -238,20 +262,43 @@ async function applicationPages(owner = '') {
             const bind = (label, key, options) => {
                 const input = field(row, label, s[key], options);
                 input.oninput = () => (s[key] = input.value);
-                if (key === 'out' || key === 'op') input.onchange = () => draw();
+                if (key === 'out' || key === 'op' || key === 'when')
+                    input.onchange = () => {
+                        if (key === 'op') {
+                            delete s.repeat;
+                            delete s.when;
+                        }
+                        draw();
+                    };
+                return input;
             };
-            bind('Left field', 'left', [
+            const variables = [
                 ...keys,
                 ...steps
                     .slice(0, i)
                     .filter((x) => !['Keep', 'Exclude'].includes(x.op))
                     .map((x) => x.out),
-            ]);
+            ];
+            bind('Left field', 'left', variables);
             bind('Action', 'op', ['+', '-', '*', '/', '=', '>', '<', 'Keep', 'Exclude']);
             bind('Second value', 'right');
+            if (['Keep', 'Exclude'].includes(s.op)) return;
             bind('Output variable', 'out');
-            bind('If true', 'yes');
-            bind('Otherwise', 'no');
+            if (['=', '>', '<'].includes(s.op)) {
+                bind('If true', 'yes');
+                bind('Otherwise', 'no');
+            } else {
+                const repeat = field(row, 'Iterations', s.repeat ?? 1, null, 'number');
+                repeat.min = 1;
+                repeat.max = 36;
+                repeat.oninput = () => (s.repeat = Number(repeat.value));
+            }
+            bind('Run when', 'when', ['', ...variables]).options[0].textContent = 'Every row';
+            if (s.when) {
+                s.equals ??= '';
+                bind('Equals text', 'equals');
+                row.append(node('small', 'Otherwise the output keeps the left field.'));
+            }
         });
         box.append(
             list,
@@ -320,39 +367,70 @@ async function applicationPages(owner = '') {
     if (widgets.length)
         for (const key of ['owner', 'tenant', 'filter', 'detail'])
             examples[key] = field(controls, 'Sample ' + key);
-    controls.append(
-        button('Simulate dashboard', async () => {
-            output.replaceChildren();
-            const portal = read(),
-                result = await api('simulatePortal', {
-                    role: actor.value,
-                    sample: Object.fromEntries(Object.entries(examples).map(([k, v]) => [k, v.value])),
-                    portal,
-                });
-            output.append(node('h3', result.allowed ? 'Access granted' : 'Access denied'));
-            if (!result.allowed) return;
-            for (const [i, rows] of result.cards.entries()) {
-                const w = portal.widgets[i],
-                    card = article(w.title, output);
-                grid(card, rows, false);
-                if (w.view) {
-                    const { html } = await api('previewLayout', {
-                        layout: w.view,
-                        sample: {
-                            rows,
-                            record: rows[0] || {},
-                            count: rows.length,
-                        },
-                    });
-                    const frame = node('iframe');
-                    frame.sandbox = '';
-                    frame.title = w.title;
-                    frame.srcdoc = html;
-                    card.append(frame);
-                }
+    examples.name = field(controls, 'Sample display name', 'Alex');
+    const device = field(controls, 'Application viewport', 'Desktop', ['Desktop', 'Tablet', 'Phone']);
+    const frame = node('iframe');
+    frame.title = 'Application page preview';
+    frame.sandbox = '';
+    frame.className = 'applicationFrame';
+    const scroll = node('div');
+    scroll.className = 'scroll';
+    scroll.append(frame);
+    device.onchange = () =>
+        (frame.style.width = { Desktop: 1200, Tablet: 768, Phone: 390 }[device.value] + 'px');
+    device.onchange();
+    let pending = 0;
+    async function simulate(account = false) {
+        const ticket = ++pending;
+        output.replaceChildren();
+        const portal = read();
+        const result = await api('simulatePortal', {
+            account,
+            role: actor.value,
+            sample: Object.fromEntries(Object.entries(examples).map(([k, v]) => [k, v.value])),
+            portal,
+        });
+        if (ticket !== pending) return;
+        output.append(node('h3', result.allowed ? 'Access granted' : 'Access denied'));
+        if (!result.allowed) return;
+        frame.srcdoc =
+            `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"><style>body{font:16px system-ui;padding:1rem;color:#192b47}nav,form{display:flex;gap:12px;flex-wrap:wrap}td,th,section,input{padding:8px}table{border-collapse:collapse}td,th{border:1px solid #ccd5e5}</style><main inert>` +
+            result.html +
+            '</main>';
+        output.append(scroll);
+        for (const [i, rows] of result.cards.entries())
+            grid(article(portal.widgets[i].title, output), rows, false);
+        if (!account)
+            for (const [label, url] of Object.entries(portal.links)) {
+                output.append(
+                    button('Inspect ' + label, () => tool('API client', { method: 'GET', path: url }))
+                );
             }
+    }
+    controls.append(
+        button('Simulate dashboard', () => simulate()),
+        button('Preview account', () => simulate(true)),
+        button('Preview guest', () => {
+            actor.value = '';
+            return simulate(true);
+        }),
+        button('Preview member', () => {
+            actor.value = role.value;
+            return simulate();
         })
     );
+    simulation.append(
+        node(
+            'small',
+            'Preview navigation uses the controls above. Forms are inactive. Inspect links in the local API client as a guest.'
+        )
+    );
+    root.addEventListener('input', (e) => {
+        if (e.target !== device && !output.contains(e.target)) {
+            pending++;
+            output.replaceChildren();
+        }
+    });
     bar(
         root,
         primaryButton('Review application module', async () => {

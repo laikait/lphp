@@ -60,6 +60,8 @@ function layerInspector(parent, b, remember, preview, device) {
         'span',
         'zoom',
         'animation',
+        'motionTrigger',
+        'motionSpeed',
         'duration',
         'margin',
         'border',
@@ -81,6 +83,8 @@ function layerInspector(parent, b, remember, preview, device) {
                 ? [
                       ['duration', 'Transition ms'],
                       ['animation', 'Entrance animation', ['', 'Fade', 'Rise', 'Slide']],
+                      ['motionTrigger', 'Motion trigger', ['Load', 'Hover', 'Focus', 'Press']],
+                      ['motionSpeed', 'Motion speed', ['Normal', 'Fast', 'Slow']],
                   ]
                 : []),
             ['padding', 'Padding'],
@@ -129,6 +133,37 @@ function layerInspector(parent, b, remember, preview, device) {
             })
         );
     }
+    const transfer = builderPanel(
+        panel,
+        'Copy responsive styling',
+        'Templates',
+        'Copy explicit styling from the selected scope. Existing settings outside the copied properties stay in place.'
+    );
+    const to = field(
+        transfer,
+        'Copy styles to',
+        'Mobile',
+        [...device.options].slice(1).map((o) => o.value)
+    );
+    const feedback = builderNotice(transfer);
+    transfer.append(
+        button('Copy to breakpoint', () => {
+            if (to.value === scope.value || !to.value) throw Error('Choose a different target breakpoint.');
+            const source = scope.value === 'Base' ? b : b.variants?.[scope.value] || {};
+            const shared = keys.filter(
+                (k) => !['duration', 'animation', 'motionTrigger', 'motionSpeed'].includes(k)
+            );
+            for (const edge of ['Top', 'Right', 'Bottom', 'Left'])
+                shared.push('margin' + edge, 'padding' + edge);
+            const changes = shared.filter((k) => source[k] !== undefined && source[k] !== '');
+            if (!changes.length) throw Error('Set styling on this scope first.');
+            remember();
+            const dest = ((b.variants ??= {})[to.value] ??= {});
+            for (const k of changes) dest[k] = source[k];
+            feedback.textContent = 'Copied ' + changes.length + ' properties to ' + to.value + '.';
+            preview();
+        })
+    );
     scope.onchange = () => {
         if (scope.value === 'Base' || [...device.options].some((o) => o.value === scope.value)) {
             device.value = scope.value === 'Base' ? 'Desktop' : scope.value;
@@ -891,6 +926,8 @@ function tokenControls(host, get, remember, preview) {
     for (const [key, label, initial, min, max] of [
         ['surface', 'Surface', '#eef2ff'],
         ['contrast', 'On surface', '#1e3154'],
+        ['brand', 'Brand color', '#3152cc'],
+        ['onBrand', 'Brand text', '#ffffff'],
         ['spacing', 'Inset', 20, 0, 100],
         ['radius', 'Corners', 12, 0, 100],
         ['display', 'Display size', 24, 10, 96],
@@ -910,7 +947,69 @@ function tokenControls(host, get, remember, preview) {
         };
         inputs.push(() => (input.value = get().tokens?.[key] ?? initial));
     }
-    return () => inputs.forEach((update) => update());
+    const ratio = node('output');
+    ratio.setAttribute('aria-live', 'polite');
+    const report = () => {
+        const light = (color) => {
+            const rgb = color
+                .slice(1)
+                .match(/../g)
+                .map((v) => parseInt(v, 16) / 255)
+                .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+            return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+        };
+        const [surface, text, brand, ink] = [...controls.querySelectorAll('input[type=color]')].map((el) =>
+            light(el.value)
+        );
+        const check = (a, b) => {
+            const value = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+            return value.toFixed(2) + ':1' + (value < 4.5 ? ' · check small text' : '');
+        };
+        ratio.textContent = 'Surface ' + check(surface, text) + ' · Brand ' + check(brand, ink);
+    };
+    panel.append(ratio);
+    controls.addEventListener('input', report);
+    const refresh = () => {
+        inputs.forEach((update) => update());
+        report();
+    };
+    const presets = bar(panel),
+        title = field(presets, 'Token set name'),
+        version = field(presets, 'Project token sets', '', []);
+    async function list(data = {}) {
+        const { items } = await api('sharedDrafts', { scope: 'template.tokens', ...data });
+        version.replaceChildren(...items.map((i) => new Option(i.label + ' · ' + i.id.slice(0, 15), i.id)));
+    }
+    presets.append(
+        designIcon(
+            button('Save token set', () => {
+                if (!title.value.trim()) throw Error('Name the token set first.');
+                return list({ label: title.value.trim(), data: { tokens: get().tokens || {} } });
+            }),
+            'copy'
+        ),
+        designIcon(
+            button('Load token sets', () => list()),
+            'paste'
+        ),
+        designIcon(
+            button('Apply token set', async () => {
+                if (!version.value) throw Error('Load and select a token set first.');
+                const { data } = await api('sharedDrafts', { scope: 'template.tokens', id: version.value });
+                if (!data?.tokens || typeof data.tokens !== 'object' || Array.isArray(data.tokens))
+                    throw Error('Invalid token set');
+                const proposal = { ...get(), tokens: data.tokens };
+                await api('renderDesign', { design: proposal, sample: {} });
+                remember();
+                get().tokens = data.tokens;
+                refresh();
+                preview();
+                panel.dispatchEvent(new Event('input', { bubbles: true }));
+            }),
+            'Component'
+        )
+    );
+    return refresh;
 }
 
 function spacingHandles(el, style, remember, commit) {
@@ -1181,6 +1280,21 @@ function layerLibrary(host, block, remember, draw) {
             'paste'
         )
     );
+    if (block.type === 'Container')
+        box.append(
+            designIcon(
+                button('Insert saved section', async () => {
+                    if (!versions.value || block.locked)
+                        throw Error('Select a saved section and unlock the container.');
+                    const { data } = await api('sharedDrafts', { scope, id: versions.value });
+                    if (data.logic || !data.layer) throw Error('Choose a section instead of a logic preset.');
+                    remember();
+                    (block.children ??= []).push({ ...data.layer, sharedName: data.name });
+                    draw();
+                }),
+                'Component'
+            )
+        );
     if (block.sharedName)
         box.append(
             button('Refresh ' + block.sharedName, async () => {
@@ -1193,4 +1307,30 @@ function layerLibrary(host, block, remember, draw) {
                 await load(true);
             })
         );
+}
+
+// Keep a single field contract for this tab. Never copy response values into designs or storage.
+let templateFields = [];
+function templateMapping(host, keys) {
+    const valid = [...new Set(keys)].filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k));
+    if (!valid.length) return;
+    const panel = node('details');
+    panel.append(
+        node('summary', 'Map template fields'),
+        node(
+            'p',
+            'Select fields for record and rows. Only names transfer to Templates. Provide these fields in your handler at runtime.'
+        )
+    );
+    const inputs = valid.slice(0, 100).map((k) => field(panel, k, false, null, 'checkbox'));
+    panel.append(
+        button('Use in Templates', async () => {
+            const fields = valid.filter((_, i) => inputs[i]?.checked);
+            if (!fields.length || fields.length > 12) throw Error('Select 1–12 fields.');
+            templateFields = fields;
+            await tool('Templates');
+            message('Open Record data and dependencies to insert a bound grid.');
+        })
+    );
+    host.append(panel);
 }

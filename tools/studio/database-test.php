@@ -8,6 +8,7 @@ use App\Engine\Database\ConnectionConfig;
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 require __DIR__ . '/Schema.php';
 require __DIR__ . '/Explorer.php';
+require __DIR__ . '/DataWorkbench.php';
 
 $dsn = getenv('STUDIO_TEST_DSN') ?: 'sqlite::memory:';
 $db = new Connection(ConnectionConfig::of('studio', $dsn, getenv('STUDIO_TEST_USER') ?: '', getenv('STUDIO_TEST_PASSWORD') ?: ''));
@@ -38,6 +39,15 @@ try {
     }
     $db->table($parent)->insert(['title' => 'Studio']);
     $db->table($child)->insert(['team_id' => 1,'label' => 'Owner']);
+    $query = DataWorkbench::run($db, [
+        'table'=>$child, 'columns'=>["$child.label","$parent.title"],
+        'joins'=>[['join'=>$parent, 'left'=>"$child.team_id", 'right'=>"$parent.id"]],
+        'sortBy'=>'Label', 'limit'=>25,
+    ], true);
+    $page = $db->select($query['sql'] . ' OFFSET 0', $query['bindings']);
+    if (array_values($page[0] ?? []) !== ['Owner','Studio'] || $db->select($query['sql'] . ' OFFSET 25', $query['bindings'])) {
+        throw new RuntimeException('Unexpected paginated provider or joined column order.');
+    }
     $options = ['table' => $child,'alter' => true,'column' => 'label'];
     foreach ([['operation' => 'unique','additional' => 'team_id'],['operation' => 'rename','target' => 'display_name'],['operation' => 'add','fields' => [['name' => 'notes','type' => 'text','nullable' => true]]]] as $edit) {
         $migration = $build($edit + $options);

@@ -16,6 +16,13 @@ final class DesignStyle
             }
             $css .= "--studio-$key:$value;";
         }
+        foreach (['brand','onBrand'] as $key) {
+            if (!isset($tokens[$key])) continue;
+            if (!is_string($tokens[$key]) || !preg_match('/^#[a-f0-9]{6}$/iD', $tokens[$key])) {
+                throw new InvalidArgumentException('Choose a six-digit brand color.');
+            }
+            $css .= "--studio-$key:" . $tokens[$key] . ';';
+        }
         foreach (['spacing'=>[20,0,100], 'radius'=>[12,0,100], 'display'=>[24,10,96], 'body'=>[16,10,48]] as $key => [$default,$min,$max]) {
             $value = self::number($tokens[$key] ?? $default, $min, $max);
             $css .= "--studio-$key:{$value}px;";
@@ -28,6 +35,8 @@ final class DesignStyle
         $panel = 'padding:var(--studio-spacing,20px);border-radius:var(--studio-radius,12px);';
         return match ($variant) {
             '' => '',
+            'Brand' => $panel . 'background:var(--studio-brand,#3152cc);color:var(--studio-onBrand,#ffffff);',
+            'Outline' => $panel . 'border:2px solid var(--studio-brand,#3152cc);',
             'Surface' => $panel . 'background:var(--studio-surface,#eef2ff);color:var(--studio-contrast,#1e3154);',
             'Panel' => $panel . 'border:1px solid var(--studio-surface,#eef2ff);box-shadow:0 4px 18px #11223312;',
             'Display' => 'font-size:var(--studio-display,24px);font-weight:700;line-height:1.25;',

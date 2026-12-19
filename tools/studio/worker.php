@@ -59,6 +59,17 @@ try {
                 $data['declarations'][$name] = ['module'=>$role->module,'direct'=>$role->capabilities,'inherits'=>$role->inherits];
             }
             foreach ($container->get(Router::class)->routes() as $route) {
+                if (!empty($input['reviewAccess']) && $input['reviewAccess'] === $route->module()) {
+                    $required = App\Engine\Auth\AuthGuard::capabilitiesFor($route);
+                    $data['routeAccess'][] = [
+                        'method'=>$route->method(), 'path'=>$route->path(),
+                        'access'=>App\Engine\Auth\AuthGuard::isProtected($route) ? 'Signed in' : 'Guest allowed by route',
+                        'requires'=>implode(' + ', $required),
+                        'csrf'=>$route->metaValue('csrf') === false ? 'Exempt' : 'Application default',
+                        'signed'=>$route->metaValue('signed') === true ? 'Required' : 'No',
+                        'rate'=>$route->metaValue('rate_limit') ?? '',
+                    ];
+                }
                 $handler = $route->handler();
                 $data['routes'][] = ['handler' => is_string($handler) ? basename(str_replace('\\', '/', $handler)) : 'callable', 'module' => $route->module(), 'method' => $route->method(), 'path' => $route->path(),
                     'name' => $route->routeName(), 'metadata'=>implode(', ',array_keys($route->metadata())), 'permission' => $route->metaValue('can'), 'auth' => (bool) $route->metaValue('auth'),
@@ -95,13 +106,21 @@ try {
                 || !preg_match('~^/(?!/)[^\s\\\\]*$~D', $path)) {
                 throw new InvalidArgumentException('Use a local route beginning with /.');
             }
+            $auth = [];
+            $token = $input['bearer'] ?? '';
+            if ($token !== '') {
+                if (!is_string($token) || strlen($token) > 4096 || !preg_match('~^[a-zA-Z0-9._+/=\-\x7e]+$~D', $token) || !empty($input['debug'])) {
+                    throw new InvalidArgumentException('Use a valid local bearer token without debugging.');
+                }
+                $auth['Authorization'] = 'Bearer ' . $token;
+            }
             $queries = [];
             $start = hrtime(true);
             $db->observe(static function ($sql, $ns, $connection, $bindings, $rows) use (&$queries, $start): void {
                 $queries[] = ['connection' => $connection, 'sql' => $sql, 'startMs' => round(max(0, hrtime(true) - $start - $ns) / 1e6, 3),
                     'ms' => round($ns / 1e6, 3), 'rows' => $rows];
             });
-            $response = $app->handle(Request::create($method, $path, ['headers' => ['Accept' => !empty($input['html']) ? 'text/html' : 'application/json', 'Content-Type' => 'application/json'],
+            $response = $app->handle(Request::create($method, $path, ['headers' => $auth + ['Accept' => !empty($input['html']) ? 'text/html' : 'application/json', 'Content-Type' => 'application/json'],
                 'body' => $input['body'] ?? '', 'server' => ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_HOST' => 'localhost']]));
             $data = ['status' => $response->status(), 'ms' => round((hrtime(true) - $start) / 1e6, 2),
                 'type' => $response->header('Content-Type'), 'body' => substr($response->body(), 0, 200000), 'queries' => $queries];

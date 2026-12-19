@@ -5,6 +5,36 @@ declare(strict_types=1);
 /** Validate the declarative parts of a record screen before emitting PHP. */
 final class RecordRules
 {
+    private static function branches(array $group, array $fields, int &$count, int $depth = 0): void
+    {
+        foreach (['yes','no'] as $edge) {
+            $steps = $group[$edge] ?? [];
+            if (!is_array($steps) || !array_is_list($steps) || ($steps && $edge === 'no' && ($group['reject'] ?? '') !== '')) {
+                throw new InvalidArgumentException('Choose a failure branch or a rejection.');
+            }
+            foreach ($steps as $step) {
+                if (++$count > 40 || $depth >= 4 || !is_array($step)) {
+                    throw new InvalidArgumentException('Use at most 40 nested steps and four levels per workflow.');
+                }
+                $source = $fields[$step['when'] ?? ''] ?? [];
+                $target = $fields[$step['target'] ?? ''] ?? [];
+                $allowed = match ($target['widget'] ?? '') {
+                    'select','radio'=>array_map('trim', explode(',', $target['choices'])),
+                    'toggle','checkbox'=>['0','1'],
+                    default=>[],
+                };
+                if (!$source || !empty($source['relation']) || !is_string($step['equals'] ?? null)
+                    || $step['equals'] === '' || !in_array($step['comparison'] ?? '', ['is','is not'], true)
+                    || !in_array($step['value'] ?? null, $allowed, true) || $step['value'] === ''
+                    || !empty($target['writeRole']) || !empty($target['condition']) || !($target['editable'] ?? true)
+                    || !is_string($step['reject'] ?? '') || strlen($step['reject'] ?? '') > 200) {
+                    throw new InvalidArgumentException('Check nested conditions, assignments and rejection messages.');
+                }
+                self::branches($step, $fields, $count, $depth + 1);
+            }
+        }
+    }
+
     public static function compile(array $input): array
     {
         $fields = array_column($input['fields'], null, 'name');
@@ -65,6 +95,16 @@ final class RecordRules
         foreach ($input['screen']['rules'] ?? [] as $rule) {
             // Canvas positions must not affect action IDs or generated logic.
             unset($rule['positions']);
+            if (isset($rule['branches'])) {
+                $group = $rule['branches'];
+                $passes = $group['passes'] ?? null;
+                if ($rule['event'] === 'button' || !is_int($passes) || $passes < 1 || $passes > 10
+                    || (!empty($group['no']) && ($rule['reject'] ?? '') !== '')) {
+                    throw new InvalidArgumentException('Choose 1–10 passes on a save rule and one failure path.');
+                }
+                $count = 0;
+                self::branches($group, $fields, $count);
+            }
             $field = $fields[$rule['target']] ?? [];
             $allowed = match ($field['widget'] ?? '') {
                 'select','radio' => array_map('trim', explode(',', $field['choices'])),
@@ -87,7 +127,16 @@ final class RecordRules
                 || ($checks && ($rule['event'] === 'button' || $when === ''))) {
                 throw new InvalidArgumentException('Use up to seven extra conditions on a conditional save rule.');
             }
-            foreach ($checks as $check) {
+            $alternative = $rule['alternative'] ?? [];
+            $extra = $alternative['checks'] ?? [];
+            $reject = $rule['reject'] ?? '';
+            if (!is_array($alternative) || !is_array($extra) || !array_is_list($extra) || count($extra) > 7
+                || !in_array($alternative['combine'] ?? 'all', ['all','any'], true)
+                || !is_string($reject) || strlen($reject) > 200 || ($reject !== '' && ($rule['otherwise'] ?? '') !== '')
+                || (($extra || $reject !== '') && ($when === '' || $rule['event'] === 'button'))) {
+                throw new InvalidArgumentException('Use a conditional save rule with up to seven alternative checks and either a fallback or a rejection.');
+            }
+            foreach ([...$checks, ...$extra] as $check) {
                 $source = $fields[$check['when'] ?? ''] ?? null;
                 $op = $check['comparison'] ?? 'is';
                 if (!$source || !empty($source['relation']) || !is_string($check['equals'] ?? null) || $check['equals'] === ''

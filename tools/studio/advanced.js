@@ -43,7 +43,7 @@ function designSettings(parent, get, remember, preview) {
     );
     return () => inputs.forEach((update) => update());
 }
-function layerPosition(el, b, remember, commit) {
+function layerPosition(el, b, remember, commit, columns) {
     el.draggable = false;
     el.style.cursor = 'move';
     el.style.touchAction = 'none';
@@ -72,7 +72,8 @@ function layerPosition(el, b, remember, commit) {
             if (!changed && Math.hypot(m.clientX - start[0], m.clientY - start[1]) < 4) return;
             if (!changed) remember();
             changed = true;
-            const offset = (n) => Math.max(0, Math.min(99, Math.round(n)));
+            const step = m.altKey || !columns() ? 1 : 100 / columns();
+            const offset = (n) => Math.max(0, Math.min(99, Math.round(Math.round(n / step) * step)));
             b.x = offset(before[0] + (100 * (m.clientX - start[0])) / rect.width);
             b.y = offset(before[1] + (100 * (m.clientY - start[1])) / rect.height);
             el.style.left = b.x + '%';
@@ -276,6 +277,47 @@ function schemaTools(parent, db, module, table) {
         )
     );
     if (!['mysql', 'pgsql'].includes(db.driver)) fk.hidden = true;
+    const map = node('div');
+    map.className = 'schemaMap';
+    box.append(map);
+    const visited = new Set();
+    const focus = table.value;
+    function card(name) {
+        if (visited.has(name) || !db.tables[name]) return;
+        visited.add(name);
+        const panel = node('section');
+        panel.append(node('strong', name));
+        for (const column of db.tables[name]) {
+            const from = name + '.' + column.name;
+            const link = db.relations?.find((r) => r.from === from);
+            const caption = column.name + ' · ' + column.sql + (link ? ' → ' + link.to : '');
+            const selectable = !fk.hidden && name === focus && column.name !== 'id' && !link;
+            const control = selectable
+                ? button(caption, () => {
+                      key.value = column.name;
+                      key.dispatchEvent(new Event('change'));
+                      target.focus();
+                  })
+                : node('span', caption);
+            panel.append(control);
+        }
+        if (name !== focus)
+            panel.prepend(
+                button('Inspect ' + name, () => {
+                    table.value = name;
+                    table.dispatchEvent(new Event('change'));
+                })
+            );
+        map.append(panel);
+    }
+    card(focus);
+    for (const edge of db.relations || []) {
+        const [a, b] = [edge.from, edge.to].map((v) => v.split('.')[0]);
+        if (a === focus || b === focus) {
+            card(a);
+            card(b);
+        }
+    }
     if (['pgsql', 'mysql'].includes(db.driver)) {
         connectColumns(box, db, table, key, target);
         const types = { int: 'bigint', 'character varying': 'text', integer: 'bigint', smallint: 'integer' };
@@ -487,6 +529,16 @@ async function integrationBuilder() {
     const path = field(row, 'Endpoint path');
     const handler = field(row, 'Handler class');
     const rate = field(row, 'Rate limit', '60/1m');
+    const contract = builderPanel(
+        box,
+        'Endpoint access and validation',
+        'Integrations',
+        'Authentication and the record permission remain required. Restrict this endpoint to an additional assigned role if needed.'
+    );
+    const extraRole = field(contract, 'Required endpoint role');
+    const requirements = builderNotice(contract);
+    const policies = node('div');
+    contract.append(policies);
     const mapping = node('div');
     box.append(mapping);
     let inputs;
@@ -516,6 +568,48 @@ async function integrationBuilder() {
         );
         preview.textContent = JSON.stringify(verb.value === 'GET' ? wrap([example]) : example, null, 2);
         const read = verb.value === 'GET';
+        const src = sources[module.value],
+            mapping = getMap();
+        const action = { GET: 'view', POST: 'create', PUT: 'update' }[verb.value];
+        const required = src.table + '.' + (src.split ? action : 'manage');
+        const errors = [];
+        if (!src.methods.includes(verb.value.toLowerCase()))
+            errors.push('Enable this method on the record screen first.');
+        const aliases = Object.values(mapping);
+        if (
+            !aliases.length ||
+            new Set(aliases).size !== aliases.length ||
+            aliases.some((a) => !/^[A-Za-z][A-Za-z0-9_]{0,62}$/.test(a))
+        )
+            errors.push('Use distinct JSON names beginning with a letter.');
+        if (!read && src.fields.some((f) => ['file', 'image'].includes(f.widget)))
+            errors.push('File fields require a multipart route.');
+        if (!read && src.fields.some((f) => f.editable !== false && !Object.hasOwn(mapping, f.name)))
+            errors.push('Include every editable field for writes.');
+        requirements.textContent = [
+            'Sign-in',
+            required,
+            extraRole.value.trim() && 'Role ' + extraRole.value.trim(),
+            !read && 'CSRF',
+            ...errors,
+        ]
+            .filter(Boolean)
+            .join(' · ');
+        policies.replaceChildren();
+        const included = src.fields.filter((f) => Object.hasOwn(mapping, f.name));
+        if (included.length && contract.open)
+            grid(
+                policies,
+                included.map((f) => ({
+                    Field: f.name,
+                    JSON: mapping[f.name],
+                    Type: src.columns[f.name],
+                    Input: f.editable === false ? 'Read only' : f.required ? 'Required' : 'Optional',
+                    'Write role': f.writeRole || '—',
+                })),
+                false,
+                { selectable: false }
+            );
         responseKey.parentElement.hidden = responsePreview.hidden = read;
         transaction.parentElement.hidden = read;
         service.disabled = !read && transaction.checked;
@@ -546,6 +640,8 @@ async function integrationBuilder() {
         });
         refresh();
     };
+    contract.ontoggle = refresh;
+    extraRole.oninput = refresh;
     module.onchange = verb.onchange = render;
     service.onchange =
         transaction.onchange =
@@ -558,6 +654,7 @@ async function integrationBuilder() {
     const endpoint = () => ({
         module: module.value,
         kind: 'mappedApi',
+        accessRole: extraRole.value.trim(),
         service: service.checked,
         transaction: verb.value !== 'GET' && transaction.checked,
         method: verb.value,
@@ -577,6 +674,7 @@ async function integrationBuilder() {
         )
     );
     const actor = field(tester, 'Simulated access', 'Allowed', ['Guest', 'Denied', 'Allowed']);
+    const actorRole = field(tester, 'Simulated endpoint role');
     const sample = node('textarea'),
         result = node('pre');
     sample.setAttribute('aria-label', 'Mapping sample');
@@ -609,6 +707,8 @@ async function integrationBuilder() {
             const show = (status, out) =>
                 (result.textContent = status + ' · ' + JSON.stringify(out, null, 2));
             if (actor.value !== 'Allowed') return show(actor.value === 'Guest' ? 401 : 403, actor.value);
+            if (extraRole.value.trim() && actorRole.value.trim() !== extraRole.value.trim())
+                return show(403, 'Missing endpoint role');
             const map = Object.entries(getMap()),
                 aliases = Object.values(getMap());
             const object = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -736,6 +836,11 @@ async function exportEndpoint(plan, source) {
     const json = (schema) => ({ 'application/json': { schema } });
     const operation = {
         operationId: plan.handler,
+        'x-lphp-permission':
+            source.table +
+            '.' +
+            (source.split ? { GET: 'view', POST: 'create', PUT: 'update' }[plan.method] : 'manage'),
+        ...(plan.accessRole ? { 'x-lphp-role': plan.accessRole } : {}),
         description:
             'Requires sign-in and record permissions. Use application CSRF protection for writes. Rate limit ' +
             plan.rate +

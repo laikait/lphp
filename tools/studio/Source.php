@@ -239,6 +239,24 @@ final class Source
         return $routes;
     }
 
+    public static function orderRoutes(string $entry, array $names): string
+    {
+        $routes = self::registrations($entry);
+        if (!array_is_list($names) || count($names) < 2 || count($names) !== count($routes)
+            || array_diff(array_keys($routes), $names) || array_diff($names, array_keys($routes))) {
+            throw new InvalidArgumentException('Refresh the list and keep every managed route exactly once.');
+        }
+        $position = 0;
+        $output = preg_replace_callback(self::REGISTRATION, static function ($match) use ($routes, $names, &$position) {
+            if (($routes[$match[1]] ?? null) !== $match[0] || !isset($names[$position])) {
+                throw new RuntimeException('Review duplicate or hand-edited route blocks before reordering.');
+            }
+            return $routes[$names[$position++]];
+        }, $entry);
+        if ($position !== count($names) || $output === null) throw new RuntimeException('Route order changed.');
+        return $output;
+    }
+
     public static function component(array $input, Changes $changes, string $ns): array
     {
         $entry = $changes->read('module.php');
@@ -267,7 +285,7 @@ final class Source
         }
         if ($kind === 'permission') {
             if (isset($input['grants'])) {
-                $role = new Role($input['role'], array_values(array_unique($input['grants'])));
+                $role = new Role($input['role'], array_values(array_unique($input['grants'])), array_values(array_unique($input['inherits'] ?? [])));
                 if (!empty($input['editRole'])) {
                     $calls = (new NodeFinder())->findInstanceOf(self::parse($entry), Node\Expr\MethodCall::class);
                     $matches = [];
@@ -290,7 +308,8 @@ final class Source
                     $values = $matches[0];
                     return ['module.php'=>substr_replace($entry, var_export($role->capabilities, true), $values->getStartFilePos(), $values->getEndFilePos()-$values->getStartFilePos()+1)];
                 }
-                $line = "        \$access->role('$role->name', " . var_export($role->capabilities, true) . ');';
+                $parents = $role->inherits ? ', ' . var_export($role->inherits, true) : '';
+                $line = "        \$access->role('$role->name', " . var_export($role->capabilities, true) . $parents . ');';
                 $block = '    $module->access(static function (\App\Engine\Auth\AccessCollector $access): void {' . "\n$line\n    });";
                 return ['module.php' => self::append($entry, $block)];
             }

@@ -13,6 +13,36 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- [Studio 1.0.0 RC1](docs/guides/studio.md#version-history-and-compatibility)
+  supports cross-module class changes, native route access previews,
+  registration ordering, nested workflow steps and SQLite sandbox checks.
+- Studio adds reusable brand tokens, selectable schema changes, test
+  drafts from routes and forms, and target runtime comparisons.
+  The development archive check now indexes 5,000 modules and templates.
+
+- [Studio editor and recovery](docs/guides/studio.md#editor-git-and-recovery)
+  add split editing, PHP diagnostics, reviewed symbol changes, Git staging,
+  command cancellation and selective snapshot restores.
+- Studio adds an in-memory application sandbox, alternative workflow
+  conditions, route simulations, model-backed pages, shared component
+  updates, motion triggers and invoice previews.
+
+- [Live template pages](docs/guides/studio.md#publish-a-live-template-page)
+  can consume a module's records or mapped GET API. Studio also adds
+  transactional scheduled transitions, component instance synchronization,
+  form step editing, role inheritance and responsive application previews.
+
+- [Studio application wizard](docs/guides/studio.md#generate-a-linked-application)
+  and conditional calculations with bounded iterations. Trace database
+  relationships, map query and API fields into nested template grids,
+  check local bearer requests and restore builder revisions. Release
+  profiles can enforce duration and SQL budgets on smoke checks.
+
+- [Studio](docs/guides/studio.md#build-a-linked-service-desk) adds a linked
+  service desk starter, visual state transitions, table linking, responsive
+  styling transfers, optional endpoint roles and reusable regression suites
+  with query and duration limits.
+
 - [Large table pagination](docs/guides/forms-and-tables.md#paginating-millions-of-rows)
   supports count-free Previous and Next, bidirectional composite cursors,
   cached or estimated totals, page jumps, navigation presets, bounded virtual
@@ -392,6 +422,8 @@ public, is in [`STABILITY.md`](STABILITY.md).
   whose id is `assets`: see [`UPGRADING.md`](UPGRADING.md).
 
 ### Fixed
+
+- Studio visual tests now use the same capture font inside template previews on Linux runners.
 
 - **The form demo now shows the image gallery on local Apache and PHP-FPM installations.**
   The editor previously offered only a path field outside PHP’s built-in server.

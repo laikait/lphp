@@ -159,18 +159,96 @@ async function sourceVersions(initial) {
         )
     );
     const history = node('div');
-    box.append(history);
+    const renames = node('details');
+    renames.append(node('summary', 'Project class renames'));
+    const ledger = node('div');
+    renames.append(ledger);
+    renames.ontoggle = run(async () => {
+        if (!renames.open) return;
+        const { items } = await api('backups', { module: '@modules' });
+        ledger.replaceChildren();
+        if (!items.length) ledger.append(node('p', 'No project class renames yet.'));
+        else
+            grid(
+                ledger,
+                items.map((item) => ({
+                    revision: item.revision,
+                    paths: item.files.join(' · '),
+                    action:
+                        item.reason ||
+                        button('Review reversal', () =>
+                            generate({ module: '@modules', kind: 'undo', revision: item.revision }, () =>
+                                tool('Versions')
+                            )
+                        ),
+                })),
+                false
+            );
+    });
+    box.append(history, renames);
     async function load(label) {
         const module = owner.value;
         const { items } = await api('snapshot', { module, label });
         if (module !== owner.value) return;
         history.replaceChildren();
+        if (!groups.includes(module)) {
+            const automatic = node('details');
+            automatic.append(node('summary', 'Automatic revisions and file comparisons'));
+            history.append(automatic);
+            automatic.ontoggle = run(async () => {
+                if (!automatic.open || automatic.children.length > 1) return;
+                const { items } = await api('backups', { module });
+                if (!items.length) {
+                    automatic.append(node('p', 'No automatic revisions yet.'));
+                    return;
+                }
+                timeline(automatic, module, items);
+                grid(
+                    automatic,
+                    items.map((item) => ({
+                        revision: item.revision,
+                        files: item.files.join(' · '),
+                        restore:
+                            item.reason ||
+                            button('Compare backup', () =>
+                                generate({ module, kind: 'undo', revision: item.revision }, () =>
+                                    tool('Versions', module)
+                                )
+                            ),
+                    })),
+                    false
+                );
+            });
+        }
         grid(
             history,
             items.map((item) => ({
                 name: item.label,
                 created: item.id.slice(0, 15),
                 discussion: reviewNotes('snapshot.' + module + '.' + item.id),
+                files: button('Choose files', async () => {
+                    const { files } = await api('snapshot', { module, inspect: item.id });
+                    const panel = $('settings');
+                    panel.replaceChildren(
+                        node('h2', item.label),
+                        node(
+                            'p',
+                            'Saved visual templates include their blueprint and compiled source together. Other files stay in place.'
+                        )
+                    );
+                    const inputs = files.map((f) => field(panel, f, false, null, 'checkbox'));
+                    showSettings(
+                        primaryButton('Compare selected files', async () => {
+                            const selectedFiles = files.filter((_, i) => inputs[i].checked);
+                            if (!selectedFiles.length) throw Error('Choose at least one file.');
+                            $('preferences').close();
+                            await generate(
+                                { module, kind: 'restoreSnapshot', id: item.id, selectedFiles },
+                                () => tool('Versions', module)
+                            );
+                        })
+                    );
+                }),
                 review: button('Compare and restore', () =>
                     generate(
                         { module, kind: 'restoreSnapshot', id: item.id, removeExtra: extra.checked },
@@ -189,7 +267,8 @@ async function sourceVersions(initial) {
 async function relationshipsStudio() {
     const box = article('Relationship designer'),
         module = chooseModule(box);
-    const { tables, relations } = await api('database');
+    const db = await api('database');
+    const { tables, relations } = db;
     const names = Object.keys(tables).filter((t) => tables[t].some((c) => c.name === 'id'));
     if (!names.length) {
         box.append(node('p', 'Run the first migration to discover parent tables.'));
@@ -224,6 +303,8 @@ async function relationshipsStudio() {
         const self = kind.value === types[1],
             nested = kind.value === types[2],
             poly = kind.value === types[3];
+        tracePath();
+        if (chooser.open) showTables();
         diagram.replaceChildren();
         const edges = relations.map((r) => ({ from: r.from, to: r.to }));
         edges.push({ from: table.value + '.parent_id', to: parent.value + '.id' });
@@ -271,6 +352,129 @@ async function relationshipsStudio() {
             )
         );
     };
+    const trace = builderPanel(
+        box,
+        'Trace relationship path',
+        'Relationships',
+        'Inspect the shortest chain of existing foreign keys. Drag an unused column to an ID to review a new constraint.'
+    );
+    const pathView = node('div');
+    trace.append(pathView);
+    function tracePath() {
+        if (!trace.open) return;
+        const seen = new Map([[parent.value, null]]);
+        const queue = [parent.value];
+        for (const name of queue) {
+            if (name === child.value) break;
+            for (const r of relations) {
+                const a = r.from.split('.')[0],
+                    b = r.to.split('.')[0];
+                const next = name === a ? b : name === b ? a : null;
+                if (next && tables[next] && !seen.has(next)) {
+                    seen.set(next, name);
+                    queue.push(next);
+                }
+            }
+        }
+        const path = [child.value];
+        while (seen.get(path[0])) path.unshift(seen.get(path[0]));
+        if (!seen.has(child.value)) path.unshift(parent.value);
+        pathView.replaceChildren(
+            node(
+                'p',
+                seen.has(child.value) ? path.join(' ↔ ') : 'No existing path between the selected tables.'
+            )
+        );
+        tableDiagram(
+            pathView,
+            {
+                ...db,
+                tables: Object.fromEntries(path.map((t) => [t, tables[t]])),
+                relations: relations.filter((r) =>
+                    [r.from, r.to].every((k) => path.includes(k.split('.')[0]))
+                ),
+            },
+            module,
+            (name) => {
+                focus.value = name;
+                inspect();
+            },
+            false
+        );
+    }
+    trace.ontoggle = tracePath;
+    const chooser = builderPanel(
+        box,
+        'Connect tables',
+        'Relationships',
+        'Pick a parent, then a related table. Drag a parent onto another table to set both ends. Review the migration before saving.'
+    );
+    const filters = bar(chooser);
+    const search = field(filters, 'Filter tables');
+    const side = field(filters, 'Assign table to', 'Parent', ['Parent', 'Related']);
+    const cards = node('div');
+    cards.className = 'builderTiles';
+    chooser.append(cards);
+    const selection = builderNotice(chooser);
+    const choosePair = (first, second) => {
+        parent.value = first;
+        child.value = second;
+        kind.value = first === second ? types[1] : types[0];
+        focus.value = first;
+        inspect();
+        update();
+        side.value = 'Parent';
+    };
+    function showTables() {
+        cards.replaceChildren();
+        const matches = names.filter((n) => n.toLowerCase().includes(search.value.trim().toLowerCase()));
+        selection.textContent =
+            parent.value +
+            ' → ' +
+            (kind.value === types[1] ? parent.value : kind.value === types[2] ? table.value : child.value) +
+            ' · ' +
+            matches.length +
+            ' matching tables';
+        for (const name of matches.slice(0, 60)) {
+            const tile = button(name, () => {
+                if (side.value === 'Parent') {
+                    parent.value = name;
+                    side.value = 'Related';
+                    focus.value = name;
+                    inspect();
+                    update();
+                } else choosePair(parent.value, name);
+                cards.children[matches.indexOf(name)]?.focus();
+            });
+            tile.append(
+                node(
+                    'small',
+                    tables[name].length +
+                        ' columns · ' +
+                        relations.filter((r) => [r.from, r.to].some((key) => key.startsWith(name + '.')))
+                            .length +
+                        ' links'
+                )
+            );
+            tile.setAttribute(
+                'aria-pressed',
+                String(name === parent.value || (!child.parentElement.hidden && name === child.value))
+            );
+            tile.draggable = true;
+            tile.ondragstart = (e) => e.dataTransfer.setData('application/x-studio-table', name);
+            tile.ondragover = (e) => e.preventDefault();
+            tile.ondrop = (e) => {
+                e.preventDefault();
+                const origin = e.dataTransfer.getData('application/x-studio-table');
+                if (names.includes(origin)) choosePair(origin, name);
+            };
+            cards.append(tile);
+        }
+        if (matches.length > 60)
+            cards.append(node('small', 'Showing the first 60. Narrow the table filter to see more.'));
+    }
+    search.oninput = showTables;
+    chooser.ontoggle = showTables;
     focus.onchange = inspect;
     inspect();
     update();
@@ -735,6 +939,38 @@ function designShortcuts(rail, pick, get, remember, draw) {
 function recoveryDraft(root, scope, read, restore, eventRoot = root) {
     const key = 'studio.recovery.' + project.workspace + '.' + scope;
     const controls = bar(root);
+    const historyKey = key + '.history';
+    const page = $('title').textContent;
+    const across = scope !== 'module';
+    let last = JSON.stringify(read());
+    const versions = field(controls, 'Draft revisions', '', []);
+    const history = () => {
+        try {
+            const data = JSON.parse(sessionStorage.getItem(historyKey) || '[]');
+            if (Array.isArray(data)) return data.filter((e) => typeof e?.serial === 'string');
+        } catch {}
+        return [];
+    };
+    function refresh() {
+        versions.replaceChildren(
+            ...history().map(
+                (e, i) => new Option('#' + (i + 1) + ' · ' + new Date(e.time).toLocaleTimeString(), i)
+            )
+        );
+    }
+    refresh();
+    async function replay(serial) {
+        await restore(JSON.parse(serial));
+        sessionStorage.setItem(key, serial);
+        last = serial;
+    }
+    if (across) {
+        activeJournal = { key: () => key, replay };
+        controls.append(
+            button('Undo across builders', () => travelDesigns(false)),
+            button('Redo across builders', () => travelDesigns(true))
+        );
+    }
     const restoreButton = button('Recover draft', async () => {
         let saved;
         try {
@@ -742,12 +978,21 @@ function recoveryDraft(root, scope, read, restore, eventRoot = root) {
         } catch {
             throw Error('This draft could not be read. Forget it or continue editing.');
         }
-        if (saved && confirm('Restore this tab’s last autosaved draft?')) await restore(saved);
+        if (saved && confirm('Restore this tab’s last autosaved draft?')) await replay(JSON.stringify(saved));
     });
     controls.append(
         restoreButton,
+        button('Restore revision', async () => {
+            const entry = history()[versions.selectedIndex];
+            if (!entry) throw Error('No draft revision selected.');
+            if (confirm('Replace this draft with the selected revision?')) await replay(entry.serial);
+        }),
         button('Forget draft', () => {
             sessionStorage.removeItem(key);
+            sessionStorage.removeItem(historyKey);
+            for (const stack of [pastDesigns, futureDesigns])
+                for (let i = stack.length - 1; i >= 0; i--) if (stack[i].key === key) stack.splice(i, 1);
+            refresh();
             failedDrafts.delete(key);
             controls.hidden = true;
         })
@@ -756,7 +1001,28 @@ function recoveryDraft(root, scope, read, restore, eventRoot = root) {
     function save() {
         if (!root.isConnected || root.hidden || eventRoot.hidden) return;
         try {
-            sessionStorage.setItem(key, JSON.stringify(read()));
+            const serial = JSON.stringify(read());
+            if (serial === last || replaying) return;
+            const entries = history();
+            const now = Date.now();
+            if (now - entries[0]?.time < 1500) entries.shift();
+            entries.unshift({ time: now, serial });
+            if (!entries[1]) entries.push({ time: now, serial: last });
+            sessionStorage.setItem(key, serial);
+            sessionStorage.setItem(historyKey, JSON.stringify(entries.slice(0, 10)));
+            if (across) {
+                pastDesigns.push({
+                    key,
+                    page,
+                    option: scope.startsWith('pages.') ? scope.slice(6) : undefined,
+                    before: last,
+                    after: serial,
+                });
+                if (pastDesigns.length > 40) pastDesigns.shift();
+                futureDesigns.length = 0;
+            }
+            last = serial;
+            refresh();
             failedDrafts.delete(key);
             controls.hidden = false;
         } catch {
@@ -771,7 +1037,7 @@ function recoveryDraft(root, scope, read, restore, eventRoot = root) {
         if (
             e.target.closest('button') &&
             !controls.contains(e.target) &&
-            /^(Add |Remove|Earlier|Later|Use LPHP)/.test(e.target.textContent)
+            /^(Add |Remove|Earlier|Later|Use LPHP|.* starter$)/.test(e.target.textContent)
         )
             queueMicrotask(save);
     });
@@ -1069,12 +1335,18 @@ function ruleDebugger(host, fields, rules, redraw) {
         }
         const suggestions = [...inputs.values()].slice(0, 100).map((input) => {
             const record = new Map(Object.entries(input));
+            const targets = new Set();
             for (const rule of active) {
-                const { next } = assignment(record, rule);
+                const { match, next } = assignment(record, rule);
+                targets.add(rule.target);
                 if (next) record.set(rule.target, next);
+                const nested = [];
+                const reject = (!match && rule.reject) || nestedSteps(rule, match, record, nested);
+                if (reject) return { input, reject };
+                for (const step of nested) targets.add(step.field);
             }
             const expected = Object.fromEntries(
-                active.filter((r) => record.has(r.target)).map((r) => [r.target, record.get(r.target)])
+                [...targets].filter((key) => record.has(key)).map((key) => [key, record.get(key)])
             );
             return { input, expected };
         });
@@ -1113,9 +1385,18 @@ function ruleDebugger(host, fields, rules, redraw) {
                 ([k, v]) => names.has(k) && ['number', 'string', 'boolean'].includes(typeof v)
             );
         for (const [i, test] of data.entries()) {
-            if (!isRecord(test?.input) || !isRecord(test.expected) || !Object.keys(test.expected).length)
-                throw Error('Case ' + (i + 1) + ' needs known fields and at least one expected value.');
+            const expectFailure = typeof test?.reject === 'string' && test.reject.length > 0;
+            if (
+                !isRecord(test?.input) ||
+                (expectFailure
+                    ? test.expected !== undefined
+                    : !isRecord(test.expected) || !Object.keys(test.expected).length)
+            )
+                throw Error(
+                    'Case ' + (i + 1) + ' needs known fields and either expected values or a reject message.'
+                );
             const record = new Map(Object.entries(test.input));
+            let rejected;
             for (const [j, rule] of rules.entries()) {
                 if (!['save', event.value].includes(rule.event)) continue;
                 yield { index: j + 1, record: Object.fromEntries(record), sample: i + 1 };
@@ -1129,11 +1410,29 @@ function ruleDebugger(host, fields, rules, redraw) {
                     before: record.get(rule.target),
                     after: next || 'Skipped',
                 });
+                if (!match && rule.reject) {
+                    rejected = rule.reject;
+                    break;
+                }
                 if (next) record.set(rule.target, next);
+                const nested = [];
+                rejected = nestedSteps(rule, match, record, nested);
+                for (const entry of nested)
+                    trace.push({
+                        sample: i + 1,
+                        rule: j + 1 + ' ' + entry.step,
+                        branch: entry.branch,
+                        field: entry.field,
+                        before: entry.before,
+                        after: entry.after,
+                    });
+                if (rejected) break;
             }
-            const errors = Object.entries(test.expected)
+            const errors = Object.entries(test.expected || {})
                 .filter(([key, v]) => !record.has(key) || normalize(record.get(key)) !== normalize(v))
                 .map(([key]) => key);
+            if ((rejected || '') !== (test.reject || ''))
+                errors.push(rejected ? 'Rejected · ' + rejected : 'Expected rejection · ' + test.reject);
             results.push({
                 sample: i + 1,
                 result: errors.length ? 'Failed' : 'Passed',
@@ -1241,7 +1540,20 @@ function ruleDebugger(host, fields, rules, redraw) {
         primaryButton('Save assignments', () => {
             if (!editable().length) throw Error('Add a create, save or update rule first.');
             const assignments = editable().map(
-                ({ event, when, equals, comparison, checks, combine, target, value, otherwise }) => ({
+                ({
+                    event,
+                    when,
+                    equals,
+                    comparison,
+                    checks,
+                    combine,
+                    alternative,
+                    branches,
+                    reject,
+                    target,
+                    value,
+                    otherwise,
+                }) => ({
                     event,
                     when,
                     equals,
@@ -1251,6 +1563,9 @@ function ruleDebugger(host, fields, rules, redraw) {
                     target,
                     value,
                     otherwise,
+                    alternative,
+                    branches,
+                    reject,
                 })
             );
             return refresh({ label: set.value, data: { assignments } });
@@ -1275,15 +1590,28 @@ function workflowMatches(rule, read) {
         return condition.comparison === 'is not' ? value !== condition.equals : value === condition.equals;
     };
     const group = [rule, ...(rule.checks || [])];
-    return rule.combine === 'any' ? group.some(check) : group.every(check);
+    const alt = rule.alternative?.checks || [];
+    return (
+        (rule.combine === 'any' ? group.some(check) : group.every(check)) ||
+        (alt.length > 0 && (rule.alternative.combine === 'any' ? alt.some(check) : alt.every(check)))
+    );
 }
 function workflowDescription(rule) {
     if (!rule.when) return 'Always';
+    const alt = rule.alternative?.checks || [];
+    if (alt.length)
+        return (
+            '(' +
+            workflowDescription({ ...rule, alternative: null }) +
+            ') OR (' +
+            workflowDescription({ ...alt[0], checks: alt.slice(1), combine: rule.alternative.combine }) +
+            ')'
+        );
     return [rule, ...(rule.checks || [])]
         .map((c) => [c.when, c.comparison || 'is', c.equals].join(' '))
         .join(rule.combine === 'any' ? ' OR ' : ' AND ');
 }
-function workflowConditions(box, rule, fields, values) {
+function workflowConditions(box, rule, fields, values, alternative = false) {
     const choices = fields.filter((f) => !f.relation);
     const group = node('div');
     group.className = 'conditionGroup';
@@ -1334,7 +1662,7 @@ function workflowConditions(box, rule, fields, values) {
         });
         if (checks.length < 7)
             group.append(
-                button('Add condition', () => {
+                button(alternative ? 'Add alternative' : 'Add condition', () => {
                     const next = choices.find((f) => f.name !== rule.when) || choices[0];
                     (rule.checks ??= []).push({
                         when: next.name,
@@ -1497,4 +1825,154 @@ function ruleMap(box, rule, save) {
             save();
         })
     );
+}
+
+function nestedSteps(rule, match, record, trace = []) {
+    const group = rule.branches;
+    if (!group) return '';
+    function visit(steps, depth, pass) {
+        if (depth > 4 && steps?.length) throw Error('Limit nested steps to four levels.');
+        for (const step of steps || []) {
+            const ok = workflowMatches(step, (key) => record.get(key)),
+                before = record.get(step.target);
+            if (ok) record.set(step.target, step.value);
+            trace.push({
+                step: '↳ ' + depth + ' · ' + pass,
+                test: workflowDescription(step),
+                branch: ok ? 'Match' : 'Otherwise',
+                field: step.target,
+                before,
+                after: record.get(step.target),
+            });
+            if (!ok && step.reject) return step.reject;
+            const error = visit(ok ? step.yes : step.no, depth + 1, pass);
+            if (error) return error;
+        }
+    }
+    for (let pass = 1; pass <= Math.min(10, group.passes); pass++) {
+        const before = new Map(record);
+        const error = visit(match ? group.yes : group.no, 1, pass);
+        if (error) return error;
+        if ([...record].every(([k, v]) => before.get(k) === v)) break;
+    }
+    return '';
+}
+function branchDesigner(host, rule, fields, targets, values, save) {
+    const panel = node('details'),
+        body = node('div');
+    panel.append(node('summary', 'Nested steps and loops'), body);
+    host.append(panel);
+    const sources = fields.filter((f) => !f.relation);
+    const writable = targets.filter((f) => !f.writeRole && values(f).length);
+    const root = rule.branches || { passes: 1 };
+    function changed() {
+        if (root.yes?.length || root.no?.length) rule.branches = root;
+        else delete rule.branches;
+        save();
+    }
+    function draw() {
+        body.replaceChildren();
+        const passes = field(
+            body,
+            'Maximum passes',
+            String(root.passes),
+            Array.from({ length: 10 }, (_, i) => String(i + 1))
+        );
+        passes.onchange = () => {
+            root.passes = Number(passes.value);
+            changed();
+        };
+        body.append(
+            node(
+                'small',
+                'Runs the chosen branch until values stop changing or the pass limit is reached. Notifications run once after save.'
+            )
+        );
+        function render(parent, group, depth) {
+            for (const key of ['yes', 'no']) {
+                const list = group[key] || [];
+                const box = node('div');
+                box.className = 'branchSteps';
+                parent.append(box);
+                box.append(node('strong', key === 'yes' ? 'On match' : 'Otherwise'));
+                for (const step of list) {
+                    const card = node('div'),
+                        row = bar(card);
+                    box.append(card);
+                    const source = field(
+                        row,
+                        'Nested field',
+                        step.when,
+                        sources.map((f) => f.name)
+                    );
+                    const compare = field(row, 'Nested comparison', step.comparison, ['is', 'is not']);
+                    const options = values(sources.find((f) => f.name === step.when));
+                    const expected = field(row, 'Nested value', step.equals, options.length ? options : null);
+                    const target = field(
+                        row,
+                        'Nested target',
+                        step.target,
+                        writable.map((f) => f.name)
+                    );
+                    const set = field(
+                        row,
+                        'Write value',
+                        step.value,
+                        values(writable.find((f) => f.name === step.target))
+                    );
+                    const reject = field(row, 'Stop on mismatch with message', step.reject || '');
+                    reject.maxLength = 200;
+                    row.oninput = () => {
+                        Object.assign(step, {
+                            comparison: compare.value,
+                            equals: expected.value,
+                            value: set.value,
+                            reject: reject.value,
+                        });
+                        changed();
+                    };
+                    source.onchange = () => {
+                        step.when = source.value;
+                        step.equals = values(sources.find((f) => f.name === step.when))[0] || '';
+                        changed();
+                        draw();
+                    };
+                    target.onchange = () => {
+                        step.target = target.value;
+                        step.value = values(writable.find((f) => f.name === step.target))[0];
+                        changed();
+                        draw();
+                    };
+                    row.append(
+                        button('Remove step', () => {
+                            list.splice(list.indexOf(step), 1);
+                            changed();
+                            draw();
+                        })
+                    );
+                    if (depth < 4) render(card, step, depth + 1);
+                }
+                box.append(
+                    button(key === 'yes' ? 'Add on match' : 'Add on failure', () => {
+                        if (!sources.length || !writable.length)
+                            throw Error('Add an editable choice or toggle first.');
+                        const f = writable[0];
+                        (group[key] ??= []).push({
+                            when: f.name,
+                            comparison: 'is',
+                            equals: values(f)[0],
+                            target: f.name,
+                            value: values(f)[0],
+                        });
+                        changed();
+                        draw();
+                    })
+                );
+            }
+        }
+        render(body, root, 1);
+    }
+    panel.ontoggle = () => {
+        if (panel.open) draw();
+    };
 }

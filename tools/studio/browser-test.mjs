@@ -72,6 +72,27 @@ try {
     assert.equal(await fixture.getByText('Export selected').isVisible(), false);
     await fixture.evaluate((el) => el.remove());
     await page.click('[data-tool="Application builder"]');
+    await page.getByText('Test application', { exact: true }).click();
+    const sandbox = page
+        .locator('section')
+        .filter({ has: page.getByText('Application sandbox', { exact: true }) })
+        .last();
+    await sandbox.getByLabel('Validate writes in SQLite').check();
+    await sandbox.getByLabel('Full name', { exact: true }).fill('Sample buyer');
+    await sandbox.getByText('Add test record', { exact: true }).click();
+    await sandbox.getByText(/Temporary SQLite checks passed/).waitFor();
+    await sandbox.getByLabel('Test access').selectOption('Reader');
+    assert.equal(await sandbox.getByText('Add test record', { exact: true }).count(), 0);
+    assert.match(await sandbox.innerText(), /Sample buyer/);
+    await sandbox.getByText('Close sandbox', { exact: true }).click();
+    await page.getByText('Application wizard', { exact: true }).click();
+    page.once('dialog', (d) => d.accept());
+    await page.getByText('Build linked screens', { exact: true }).click();
+    await page.getByText('2 modules · 1 record link', { exact: true }).waitFor();
+    await page.getByText('Undo across builders', { exact: true }).click();
+    assert.equal(await page.getByLabel('Module name', { exact: true }).first().inputValue(), 'Contacts');
+    await page.getByText('Redo across builders', { exact: true }).click();
+    assert.equal(await page.getByLabel('Module name', { exact: true }).first().inputValue(), 'Customers');
     await page.getByLabel('Approval roles in order').last().fill('manager,director');
     await page.getByText('Review application', { exact: true }).click();
     await page.waitForSelector('#apply');
@@ -89,6 +110,13 @@ try {
     await page.getByText('Review application', { exact: true }).click();
     await page.waitForSelector('#apply');
     assert.match(await page.locator('#diff').innerText(), /Payments/);
+    await page.click('#cancel');
+    page.once('dialog', (d) => d.accept());
+    await page.getByRole('button', { name: 'Service desk starter' }).click();
+    await page.getByText('3 modules · 2 record links', { exact: true }).waitFor();
+    await page.getByText('Review application', { exact: true }).click();
+    await page.locator('#apply').waitFor();
+    assert.match(await page.locator('#diff').innerText(), /Appointments/);
     await page.click('#cancel');
     await page.click('#new');
     for (const width of [390, 820, 1400]) {
@@ -251,8 +279,23 @@ try {
     await page.getByLabel('Login endpoint').fill('/accounts/sign-in');
     await page.getByLabel('Publish widget').check();
     await page.getByText('Add logic step', { exact: true }).click();
+    await page.getByLabel('Iterations', { exact: true }).fill('3');
+    await page.getByLabel('Run when', { exact: true }).selectOption({ index: 1 });
+    await page.getByLabel('Equals text', { exact: true }).fill('1');
     await page.getByText('Simulate dashboard', { exact: true }).click();
     await page.getByText('Access granted', { exact: true }).waitFor();
+    await page.getByLabel('Application viewport').selectOption('Phone');
+    await page.getByText('Preview guest', { exact: true }).click();
+    await page
+        .frameLocator('iframe[title="Application page preview"]')
+        .getByText('Login', { exact: true })
+        .waitFor();
+    assert.equal(await page.locator('.applicationFrame').evaluate((el) => el.style.width), '390px');
+    await page.getByText('Preview member', { exact: true }).click();
+    await page
+        .frameLocator('iframe[title="Application page preview"]')
+        .getByText('Account', { exact: true })
+        .waitFor();
     await page.getByText('Review application module', { exact: true }).click();
     await page.waitForSelector('#apply');
     assert.match(await page.locator('#diff').innerText(), /PortalLogic/);
@@ -303,6 +346,19 @@ try {
     await page.click('[data-tool="Release preparation"]');
     await page.getByText('Check entire project', { exact: true }).click();
     await page.getByText('Download checks', { exact: true }).waitFor();
+    await page.getByText('Target runtime compatibility', { exact: true }).click();
+    const [probe] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByText('Download runtime probe', { exact: true }).click(),
+    ]);
+    const report = execFileSync('php', [await probe.path()]);
+    await page
+        .getByLabel('Target runtime JSON')
+        .setInputFiles({ name: 'runtime.json', mimeType: 'application/json', buffer: report });
+    await page.getByText('Compare target', { exact: true }).click();
+    await page.getByText('Base requirements met', { exact: true }).waitFor();
+    await page.getByText('Performance budgets', { exact: true }).click();
+    await page.getByLabel('Query budget', { exact: true }).fill('100');
     await page.getByLabel('Required config files').fill('database.php');
     await page.getByText('Save release profile', { exact: true }).click();
     await page.getByText('Saved local checks and deployment settings.').waitFor();
@@ -831,6 +887,9 @@ try {
     await page.getByLabel('Template or component').selectOption('@CatalogItem/invoice');
     await page.locator('.viewCanvas').getByText('Receipt INV-204', { exact: true }).waitFor();
     assert.match(readFileSync(root + '/templates/client/sky/home.twig', 'utf8'), /record'\]\['name'\]/);
+    await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
+    await page.getByText('Sync 1 other instance', { exact: true }).click();
+    await page.locator('.viewCanvas').getByText('Receipt INV-204', { exact: true }).nth(1).waitFor();
     await page.click('[data-tool="Backups"]');
     await page.locator('#panel').getByLabel('Module', { exact: true }).selectOption('@templates');
     await page
@@ -853,6 +912,13 @@ try {
     assert.equal(await preview.getByLabel('Due date').isVisible(), false);
     await preview.getByLabel('Status').selectOption('Pending');
     assert.equal(await preview.getByLabel('Due date').isVisible(), true);
+    await builder.getByText('Form steps and dependencies', { exact: true }).click();
+    await builder.getByLabel('New step name').fill('Timing');
+    await builder.getByText('Split before selection', { exact: true }).click();
+    assert.equal(await builder.getByLabel('Form layout').inputValue(), 'steps');
+    assert.equal(await builder.getByLabel('Form section').inputValue(), 'Timing');
+    await builder.getByText('Merge into previous', { exact: true }).last().click();
+    await builder.getByText('Form steps and dependencies', { exact: true }).click();
     await builder.getByLabel('Form section').fill('Timing');
     await builder.getByLabel('Form layout').selectOption('tabs');
     await builder.getByLabel('Page layout').selectOption('client/sky/layout');
@@ -947,6 +1013,13 @@ try {
     assert.equal(await preview.getByLabel('Status').inputValue(), 'Pending');
     await preview.getByText('Fulfill order', { exact: true }).click();
     assert.equal(await preview.getByLabel('Status').inputValue(), 'Fulfilled');
+    await builder.getByText('State transitions', { exact: true }).click();
+    await builder.getByLabel('Current state', { exact: true }).selectOption('Fulfilled');
+    await builder.getByLabel('Next state', { exact: true }).selectOption('Draft');
+    await builder.getByLabel('Action caption').fill('Reopen order');
+    await builder.getByText('Add transition', { exact: true }).click();
+    await preview.getByText('Reopen order', { exact: true }).click();
+    assert.equal(await preview.getByLabel('Status').inputValue(), 'Draft');
     await builder.getByLabel('Start with').selectOption('Inventory');
     const addVisualField = async (label, type) => {
         await builder.getByLabel('New field', { exact: true }).fill(label);
@@ -992,6 +1065,9 @@ try {
     await builder.getByLabel('Operator', { exact: true }).selectOption('above');
     await builder.getByLabel('Expected value', { exact: true }).fill('2');
     await builder.getByLabel('Match conditions').selectOption('any');
+    await builder.getByText('Nested steps and loops', { exact: true }).click();
+    await builder.getByText('Add on match', { exact: true }).click();
+    await builder.getByLabel('Maximum passes').selectOption('2');
     await builder.getByText('Add action button', { exact: true }).click();
     await builder.getByLabel('Button label').fill('Restock');
     await builder.getByLabel('To value').last().selectOption('1');
@@ -1000,6 +1076,7 @@ try {
     await builder.getByText('Module files saved').waitFor();
     const inventory = JSON.parse(readFileSync(root + '/modules/Inventory/builder.json', 'utf8'));
     assert.equal(inventory.screen.rules.length, 2);
+    assert.equal(inventory.screen.rules[0].branches.passes, 2);
     assert.equal(inventory.screen.rules[0].combine, 'any');
     assert.equal(inventory.screen.rules[0].checks[0].equals, '2');
     assert.equal(inventory.fields.at(-1).formula.op, '*');
@@ -1133,22 +1210,33 @@ try {
         'Inline heading'
     );
     await page
-        .locator('.viewCanvas')
+        .locator('.viewCanvas[aria-busy="false"]')
         .getByRole('button', { name: 'Resize selected layer' })
         .press('ArrowLeft');
     await page.getByText('Layer styling', { exact: true }).click();
     assert.equal(await page.getByLabel('Width %', { exact: true }).inputValue(), '95');
     await page.getByRole('button', { name: 'Preview mobile', exact: true }).click();
     await page.getByText('Canvas settings', { exact: true }).click();
+    await page.getByLabel('Follow selected layer').check();
+    await page.waitForFunction(() => document.querySelector('.selectionStrip').style.top.endsWith('px'));
+    await page.getByLabel('Follow selected layer').uncheck();
+    await page.getByText('Responsive preview', { exact: true }).click();
+    await page.getByRole('button', { name: '390 px', exact: true }).click();
+    assert.equal(await page.getByLabel('Custom width (px)').inputValue(), '390');
+    await page.getByRole('button', { name: 'Preview mobile', exact: true }).click();
     await page.getByLabel('Resize grid').selectOption('4 columns');
     await page
-        .locator('.viewCanvas')
+        .locator('.viewCanvas[aria-busy="false"]')
         .getByRole('button', { name: 'Resize selected layer' })
         .press('ArrowLeft');
     await page.getByText('Layer styling', { exact: true }).click();
     assert.equal(await page.getByLabel('Style scope').inputValue(), 'Mobile');
     assert.equal(await page.getByLabel('Width %', { exact: true }).inputValue(), '75');
     await page.getByLabel('Font size', { exact: true }).fill('22');
+    await page.getByText('Copy responsive styling', { exact: true }).click();
+    await page.getByLabel('Copy styles to').selectOption('Tablet');
+    await page.getByText('Copy to breakpoint', { exact: true }).click();
+    await page.getByText(/properties to Tablet/).waitFor();
     await page.waitForFunction(
         () =>
             getComputedStyle(document.querySelector('.viewCanvas').shadowRoot.querySelector('[data-block]'))
@@ -1230,6 +1318,13 @@ try {
     await page.getByLabel('Mapping sample').fill('[{"product_name":"Paper"}]');
     await page.getByRole('button', { name: 'Test mapping', exact: true }).click();
     await page.locator('pre').filter({ hasText: '"productTitle": "Paper"' }).waitFor();
+    await page.getByText('Endpoint access and validation', { exact: true }).click();
+    await page.getByLabel('Required endpoint role').fill('inventory.reader');
+    await page.getByRole('button', { name: 'Test mapping', exact: true }).click();
+    await page.locator('pre').filter({ hasText: 'Missing endpoint role' }).waitFor();
+    await page.getByLabel('Simulated endpoint role').fill('inventory.reader');
+    await page.getByRole('button', { name: 'Test mapping', exact: true }).click();
+    await page.locator('pre').filter({ hasText: '"productTitle": "Paper"' }).waitFor();
     const [apiFile] = await Promise.all([
         page.waitForEvent('download'),
         page.getByText('Download OpenAPI', { exact: true }).click(),
@@ -1237,12 +1332,28 @@ try {
     const contract = JSON.parse(readFileSync(await apiFile.path(), 'utf8'));
     assert.equal(contract.openapi, '3.1.0');
     assert.match(JSON.stringify(contract.paths), /productTitle/);
+    assert.match(JSON.stringify(contract.paths), /inventory.reader/);
     await page.getByText('Controller and service action', { exact: true }).click();
     await page.getByLabel('Generate a service method').check();
     await page.getByText('Review endpoint', { exact: true }).click();
     await page.locator('#apply').waitFor();
     await page.locator('#diff summary').filter({ hasText: 'Services/ListRecordsApiService.php' }).click();
     assert.match(await page.locator('#diff').innerText(), /productTitle/);
+    await page.click('#apply');
+    await page.waitForSelector('#editor');
+    await page.click('[data-tool="Routes"]');
+    await page.getByText('Generate a page controller', { exact: true }).click();
+    await builder.getByLabel('Module', { exact: true }).selectOption('Inventory');
+    await builder.getByLabel('Saved view').selectOption('admin/dark/orders');
+    await builder.getByLabel('Page name', { exact: true }).fill('boundorders');
+    await builder.getByLabel('New signed-in GET path').fill('/bound-orders');
+    await page.getByText('Controller and access', { exact: true }).click();
+    await page.getByText('Load providers', { exact: true }).click();
+    await page.getByLabel('Runtime provider').selectOption('ListRecordsApi');
+    await page.getByLabel('productTitle', { exact: true }).check();
+    await page.getByText('Review page', { exact: true }).click();
+    await page.locator('#apply').waitFor();
+    assert.match(await page.locator('#diff').innerText(), /ListRecordsApi/);
     await page.click('#cancel');
     await page.click('[data-tool="API client"]');
     mkdirSync(root + '/modules/PreviewPage');
@@ -1414,6 +1525,16 @@ try {
         .getByLabel('Source role')
         .locator('option[value="studio.reviewer"]')
         .waitFor({ state: 'attached' });
+    await builder.getByText('Role inheritance and simulator', { exact: true }).click();
+    await builder.getByLabel('Inherit studio.reviewer', { exact: true }).check();
+    await builder.getByLabel('New role name').fill('studio.senior');
+    await builder.getByText('Simulate route access', { exact: true }).click();
+    await builder.getByText(/Effective grants/).waitFor();
+    await builder.getByLabel('Module', { exact: true }).selectOption('Inventory');
+    await builder.getByText('Review role grants', { exact: true }).click();
+    await page.locator('#apply').waitFor();
+    assert.match(await page.locator('#diff').innerText(), /studio.reviewer/);
+    await page.click('#cancel');
     await builder.getByLabel('Edit existing role').check();
     await builder.getByLabel('Source role').selectOption('studio.reviewer');
     await builder.locator('table input[type=checkbox]').first().uncheck();
@@ -1426,6 +1547,13 @@ try {
     await page.click('[data-tool="API client"]');
     await builder.getByText('Send request', { exact: true }).click();
     await builder.getByText(/Peak memory/).waitFor();
+    await builder.getByText('Compare request performance', { exact: true }).click();
+    await builder.getByText('Pin baseline', { exact: true }).click();
+    await builder.getByText('Send request', { exact: true }).click();
+    await builder.getByRole('cell', { name: 'Duration (ms)', exact: true }).waitFor();
+    await builder.getByText('Create regression case', { exact: true }).click();
+    assert.equal(await builder.getByLabel('Request path', { exact: true }).inputValue(), '/health');
+    assert.notEqual(await builder.getByLabel('Maximum SQL queries').inputValue(), '');
     await page.click('[data-tool="Test studio"]');
     await builder.getByLabel('Label or text').fill('Healthy');
     await builder.getByText('Run guest check', { exact: true }).click();
@@ -1433,6 +1561,22 @@ try {
     await builder.getByText('Add guest case', { exact: true }).click();
     await builder.getByText('Run regression suite', { exact: true }).click();
     await builder.getByText('1 / 1 checks passed', { exact: true }).waitFor();
+    await builder.getByText('Performance limits and suite files', { exact: true }).click();
+    const [suiteDownload] = await Promise.all([
+        page.waitForEvent('download'),
+        builder.getByText('Export cases', { exact: true }).click(),
+    ]);
+    await builder.getByLabel('Guest suite', { exact: true }).setInputFiles(await suiteDownload.path());
+    await builder.getByText('Import cases', { exact: true }).click();
+    await builder.getByText('Run regression suite', { exact: true }).click();
+    await builder.getByText('2 / 2 checks passed', { exact: true }).waitFor();
+    await builder.getByText('Generate from routes and forms', { exact: true }).click();
+    await builder.getByLabel('Test module', { exact: true }).selectOption('Inventory');
+    await builder.getByText('Draft form test', { exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Test type"]').value === 'Form');
+    await builder.getByText('Draft workflow test', { exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Test type"]').value === 'Workflow');
+    await builder.getByLabel('Test type').selectOption('API');
     await builder.getByLabel('Test type').selectOption('Workflow');
     await builder.getByLabel('Label or text').first().fill('Approve');
     await builder.getByLabel('Label or text').last().fill('Approved');
@@ -1444,6 +1588,10 @@ try {
     assert.match(readFileSync(scenarioPath, 'utf8'), /Approved/);
     execFileSync(process.execPath, ['--check', '--input-type=module'], { input: readFileSync(scenarioPath) });
     await page.click('[data-tool="Documents"]');
+    await builder.getByLabel('Document type').selectOption('Invoice');
+    await builder.getByLabel('Unit price', { exact: true }).fill('15.50');
+    await builder.getByText('Preview document', { exact: true }).click();
+    await builder.getByText('Total due 32.55', { exact: true }).waitFor();
     await builder.getByLabel('Document type').selectOption('Report');
     await builder.getByText('Preview document', { exact: true }).click();
     await builder.getByText('Subscription', { exact: true }).waitFor();
@@ -1472,6 +1620,15 @@ try {
     await page.getByRole('button', { name: 'Split source', exact: true }).click();
     await page.locator('.viewStudio pre').filter({ hasText: 'notice.open' }).waitFor();
     await page.click('[data-tool="Relationships"]');
+    await page.getByText('Connect tables', { exact: true }).click();
+    const tiles = page.locator('.builderTiles button');
+    await tiles.first().click();
+    assert.equal(await page.getByLabel('Assign table to').inputValue(), 'Related');
+    await tiles.nth(1).click();
+    assert.equal(await page.getByLabel('Assign table to').inputValue(), 'Parent');
+    await page.getByText('Trace relationship path', { exact: true }).click();
+    await page.locator('.diagramTable').first().waitFor();
+    await page.getByText('Trace relationship path', { exact: true }).click();
     await page.getByLabel('Relation type', { exact: true }).selectOption('Self reference');
     await page.getByLabel('New table name', { exact: true }).fill('custom_tree');
     const connection = page.locator('.diagram').getByText('custom_tree.parent_id', { exact: true });
@@ -1591,7 +1748,61 @@ try {
     await page.getByRole('button', { name: 'Templates · @CatalogItem/invoice', exact: true }).click();
     assert.equal(await page.getByLabel('Content', { exact: true }).inputValue(), 'Local heading {{number}}');
     await page.locator('.viewCanvas').getByText('Local heading INV-204', { exact: true }).waitFor();
+    mkdirSync(root + '/modules/FieldDemo');
+    writeFileSync(
+        root + '/modules/FieldDemo/module.php',
+        String.raw`<?php
+use App\Engine\Http\Request;
+use App\Engine\Http\Response;
+return static function ($module) {
+    $module->name('FieldDemo')->version('0.1.0');
+    $module->routes(static function ($routes) {
+        $routes->get('/slow-demo', static function () {
+            usleep(20000);
+            return new Response('OK');
+        });
+        $routes->get('/field-demo', static function (Request $request) {
+            $valid = $request->header('Authorization') === 'Bearer local-example' && $request->query('filter') === 'test';
+            return new Response('{"data":[{"product_title":"Private example"}]}', $valid ? 200 : 403, ['Content-Type'=>'application/json']);
+        });
+    });
+};`
+    );
+    await page.evaluate(() => tool('API client', { method: 'GET', path: '/field-demo' }));
+    await page.getByText('Request options', { exact: true }).click();
+    await page.getByLabel('Authentication', { exact: true }).selectOption('Bearer');
+    const credential = page.getByLabel('Local bearer token');
+    await credential.fill('local-example');
+    await page.getByText('Add query parameter', { exact: true }).click();
+    await page.getByLabel('Parameter name', { exact: true }).fill('filter');
+    await page.getByLabel('Parameter value', { exact: true }).fill('test');
+    await page.getByLabel('Expected response status').fill('200');
+    await page.getByLabel('JSON field path').fill('data');
+    await page.getByText('Send request', { exact: true }).click();
+    await page.getByText('Passed · HTTP 200 · JSON data', { exact: true }).waitFor();
+    assert.equal(await credential.inputValue(), '');
+    await page.getByText('Map template fields', { exact: true }).click();
+    await page.getByLabel('product_title', { exact: true }).check();
+    await page.getByText('Use in Templates', { exact: true }).click();
+    await page.locator('.designerReady').first().waitFor();
+    const bindings = page.getByText('Record data and dependencies', { exact: true });
+    await bindings.focus();
+    if (!(await page.getByLabel('Record source').isVisible())) await bindings.press('Enter');
+    await page.getByText('Insert bound grid', { exact: true }).click();
+    await page.locator('.viewCanvas').getByText('product_title · product_title 1', { exact: true }).waitFor();
+    assert.doesNotMatch(
+        await page.getByLabel('Sample data', { exact: true }).inputValue(),
+        /Private example/
+    );
+    await page.evaluate(() => tool('Release preparation'));
+    await page.getByText('Performance budgets', { exact: true }).click();
+    await page.getByLabel('Maximum duration (ms)', { exact: true }).fill('1');
+    await page.getByLabel('Guest smoke checks').fill('/slow-demo=200');
+    await page.getByText('Run readiness checks', { exact: true }).click();
+    await page.getByText(/Expected 200 · received 200 · Performance budget exceeded/).waitFor();
+    assert.equal(await page.getByText('Build release ZIP', { exact: true }).count(), 0);
     assert.deepEqual(errors, []);
+    if (engine === 'chromium') await editorAndApplicationChecks(browser);
     console.log('Browser checks passed');
 } catch (error) {
     console.error(
@@ -1607,4 +1818,128 @@ try {
 } finally {
     await browser?.close();
     close();
+}
+
+// Keep the cancellation probe in its own disposable checkout. It replaces the fixture CLI.
+async function editorAndApplicationChecks(browser) {
+    const { root, url, close } = await studioFixture();
+    const page = await browser.newPage();
+    page.setDefaultTimeout(15000);
+    try {
+        await page.goto(url);
+        await page.waitForSelector('.cards');
+        const query = (input) =>
+            page.evaluate((input) => api('generate', { module: 'Demo', ...input }), input);
+        for (const request of [
+            { kind: 'module', parts: ['templates'] },
+            {
+                kind: 'permission',
+                declare: true,
+                permission: 'demo.view',
+                role: 'viewer',
+                description: 'View records',
+            },
+        ]) {
+            await query({ ...request, ...(await query(request)) });
+        }
+        mkdirSync(root + '/modules/Demo/Model', { recursive: true });
+        writeFileSync(
+            root + '/modules/Demo/Model/Article.php',
+            '<?php namespace App\\Modules\\Demo\\Model; class Article extends Model {public string $title;}'
+        );
+        execFileSync(
+            'php',
+            [
+                '-r',
+                "(new PDO('sqlite:test.db'))->exec('CREATE TABLE articles(id INTEGER PRIMARY KEY,title TEXT)');",
+            ],
+            { cwd: root }
+        );
+        const catalog = await page.evaluate(() => api('routeAccess'));
+        assert.ok(catalog.access['demo.view'].includes('viewer'));
+        await page.evaluate(async () => {
+            await refresh();
+            await component('Demo', 'route');
+        });
+        await page.getByText('Request lifecycle', { exact: true }).click();
+        await page.getByText('Load roles and routes', { exact: true }).click();
+        await page.getByLabel('Require login', { exact: true }).uncheck();
+        await page.getByLabel('Existing permission', { exact: true }).fill('demo.view');
+        await page.getByText('401 · Sign in', { exact: true }).waitFor();
+        await page.getByLabel('Simulate as', { exact: true }).selectOption('Role · viewer');
+        await page.getByText('Dispatch ShowProduct', { exact: true }).waitFor();
+        const providers = await page.evaluate(() => api('pageProviders', { module: 'Demo' }));
+        assert.ok(providers.models['Demo/Article'].includes('title'));
+        const data = {
+            kind: 'design',
+            name: 'articles',
+            page: '/articles',
+            design: { blocks: [{ type: 'Text', text: 'Articles' }] },
+            permission: 'demo.view',
+            provider: '@model',
+            model: 'Demo/Article',
+            providerTable: 'articles',
+            providerFields: ['title'],
+        };
+        const plan = await query(data);
+        assert.match(plan.files['Http/ShowArticlesPage.php'], /LIMIT 25/);
+        await query({ ...data, ...plan });
+
+        await page.evaluate(async () => {
+            await openModule('Demo', 'module.php');
+            await openModule('Demo', 'Http/ShowArticlesPage.php');
+        });
+        await page.getByText('Split editor', { exact: true }).click();
+        await page.waitForSelector('.companion .cm-content');
+        await page.evaluate(() => sideEditor.insert(' '));
+        assert.equal(
+            await page.evaluate(() => tabs.get(splitKey).state.doc.toString() === sideEditor.value),
+            true
+        );
+        await page.locator('.companion > button').click();
+        await page.waitForFunction(() => file === 'module.php');
+        assert.ok(
+            await page.evaluate(
+                () => code.value.startsWith(' ') && sideEditor.value.includes('class ShowArticlesPage')
+            )
+        );
+
+        await page.evaluate(() => tool('Application builder'));
+        await page.getByText('Custom fields', { exact: true }).first().click();
+        await page.getByText('Add custom field', { exact: true }).first().click();
+        await page.getByLabel('Field label', { exact: true }).first().fill('Nickname');
+        await page.getByText('Test application', { exact: true }).click();
+        await page.getByLabel('Nickname', { exact: true }).waitFor({ timeout: 4000 });
+        await page.getByText('Review application', { exact: true }).click();
+        await page.waitForSelector('#apply', { timeout: 6000 });
+        assert.match(await page.locator('#diff').textContent(), /nickname/);
+        await page.click('#cancel');
+
+        writeFileSync(
+            root + '/laika',
+            `<?php file_put_contents('probe','running');sleep(3);file_put_contents('probe','finished');`
+        );
+        await page.evaluate(() => {
+            window.cancelTest = new AbortController();
+            window.runTest = api(
+                'command',
+                { command: 'about', cancellable: true },
+                window.cancelTest.signal
+            ).catch((e) => e.name);
+        });
+        for (let i = 0; i < 60 && !existsSync(root + '/probe'); i++) await page.waitForTimeout(100);
+        assert.ok(existsSync(root + '/probe'));
+        assert.equal(
+            await page.evaluate(() => {
+                window.cancelTest.abort();
+                return window.runTest;
+            }),
+            'AbortError'
+        );
+        await page.waitForTimeout(3300);
+        assert.equal(readFileSync(root + '/probe', 'utf8'), 'running');
+    } finally {
+        await page.close();
+        close();
+    }
 }

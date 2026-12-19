@@ -322,6 +322,14 @@ function grid(parent, rows, filter = true, { selectable = true, sortable = true 
 }
 async function updateIndex() {
     index = await api('index');
+    const signatures = new Map();
+    for (const symbol of index.symbols) {
+        const matches = signatures.get(symbol.name) || [];
+        if (matches.length < 8)
+            matches.push(symbol.signature + ' · ' + symbol.module + '/' + symbol.file + ':' + symbol.line);
+        signatures.set(symbol.name, matches);
+    }
+    window.studioSignatures = new Map([...signatures].map(([name, items]) => [name, items.join('\n')]));
     window.studioSymbols = [...new Set(index.symbols.map((s) => s.name))];
 }
 function chooseModule(parent) {
@@ -376,6 +384,7 @@ async function dashboard() {
             'For a shared page, open Templates. Choose the project destination, enter client/shop as the folder and home as the view name. Add a heading, preview both desktop and mobile, then review the source.'
         )
     );
+    tour.append(button('Start guided build', () => guidedBuild(0)));
     start.append(tour);
     bar(
         start,
@@ -452,7 +461,7 @@ async function tool(name, option) {
     if (name === 'Application pages') return applicationPages(option);
     if (name === 'Scheduled workflows') return batchBuilder();
     if (name === 'Query builder' || name === 'Live dashboard') return analytics(name === 'Live dashboard');
-    if (name === 'Test studio') return testStudio();
+    if (name === 'Test studio') return testStudio(option);
     if (name === 'Release preparation') return prepareRelease();
     if (name === 'Dashboard') return dashboard();
     if (name === 'Visual builder') return visualBuilder(option);
@@ -561,6 +570,7 @@ async function tool(name, option) {
         box.append(node('pre', result.output));
         return;
     }
+    let routeCatalog = [];
     if (name === 'Routes') {
         const box = article('Route builder');
         const module = chooseModule(box);
@@ -570,6 +580,61 @@ async function tool(name, option) {
             button('Open module.php', () => openModule(module.value)),
             button('Export OpenAPI', () => tool('Commands', 'openapi:export'))
         );
+        const order = builderPanel(
+            box,
+            'Route registration order',
+            'Routes',
+            'Drag the handle or use Earlier and Later. Only unchanged Studio registrations move. Check overlapping paths before applying.'
+        );
+        const rows = node('div');
+        order.append(rows);
+        function arrange() {
+            rows.replaceChildren();
+            const owner = module.value,
+                names = [...(index.catalog[owner]?.managedRoutes || [])];
+            if (names.length < 2) {
+                rows.append(node('p', 'This module needs two managed routes to reorder.'));
+                return;
+            }
+            const list = node('div');
+            rows.append(list);
+            orderedRows(
+                list,
+                names,
+                (line, name) => {
+                    const route = routeCatalog.find(
+                        (r) => r.module === project.ids[owner] && r.name === name
+                    );
+                    line.append(
+                        node('strong', name),
+                        node('span', route ? route.method + ' ' + route.path : 'Unregistered')
+                    );
+                },
+                false
+            );
+            rows.append(
+                button('Review route order', () =>
+                    generate({ kind: 'orderRoutes', module: owner, names: [...names] }, () => tool('Routes'))
+                )
+            );
+        }
+        order.ontoggle = () => {
+            if (order.open) arrange();
+        };
+        module.addEventListener('change', arrange);
+        const publish = builderPanel(
+            box,
+            'Generate a page controller',
+            'Templates',
+            'Use a saved project or module view. Review the new GET route and PHP controller together.'
+        );
+        publish.ontoggle = run(async () => {
+            if (!publish.open || publish.dataset.loaded) return;
+            const library = await api('viewLibrary');
+            if (!library.views.length) throw Error('Save a template first.');
+            publish.dataset.loaded = 'yes';
+            pageBuilder(publish, bar(publish), module, library);
+        });
     } else {
         const info = article('Dependencies and module checks');
         const rows = Object.entries(index.catalog).map(([m, meta]) => ({
@@ -597,6 +662,7 @@ async function tool(name, option) {
             );
     }
     const runtime = await api('inspect');
+    routeCatalog = runtime.routes;
     if ($('title').textContent !== name) return;
     sessionStorage.setItem(
         'studioRuntime',
@@ -656,6 +722,7 @@ async function tool(name, option) {
     box.append(list);
     showList('hooks');
 }
+const commandResults = [];
 async function commands(name, selected) {
     const tests = name === 'Tests';
     const box = article(tests ? 'PHPUnit' : 'Laika console');
@@ -679,6 +746,35 @@ async function commands(name, selected) {
     };
     cmd.onchange = sync;
     sync();
+    const saved = builderPanel(
+        box,
+        'Recent output',
+        'Commands',
+        'Up to ten command results are kept in this tab until reload.'
+    );
+    const results = node('div');
+    const renderHistory = () => {
+        results.replaceChildren();
+        for (const result of commandResults)
+            results.append(
+                button(result.title, () => {
+                    output.textContent = result.text;
+                })
+            );
+    };
+    saved.append(
+        results,
+        button('Forget output', () => {
+            commandResults.length = 0;
+            renderHistory();
+        })
+    );
+    renderHistory();
+    let running;
+    const cancel = button('Cancel command', () => {
+        if (running && confirm('Stop the PHP process? Changes already made may remain.')) running.abort();
+    });
+    cancel.hidden = true;
     const history = [],
         transcript = node('pre');
     let cursor = 0;
@@ -701,7 +797,13 @@ async function commands(name, selected) {
         submit.disabled = true;
         output.textContent = 'Running…';
         try {
-            const result = await api('command', { command, module, confirm: command });
+            running = new AbortController();
+            cancel.hidden = false;
+            const result = await api(
+                'command',
+                { command, module, confirm: command, cancellable: true },
+                running.signal
+            );
             if (!tests) {
                 history.push(command);
                 cursor = history.length;
@@ -718,7 +820,28 @@ async function commands(name, selected) {
                 ).slice(-64000);
             }
             output.textContent = 'Exit ' + result.exit + ' · ' + result.ms + ' ms\n\n' + result.output;
+            commandResults.unshift({
+                title:
+                    new Date().toLocaleTimeString() +
+                    ' · ' +
+                    command +
+                    ' ' +
+                    module +
+                    ' · Exit ' +
+                    result.exit,
+                text: output.textContent.slice(0, 64000),
+            });
+            commandResults.length = Math.min(commandResults.length, 10);
+            renderHistory();
+        } catch (e) {
+            if (e.name !== 'AbortError') {
+                output.textContent = e.message;
+                throw e;
+            }
+            output.textContent = 'Cancellation requested. Check application state before retrying.';
         } finally {
+            running = null;
+            cancel.hidden = true;
             submit.disabled = false;
         }
     });
@@ -740,6 +863,7 @@ async function commands(name, selected) {
                 })
             )
         );
+    submit.after(cancel);
     if (!tests) {
         const terminal = node('details');
         terminal.append(
@@ -909,11 +1033,12 @@ async function database() {
     });
 }
 function client(route) {
+    const baselines = new Map();
     const box = article('Local request and query profiler');
     box.append(
         node(
             'p',
-            'Dispatch a guest request through LPHP. Normal route permissions and CSRF checks apply. No external URLs.'
+            'Dispatch a local request through LPHP. Normal route permissions and CSRF checks apply. No external URLs.'
         )
     );
     const method = field(box, 'Method', route?.method || 'GET', ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
@@ -921,6 +1046,35 @@ function client(route) {
     const body = node('textarea');
     body.value = route?.body || '{}';
     body.setAttribute('aria-label', 'JSON body');
+    const options = builderPanel(
+        box,
+        'Request options',
+        'API client',
+        'Use a disposable local development token. Studio clears it on send. Authentication depends on the application’s authentication settings.'
+    );
+    const auth = field(options, 'Authentication', 'Guest', ['Guest', 'Bearer']);
+    const token = field(options, 'Local bearer token', '', null, 'password');
+    token.autocomplete = 'off';
+    token.parentElement.hidden = true;
+    auth.onchange = () => {
+        token.value = '';
+        token.parentElement.hidden = auth.value === 'Guest';
+    };
+    const params = node('div');
+    options.append(
+        params,
+        button('Add query parameter', () => {
+            const row = bar(params);
+            field(row, 'Parameter name');
+            field(row, 'Parameter value');
+            row.append(button('Remove', () => row.remove()));
+        })
+    );
+    const expected = field(options, 'Expected response status', '', null, 'number');
+    expected.min = 100;
+    expected.max = 599;
+    const pointer = field(options, 'JSON field path');
+    pointer.placeholder = 'data.items';
     const result = article('Response');
     runtimePanel(box, path);
     box.append(
@@ -934,9 +1088,25 @@ function client(route) {
                 )
             )
                 return;
-            const res = await api('request', {
+            if (!expected.checkValidity()) throw Error('Use a status between 100 and 599.');
+            const query = new URLSearchParams();
+            for (const row of params.children) {
+                const [name, value] = row.querySelectorAll('input');
+                if (!name.value.trim()) throw Error('Name each parameter.');
+                query.append(name.value.trim(), value.value);
+            }
+            const request = {
                 method: method.value,
-                path: path.value,
+                path: path.value + (query.size ? (path.value.includes('?') ? '&' : '?') + query : ''),
+            };
+            const bearer = auth.value === 'Bearer' ? token.value.trim() : '';
+            if (auth.value === 'Bearer' && !bearer) throw Error('Enter a local token for this request.');
+            token.value = '';
+            const status = expected.value,
+                key = pointer.value.trim();
+            const res = await api('request', {
+                ...request,
+                bearer,
                 body: body.value,
                 confirm: 'request',
             });
@@ -950,6 +1120,31 @@ function client(route) {
                 node('h2', res.queries.length + ' queries')
             );
             profile(result, res);
+            if (!bearer) profileComparison(result, res, request, baselines);
+            let value;
+            try {
+                value = JSON.parse(res.body);
+            } catch {}
+            for (const part of key ? key.split('.') : [])
+                value = value != null && Object.hasOwn(value, part) ? value[part] : undefined;
+            if (status || key) {
+                const pass = (!status || Number(status) === res.status) && (!key || value !== undefined);
+                result.prepend(
+                    node(
+                        'h3',
+                        (pass ? 'Passed' : 'Failed') +
+                            ' · ' +
+                            [status && 'HTTP ' + status, key && 'JSON ' + key].filter(Boolean).join(' · ')
+                    )
+                );
+            }
+            if (key && value !== undefined) result.append(node('pre', JSON.stringify(value, null, 2)));
+            const record = Array.isArray(value) ? value[0] : value;
+            if (record && typeof record === 'object')
+                templateMapping(
+                    result,
+                    Object.keys(record).filter((k) => typeof record[k] !== 'object' || record[k] === null)
+                );
             grid(result, res.queries, false);
         })
     );
@@ -1244,11 +1439,6 @@ document.addEventListener(
                 return;
             }
         }
-        if (e.key === 'F12' && !$('editor').hidden) {
-            e.preventDefault();
-            $('definition').click();
-            return;
-        }
         if (!(e.ctrlKey || e.metaKey)) return;
         if (['k', 'p', 's'].includes(k) || (e.shiftKey && k === 'f')) {
             e.preventDefault();
@@ -1325,10 +1515,10 @@ function relationshipMap(parent, edges, open) {
     watcher.observe(diagram);
 }
 
-function tableDiagram(parent, db, module, open) {
+function tableDiagram(parent, db, module, open, creation = true) {
     const names = Object.keys(db.tables);
     const parents = names.filter((name) => db.tables[name].some((c) => c.name === 'id'));
-    if (parents.length) {
+    if (creation && parents.length) {
         const controls = bar(parent);
         const first = field(controls, 'Parent table', parents[0], parents);
         const mode = field(controls, 'Relationship', 'One to many', [
@@ -1703,6 +1893,40 @@ async function moduleHistory(isGit) {
         output.replaceChildren();
         if (isGit) {
             await gitBranches(output);
+            const stage = builderPanel(
+                output,
+                'Stage files',
+                'Git',
+                'Review working changes before staging. Unstaging keeps the working copy.'
+            );
+            const { paths } = await api('staging', { module });
+            if (module !== owner.value) return;
+            const preview = node('div');
+            const inspect = async (path, stage) => {
+                const payload = { module, path, stage };
+                const result = await api('staging', payload);
+                preview.replaceChildren(
+                    node('h3', path),
+                    node('pre', result.diff),
+                    button(stage ? 'Stage reviewed file' : 'Unstage reviewed file', async () => {
+                        await api('staging', { ...payload, apply: result.apply });
+                        await load();
+                    })
+                );
+            };
+            for (const [path, flags] of Object.entries(paths)) {
+                const row = bar(stage, node('strong', path));
+                if (flags[1] !== ' ') row.append(button('Review stage', () => inspect(path, true)));
+                if (![' ', '?'].includes(flags[0]))
+                    row.append(button('Review unstage', () => inspect(path, false)));
+                if (flags.includes('U'))
+                    row.append(
+                        button('Resolve in editor', () =>
+                            openModule(module, path.slice(('modules/' + module + '/').length))
+                        )
+                    );
+            }
+            stage.append(preview);
             await gitSelection(output, module);
             output.append(
                 node('p', 'Working tree and staged changes. New, untracked files appear in status.'),
@@ -1799,4 +2023,66 @@ async function reviewGroup(group, archive) {
         'Install group'
     );
     $('reviewTitle').textContent = 'Install modules/' + group + ' · ' + Object.keys(files).length + ' files';
+}
+
+// Compact tool panels share native disclosure and keyboard behavior across editors.
+function builderPanel(parent, title, icon, help) {
+    const panel = node('details');
+    panel.className = 'builderPanel';
+    const summary = node('summary');
+    summary.append(studioIcon(tools[icon]), node('span', title));
+    panel.append(summary);
+    if (help) panel.append(node('p', help));
+    parent.append(panel);
+    return panel;
+}
+function builderNotice(parent) {
+    const output = node('p');
+    output.className = 'builderNotice';
+    output.setAttribute('role', 'status');
+    parent.append(output);
+    return output;
+}
+
+async function guidedBuild(index) {
+    const steps = [
+        [
+            'Application builder',
+            'Choose a parent and a related field in the second module. Select Test application, add a parent record and link it from the second module.',
+        ],
+        [
+            'Visual builder',
+            'Select Orders and try a quantity and unit price. Check the calculated total before reviewing files.',
+        ],
+        [
+            'Templates',
+            'Choose a destination and add a heading. Check the mobile layout before reviewing source.',
+        ],
+        ['Versions', 'Choose the destination and inspect its snapshots before making changes.'],
+        [
+            'Routes',
+            'Inspect registered routes. Review protected actions, required capabilities and duplicate paths.',
+        ],
+        [
+            'Test studio',
+            'Open Generate from routes and forms. Pick a module, inspect test routes and draft a guest check. Review the expected status before running it.',
+        ],
+        [
+            'Release preparation',
+            'Open Target runtime compatibility and compare a runtime report. Then run the project checks.',
+        ],
+    ];
+    const [name, hint] = steps[index];
+    await tool(name);
+    const guide = node('section');
+    guide.className = 'startPanel';
+    guide.append(node('strong', 'Guided build · ' + (index + 1) + ' / ' + steps.length), node('p', hint));
+    const controls = bar(guide);
+    if (index) controls.append(button('Previous step', () => guidedBuild(index - 1)));
+    if (index < steps.length - 1) controls.append(button('Next step', () => guidedBuild(index + 1)));
+    controls.append(button('End tour', () => guide.remove()));
+    panel.prepend(guide);
+    guide.tabIndex = -1;
+    guide.focus();
+    guide.scrollIntoView();
 }
