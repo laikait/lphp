@@ -1549,11 +1549,22 @@ try {
     await builder.getByText(/Peak memory/).waitFor();
     await builder.getByText('Compare request performance', { exact: true }).click();
     await builder.getByText('Pin baseline', { exact: true }).click();
+    // Pinning already renders the metrics. Wait for the next response to replace its controls.
+    const createCase = builder.getByRole('button', { name: 'Create regression case', exact: true });
+    const baselineButton = await createCase.elementHandle();
+    const comparison = page.waitForResponse(
+        (res) => res.url().endsWith('/api') && res.request().postDataJSON()?.action === 'request'
+    );
     await builder.getByText('Send request', { exact: true }).click();
+    const measured = await (await comparison).json();
+    await page.waitForFunction((button) => !button.isConnected, baselineButton);
     await builder.getByRole('cell', { name: 'Duration (ms)', exact: true }).waitFor();
-    await builder.getByText('Create regression case', { exact: true }).click();
+    await createCase.click();
     assert.equal(await builder.getByLabel('Request path', { exact: true }).inputValue(), '/health');
-    assert.notEqual(await builder.getByLabel('Maximum SQL queries').inputValue(), '');
+    assert.equal(
+        await builder.getByLabel('Maximum SQL queries').inputValue(),
+        String(measured.queries.length)
+    );
     await page.click('[data-tool="Test studio"]');
     await builder.getByLabel('Label or text').fill('Healthy');
     await builder.getByText('Run guest check', { exact: true }).click();
