@@ -18,8 +18,13 @@ release changes, and [STABILITY.md](../STABILITY.md) lists public contracts.
 
 | When you want to | Start here |
 |---|---|
+| Create and edit modules visually | [LPHP Studio](guides/studio.md) |
 | Build pages and administer access | [Pages and forms](guides/pages-and-forms.md) · [Navigation menus](guides/navigation.md) · [Users and permissions](guides/users-and-permissions.md) |
+| Build forms, sortable tables and downloads | [Forms and data tables](guides/forms-and-tables.md) |
+| Write, publish or export an article | [Editor quick start](guides/forms-and-tables.md#start-with-one-field) · [Images](guides/forms-and-tables.md#editor-image-library) · [Document tools](guides/forms-and-tables.md#document-tools) |
+| Review drafts with a team | [Collaboration](guides/forms-and-tables.md#shared-editor-collaboration) · [Live editing](guides/forms-and-tables.md#optional-live-editing) · [Troubleshooting](troubleshooting.md#rich-text-editor) |
 | Add interface icons, logos, and flags | [SVG icons](guides/icons.md) |
+| Manage feature activation and optional services | [Engine services](guides/engine-services.md) |
 | Add accounts, workspace isolation, CSV transfers, or an inbox | [Starter modules](guides/starter-modules.md) |
 | Expose an API or accept webhooks | [JSON APIs](guides/json-apis.md) · [Reliable writes and webhooks](guides/reliable-writes.md) |
 | Store data and protect changes | [Storing data](guides/storing-data.md) · [Audit history and optimistic locking](guides/reliable-writes.md#audit-history-and-optimistic-locking) · [Database backups](guides/backups.md) |
@@ -35,6 +40,7 @@ a guide links to it, or when you need the details.
 |---|---|
 | Structure | [Modules](reference/modules.md) · [Hooks and filters](reference/hooks-and-filters.md) · [Project layout](reference/project-layout.md) |
 | HTTP | [Routing](reference/routing.md) · [REST](reference/rest.md) · [OpenAPI](reference/openapi.md) · [Errors](reference/errors.md) · [HTTP client](reference/http-client.md) |
+| Forms and reporting | [PHP classes, methods and parameters](reference/forms-and-tables.md) · [Editor JavaScript API](reference/forms-and-tables.md#browser-api) |
 | Output | [Templates](reference/templates.md) · [Assets](reference/assets.md) · [Localization](reference/localization.md) |
 | Data | [Models](reference/models.md) · [Schemas](reference/schemas.md) · [Repositories and queries](reference/data.md) · [The database](reference/database.md) · [Storage](reference/storage.md) |
 | Runtime | [Configuration](reference/configuration.md) · [Default settings](reference/defaults.md) · [Cache](reference/cache.md) · [Feature flags](reference/features.md) · [Logging](reference/logging.md) · [CLI](reference/console.md) |

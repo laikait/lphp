@@ -1,0 +1,19 @@
+<div style="overflow:auto">
+<table style="width:100%;text-align:left;border-spacing:0 8px">
+    <thead><tr><th>ID</th>
+    <?php foreach ($fields as $name => $field): if ($field[4]['list'] ?? true): ?>
+        <th><?= $e(($field[4]['label'] ?? '') ?: $name) ?></th>
+    <?php endif; endforeach ?>
+    </tr></thead>
+    <tbody>
+    <?php foreach ($rows as $record): ?>
+        <tr><td><?= (int) $record['id'] ?></td>
+        <?php foreach ($fields as $name => $field): if ($field[4]['list'] ?? true): ?>
+            <td><span<?= !empty($field[4]['badge']) ? ' style="border-radius:12px;padding:2px 8px;background:#e8efff;color:#203c89"' : '' ?>><?= $e(mb_substr(strip_tags((string) $record[$name]), 0, 120)) ?></span></td>
+        <?php endif; endforeach ?>
+        </tr>
+    <?php endforeach ?>
+    </tbody>
+</table>
+<?php if (!$rows): ?><p>No records found.</p><?php endif ?>
+</div>

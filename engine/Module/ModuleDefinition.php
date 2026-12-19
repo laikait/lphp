@@ -33,7 +33,7 @@ final class ModuleDefinition
      * namespace (config/Billing.php) and every framework namespace is lower
      * case, so the two can never collide.
      */
-    public const NAME_PATTERN = '/^[A-Z][A-Za-z0-9_]*$/';
+    public const NAME_PATTERN = '/^[A-Z][A-Za-z0-9_]*$/D';
 
     /** The directory whose presence publishes a module's assets. */
     public const ASSETS = 'assets';
@@ -57,10 +57,11 @@ final class ModuleDefinition
         public readonly bool $hasTemplates = false,
         public readonly bool $hasLang = false,
         public readonly bool $optIn = false,
+        public readonly ?ModuleIdentity $identity = null,
     ) {}
 
     /**
-     * The id is the directory name: modules/Billing is "Billing", and
+     * The default id is the directory name: modules/Billing is "Billing", and
      * modules/Shared is "Shared", the shared module.
      */
     public static function create(
@@ -70,12 +71,15 @@ final class ModuleDefinition
         bool $hasTemplates = false,
         bool $hasLang = false,
         bool $optIn = false,
+        ?string $id = null,
+        ?ModuleIdentity $identity = null,
     ): self {
         $path = Path::normalize($path);
+        $id = $identity->id ?? $id;
 
         return new self(
-            id: $directory,
-            kind: ModuleKind::of($directory),
+            id: $id ?? $directory,
+            kind: ModuleKind::of($id ?? $directory),
             path: $path,
             entryFile: $path . '/module.php',
             directory: $directory,
@@ -83,7 +87,14 @@ final class ModuleDefinition
             hasTemplates: $hasTemplates,
             hasLang: $hasLang,
             optIn: $optIn,
+            identity: $identity,
         );
+    }
+
+    public function isEngineFeature(): bool
+    {
+        return \in_array($this->id, ModuleDiscovery::CORE, true)
+            && \basename(\dirname($this->path)) === 'engine';
     }
 
     public function file(string $relative = ''): string
@@ -94,10 +105,10 @@ final class ModuleDefinition
     /** The sort key that makes module order a deterministic total order. */
     public function sortKey(): string
     {
-        return \sprintf('%d:%s', $this->kind->rank(), $this->directory);
+        return \sprintf('%d:%s', $this->kind->rank(), $this->id);
     }
 
-    /** @return array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true} */
+    /** @return array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true, identity?: array{uuid:string,id:string,aliases:list<string>}} */
     public function toArray(): array
     {
         return [
@@ -109,10 +120,10 @@ final class ModuleDefinition
             'assets' => $this->hasAssets,
             'templates' => $this->hasTemplates,
             'lang' => $this->hasLang,
-        ] + ($this->optIn ? ['optIn' => true] : []);
+        ] + ($this->optIn ? ['optIn' => true] : []) + ($this->identity ? ['identity' => $this->identity->toArray()] : []);
     }
 
-    /** @param array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true} $data */
+    /** @param array{id: string, kind: string, path: string, entryFile: string, directory: string, assets: bool, templates: bool, lang: bool, optIn?: true, identity?: array{uuid:string,id:string,aliases:list<string>}} $data */
     public static function fromArray(array $data): self
     {
         return new self(
@@ -125,6 +136,7 @@ final class ModuleDefinition
             hasTemplates: $data['templates'],
             hasLang: $data['lang'],
             optIn: $data['optIn'] ?? false,
+            identity: isset($data['identity']) ? ModuleIdentity::from($data['identity']) : null,
         );
     }
 
@@ -144,6 +156,16 @@ final class ModuleDefinition
 
         foreach (['id', 'kind', 'path', 'entryFile', 'directory'] as $field) {
             if (!isset($data[$field]) || !\is_string($data[$field])) {
+                return false;
+            }
+        }
+
+        if (isset($data['identity'])) {
+            try {
+                if (ModuleIdentity::from($data['identity'])->id !== $data['id']) {
+                    return false;
+                }
+            } catch (ModuleException) {
                 return false;
             }
         }

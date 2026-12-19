@@ -149,6 +149,12 @@ final class ErrorHandler
                 return false;
             }
 
+            // PCRE can retry without JIT when it cannot allocate executable
+            // memory. Let PHP log the warning and finish the regex operation.
+            if ($severity === \E_WARNING && \str_contains($message, '(): Allocation of JIT memory failed, PCRE JIT will be disabled')) {
+                return false;
+            }
+
             throw new \ErrorException($message, 0, $severity, $file, $line);
         });
 

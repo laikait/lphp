@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Jobs;
+
+use App\Engine\Database\ConnectionManager;
+use App\Engine\Hook\HookEngine;
+use App\Engine\Queue\Job;
+
+final class {{class}} implements Job
+{
+    public const STUDIO_JOB = true;
+
+    public function handle(ConnectionManager $db, HookEngine $hooks): void
+    {
+        $connection = $db->connection();
+        $matching = $connection->table({{table}})->where({{column}}, {{from}});
+{{filter}}        foreach ({{groups}} as $tests) {
+            $matching = $matching->where(static function ($group) use ($tests) {
+                foreach ($tests as $i => [$field, $op, $value]) {
+                    $group = $i ? $group->orWhere($field, $op, $value) : $group->where($field, $op, $value);
+                }
+                return $group;
+            });
+        }
+        $changed = $connection->transaction(static function () use ($matching): array {
+            $ids = [];
+            foreach ($matching->select('id')->orderBy('id')->limit({{limit}})->get() as $row) {
+                if ($matching->where('id', $row['id'])->update([{{column}} => {{to}}{{timestamp}}])) {
+                    $ids[] = $row['id'];
+                }
+            }
+            return $ids;
+        }, retries: {{retries}});
+        foreach ($changed as $id) {
+            $hooks->do({{event}}, $id, {{from}}, {{to}});
+        }
+    }
+}

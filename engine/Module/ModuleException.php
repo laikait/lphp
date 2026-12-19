@@ -22,8 +22,8 @@ final class ModuleException extends FrameworkException
     public static function duplicateId(string $id, string $existingPath, string $newPath): self
     {
         return new self(\sprintf(
-            'Two modules claim the id "%s": %s and %s. A module\'s id is its directory name, so two '
-            . 'directories of the same name in different modules.paths roots cannot both be modules.',
+            'Two modules claim the id "%s": %s and %s. For a grouped module under modules/, '
+            . 'add a module.qualified marker to use its path joined with underscores. Update references to the changed ID.',
             $id,
             $existingPath,
             $newPath,

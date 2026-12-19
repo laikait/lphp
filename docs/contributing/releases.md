@@ -41,6 +41,11 @@ disagrees. A module's own `version()` is independent of the framework's — it i
 what other modules' constraints are checked against — and `modules/Shared`
 changes version only when its own contract does.
 
+Framework prereleases may append `-alpha`, `-beta` or `-rc`, optionally
+followed by a dot and a number, as in `4.0.0-beta` or `4.0.0-rc.1`.
+Use the same version in the dated changelog heading. Module versions
+still require exactly three numeric parts.
+
 **A release, step by step:**
 
 1. `composer check` green locally, and CI green on both jobs: the gate on

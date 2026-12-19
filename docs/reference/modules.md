@@ -7,11 +7,12 @@ itself in one file, `module.php`.
 ```
 modules/
   Shared/       the one shared module: always there, always first
+  Example/      removable form and table galleries shipped with the framework
   Billing/      any other folder with a module.php is a module
   Stripe/
 ```
 
-**The folder name is the module's id**, and you choose it: `Billing`, `Crm`,
+**The folder name is the default module ID.** Examples include `Billing`, `Crm`,
 `Stripe_Gateway`. It starts with a capital letter and holds only letters,
 digits and underscores, because it is also the PHP namespace segment
 (`App\Modules\Billing`). The id names the module everywhere else:
@@ -28,7 +29,13 @@ digits and underscores, because it is also the PHP namespace segment
 every other module and may depend on none of them. Put in it only what more
 than one module really needs.
 
-Modules outside `modules/` are added through `modules.paths`, a list of places
+The default `modules` path also discovers the opt-in Accounts, Collaboration, Icons,
+Notifications, Transfers and Workspaces features in `engine/`. Applications with a
+selective path list can include individual entries such as `engine/Icons`.
+A same-ID application copy takes precedence over automatic discovery.
+See [upgrading](../../UPGRADING.md#engine-features) before moving an existing app.
+
+Other modules outside `modules/` are added through `modules.paths`, a list of places
 to look. An entry is either a folder of modules or, if it has a `module.php` of
 its own, a single module:
 
@@ -37,11 +44,39 @@ its own, a single module:
 return ['paths' => ['modules', 'vendor/acme/crm-module']];
 ```
 
-A folder name that cannot be a module name is refused at boot, and so is the
-same name in two of those places.
+For nested modules, set `paths` to `['modules/**']` to discover the entire
+local tree. A group contains other directories and has no `module.php`.
+Two modules may share a directory name as long as their runtime IDs differ.
+A `module.qualified` file beside `module.php` makes `Accounting/Invoice`
+use `Accounting_Invoice` as its ID. Refer to it as
+`$module->requires('Accounting_Invoice')` or `@Accounting_Invoice/index.php`.
+See [grouped module creation](console.md#modulemake).
 
 **There is nothing to extend and nothing to implement.** `ModuleContext` is the
 whole API a module author learns.
+
+## Persistent identity
+
+An optional `module.identity.json` beside `module.php` records a UUID, the
+current runtime ID and previous IDs. It takes precedence over the folder
+name and the qualification marker. Existing modules can keep using their
+original files. Use [Studio's Rename / Move workflow](../guides/studio.md#rename-or-move-a-module)
+to create or update an identity.
+
+```json
+{
+    "uuid": "550e8400-e29b-41d4-a716-446655440000",
+    "id": "Accounting_Invoice",
+    "aliases": ["Invoice"]
+}
+```
+
+Resolve a UUID with `$registry->byUuid($uuid)`. The registry resolves
+`$registry->definition('Invoice')` to the current module. Dependencies
+declared with an alias participate in the same version and load-order
+checks. Two modules cannot share a UUID or claim the same ID or alias.
+Existing migration history with a previous ID is recognized for status,
+pending checks and rollback. Duplicates in the history are refused.
 
 ## Start a new module
 
@@ -53,6 +88,8 @@ it by hand. For a module called `Shop`:
 ```
 modules/Shop/
   module.php        the only required file
+  Commands/         CLI commands    App\Modules\Shop\Commands\…
+  Contracts/        interfaces      App\Modules\Shop\Contracts\…
   Http/             handlers        App\Modules\Shop\Http\…
   Model/            models          App\Modules\Shop\Model\…
   Data/             repositories    App\Modules\Shop\Data\…
@@ -176,8 +213,8 @@ return static function (ModuleContext $module): void {
 };
 ```
 
-Modules are named **by id**, which is the folder name: `Billing` for
-`modules/Billing/`.
+Use the runtime ID shown in `php laika module:list`. A plain module under
+`modules/Billing/` defaults to `Billing`.
 
 Declaring it in the module's own file means installing a module brings its
 requirements with it, and a reviewer sees them beside the routes that rely on

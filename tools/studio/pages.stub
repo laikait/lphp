@@ -1,0 +1,20 @@
+<?php $record = $rows[0] ?? []; ?>
+<nav>@OPEN_list@<a href="<?= $e($url) ?>">List</a>@END_list@@OPEN_create@@CREATE_LINK@@END_create@@OPEN_dashboard@@DASH_LINK@@END_dashboard@</nav>
+<h2><?= $e($pageTitle) ?></h2>
+<?php if ($pageView): ?>
+    <?= $view->render($pageView, ['rows' => $rows, 'record' => $record, 'count' => count($rows), 'page' => $page]) ?>
+<?php endif ?>
+<?php if ($pageMode === 'list'): ?>
+    @TABLE@
+    <?php foreach ($rows as $entry): ?>
+        @OPEN_detail@<a href="?screen=detail&amp;id=<?= (int) $entry['id'] ?>">View #<?= (int) $entry['id'] ?></a>@END_detail@
+        @OPEN_edit@@EDIT_LINK@@END_edit@
+    <?php endforeach ?>
+<?php elseif ($pageMode === 'detail' && $record): ?>
+    <dl>
+        <?php foreach ($fields as $key => $def): if (($def[4]['detail'] ?? true)): ?>
+            <dt><?= $e(($def[4]['label'] ?? '') ?: $key) ?></dt>
+            <dd><?= $e((string) ($record[$key] ?? '')) ?></dd>
+        <?php endif; endforeach ?>
+    </dl>
+@DASH_BODY@<?php endif ?>

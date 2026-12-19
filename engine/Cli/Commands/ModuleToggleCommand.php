@@ -36,7 +36,11 @@ final class ModuleToggleCommand
             return 1;
         }
 
-        $enable = $input->command->name === 'module:enable';
+        if (\str_starts_with($input->command->name, 'engine:') && !$definition->isEngineFeature()) {
+            $output->error('Expected an engine feature.');
+            return 1;
+        }
+        $enable = \str_ends_with($input->command->name, ':enable');
         if ($definition->id === ModuleDefinition::SHARED) {
             if ($enable) {
                 $output->line('Shared is always enabled.');

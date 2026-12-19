@@ -1117,13 +1117,7 @@ final class ArchitectureTest extends TestCase
         }
     }
 
-    /**
-     * Twig is the default engine and the default template ships .twig files,
-     * so it is a runtime requirement. Left in require-dev, `composer install
-     * --no-dev` -- which is how production installs -- would produce an
-     * application whose front page and 404 page cannot be rendered.
-     */
-    public function test_twig_is_a_runtime_requirement_because_the_default_template_needs_it(): void
+    public function test_template_and_pdf_renderers_are_runtime_dependencies(): void
     {
         $composer = \file_get_contents($this->basePath('composer.json'));
         self::assertIsString($composer);
@@ -1131,8 +1125,10 @@ final class ArchitectureTest extends TestCase
         /** @var array{require: array<string, string>, require-dev?: array<string, string>} $manifest */
         $manifest = \json_decode($composer, true, 16, \JSON_THROW_ON_ERROR);
 
-        self::assertArrayHasKey('twig/twig', $manifest['require']);
-        self::assertArrayNotHasKey('twig/twig', $manifest['require-dev'] ?? []);
+        foreach (['twig/twig', 'dompdf/dompdf'] as $package) {
+            self::assertArrayHasKey($package, $manifest['require']);
+            self::assertArrayNotHasKey($package, $manifest['require-dev'] ?? []);
+        }
         self::assertNotEmpty(\glob($this->basePath('templates/*.twig')) ?: []);
     }
 
@@ -1276,7 +1272,7 @@ final class ArchitectureTest extends TestCase
         self::assertSame(
             // filter() and call() reach only the helpers modules declared in
             // module.php, by name -- never a class, never a service.
-            ['__construct', 'asset', 'call', 'data', 'escaper', 'exists', 'filter', 'get', 'has', 'local', 'render', 'withData'],
+            ['__construct', 'asset', 'block', 'call', 'data', 'escaper', 'exists', 'extend', 'filter', 'get', 'has', 'local', 'render', 'withData'],
             $methods,
             'TemplateView gained a method. Everything a template can reach is listed here on purpose.',
         );
@@ -1407,7 +1403,24 @@ final class ArchitectureTest extends TestCase
         $entries = \array_values(\array_diff(\scandir($public) ?: [], ['.', '..']));
         \sort($entries);
 
-        self::assertSame(['.htaccess', 'assets', 'index.php'], $entries, 'public/ is the document root: only index.php, .htaccess and assets/ belong in it.');
+        $allowed = ['.htaccess', 'assets', 'index.php'];
+        if (\is_dir($public . '/uploads')) {
+            $allowed[] = 'uploads';
+            self::assertFalse(\is_link($public . '/uploads'));
+            self::assertSame([], \array_diff(\scandir($public . '/uploads') ?: [], ['.', '..', 'images']));
+            $images = $public . '/uploads/images';
+            if (\file_exists($images)) {
+                self::assertDirectoryExists($images);
+                self::assertFalse(\is_link($images));
+                foreach (new \FilesystemIterator($images) as $file) {
+                    self::assertInstanceOf(\SplFileInfo::class, $file);
+                    self::assertTrue($file->isFile() && !$file->isLink());
+                    self::assertMatchesRegularExpression('/^[^.].*\.(?:png|jpe?g|webp)$/iD', $file->getFilename());
+                    self::assertDoesNotMatchRegularExpression('/\.(php\d?|phtml|phar|inc)\./i', $file->getFilename());
+                }
+            }
+        }
+        self::assertSame($allowed, $entries, 'Only the front controller, .htaccess, assets and public image uploads belong here.');
 
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($public . \DIRECTORY_SEPARATOR . 'assets', \FilesystemIterator::SKIP_DOTS)) as $file) {
             self::assertInstanceOf(\SplFileInfo::class, $file);
@@ -1598,6 +1611,7 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/SecurityKeyCommand.php',
             'engine/Cli/Commands/ServeCommand.php',
             'engine/Cli/Commands/SessionGcCommand.php',
+            'engine/Cli/Commands/StudioServeCommand.php',
             'engine/Cli/Commands/SystemCronInstallCommand.php',
             'engine/Cli/Commands/SystemCronListCommand.php',
             'engine/Cli/Commands/SystemCronRemoveCommand.php',
@@ -1709,17 +1723,7 @@ final class ArchitectureTest extends TestCase
         }
     }
 
-    /**
-     * The console generates one file, and only that one.
-     *
-     * make:controller and friends are how a framework stops being a library you
-     * call and becomes a thing you live inside: the generated file has a shape
-     * the framework then quietly depends on, and the shape is undocumented
-     * because the generator is the documentation. Every command here answers a
-     * question instead, except module:make, which writes the module.php that
-     * modules.md documents line for line and nothing beside it.
-     */
-    public function test_no_command_writes_source_code(): void
+    public function test_only_documented_framework_commands_are_registered(): void
     {
         $commands = [
             'about',
@@ -1727,7 +1731,20 @@ final class ArchitectureTest extends TestCase
             'module:list',
             'module:enable',
             'module:disable',
-            // The one generator: module.php, the documented skeleton, plus only the --with parts.
+            'engine:list',
+            'engine:status',
+            'engine:check',
+            'engine:enable',
+            'engine:disable',
+            'make:migration',
+            'make:http',
+            'make:command',
+            'make:contract',
+            'make:model',
+            'make:template',
+            'make:seeder',
+            'make:asset',
+            'make:lang',
             'module:make',
             'nginx:make',
             'outbox:relay',
@@ -1753,6 +1770,7 @@ final class ArchitectureTest extends TestCase
             'session:gc',
             // Runs PHP's built-in server in the foreground; writes nothing.
             'serve',
+            'studio:serve',
             'asset:list',
             'template:list',
             'log:status',
@@ -1785,12 +1803,10 @@ final class ArchitectureTest extends TestCase
             // An interface to capabilities modules register, not a way to run code.
             'mcp:list',
             'mcp:stdio',
-            // Run migrations a module wrote by hand. There is no make:migration:
-            // the name rule is documented, and checked when the file is read.
+            // Run generated and hand-written migrations.
             'migrate',
             'migrate:status',
             'migrate:rollback',
-            // Run seeders a module wrote by hand; there is no make:seeder.
             'db:seed',
             'localization:import',
         ];
@@ -1805,12 +1821,10 @@ final class ArchitectureTest extends TestCase
         self::assertSame(
             $commands,
             $names,
-            'The framework\'s own command list changed. Adding one is a deliberate act; '
-            . 'adding a generator is a different kind of framework.',
+            'Update the documented framework command list when adding a command.',
         );
 
         foreach ($names as $name) {
-            self::assertStringStartsNotWith('make:', $name);
             self::assertStringStartsNotWith('generate:', $name);
         }
     }
@@ -2384,7 +2398,7 @@ final class ArchitectureTest extends TestCase
     public function test_no_job_lives_in_the_engine(): void
     {
         // These jobs relay mail or CSV work supplied by an application.
-        $plumbing = ['engine/Mail/SendMessageJob.php', 'engine/Workflow/RunCsvImport.php'];
+        $plumbing = ['engine/Mail/SendMessageJob.php', 'engine/Workflow/RunCsvImport.php', 'engine/Transfers/RunTransfer.php'];
 
         foreach ($this->engineFiles() as $path) {
             $relative = $this->relative($path);

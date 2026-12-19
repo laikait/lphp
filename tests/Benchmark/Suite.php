@@ -160,6 +160,7 @@ final class Suite
                     ExecutionContext::http(['SCRIPT_NAME' => '/index.php', 'REQUEST_METHOD' => 'POST']),
                     [
                         'app' => ['handle_errors' => false],
+                        'database' => ['connections' => null],
                         'security' => ['key' => \str_repeat('k', 64)],
                         'modules' => ['paths' => ['tests/Fixtures/Modules/Shared', 'tests/Fixtures/Modules/Mcp/Plugins'], 'disabled' => ['Muted']],
                         'mcp' => ['transports' => ['http' => true]],
@@ -632,6 +633,8 @@ final class Suite
             ExecutionContext::http(['SCRIPT_NAME' => '/index.php', 'REQUEST_METHOD' => 'GET']),
             [
                 'app' => ['handle_errors' => false],
+                // The showcase must use fixture data even in a configured checkout.
+                'database' => ['connections' => null],
                 'modules' => ['paths' => [
                     'tests/Fixtures/Showcase/Shared',
                     'tests/Fixtures/Showcase/Plugins',

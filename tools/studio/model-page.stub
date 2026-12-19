@@ -1,0 +1,28 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Http;
+
+use App\Engine\Database\ConnectionManager;
+use App\Engine\Http\Request;
+use App\Engine\Http\Response;
+use App\Engine\Template\TemplateManager;
+
+final class {{handler}}
+{
+    public function __construct(private readonly ConnectionManager $db, private readonly TemplateManager $templates) {}
+
+    public function __invoke(Request $request): Response
+    {
+        $page = max(1, min(10000, (int) $request->query('page', 1)));
+        $sql = {{sql}} . ' OFFSET ' . (($page - 1) * 25);
+        $rows = [];
+        foreach ($this->db->connection()->select($sql, []) as $row) {
+            $rows[] = array_combine({{fields}}, array_values($row));
+        }
+        return (new Response($this->templates->render({{view}}, [
+            'rows'=>$rows, 'record'=>$rows[0] ?? [], 'count'=>count($rows), 'page'=>$page,
+        ])))->withContentType('text/html');
+    }
+}

@@ -271,14 +271,14 @@ final class ModuleManager
             }
 
             $this->timed('load', $definition->id, function () use ($definition): void {
-                $this->registry->setContext(self::declare($definition));
+                $this->registry->setContext($this->declare($definition));
             });
         }
     }
 
-    private static function declare(ModuleDefinition $definition): ModuleContext
+    private function declare(ModuleDefinition $definition): ModuleContext
     {
-        $context = new ModuleContext($definition);
+        $context = new ModuleContext($definition, $this->config, $this->registry);
         $context->enterStage(ModuleStage::Loading);
 
         /** @var mixed $entry */
@@ -307,7 +307,7 @@ final class ModuleManager
         }
         $this->configureDisabled($preview, $switches);
         foreach ($preview->definitions() as $definition) {
-            $preview->setContext($this->registry->context($definition->id) ?? self::declare($definition));
+            $preview->setContext($this->registry->context($definition->id) ?? $this->declare($definition));
         }
 
         (new DependencyResolver())->resolve($preview->contexts(), $preview->disabledIds());
@@ -348,6 +348,15 @@ final class ModuleManager
         return ValidationResult::of($errors);
     }
 
+    /** Inspect installation switches without running module entry files. */
+    public function inventory(): ModuleRegistry
+    {
+        $this->discover();
+        $this->applyDisabled();
+
+        return $this->registry;
+    }
+
     /**
      * Switch off what modules.disabled names.
      *
@@ -370,12 +379,16 @@ final class ModuleManager
     /** @param array<string, bool> $switches */
     private function configureDisabled(ModuleRegistry $registry, array $switches): void
     {
+        foreach ($switches as $key => $enabled) {
+            $switches[$registry->canonical($key)] ??= $enabled;
+        }
         $configured = $this->config->get('modules.disabled', []);
 
         foreach (\is_array($configured) ? $configured : [] as $id) {
             if (!\is_string($id) || $id === '') {
                 continue;
             }
+            $id = $registry->canonical($id);
             if ($id === ModuleDefinition::SHARED) {
                 throw ModuleException::sharedCannotBeDisabled();
             }

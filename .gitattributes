@@ -14,3 +14,7 @@
 /.gitattributes export-ignore
 /STABILITY.md   export-ignore
 /LICENSE        export-ignore
+
+# Development tools are distributed separately from application builds.
+/tools/studio export-ignore
+/tools/studio-extensions export-ignore

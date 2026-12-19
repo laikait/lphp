@@ -1,0 +1,15 @@
+
+    $module->access(static function (\App\Engine\Auth\AccessCollector $access): void {
+        foreach (array_unique({{permissions}}) as $capability) {
+            $access->capability($capability, '{{id}} records');
+        }
+{{role}}    });
+
+    $module->routes(static function (\App\Engine\Routing\RouteCollector $routes): void {
+        foreach ({{permissions}} as $method => $capability) {
+            $routes->$method('/{{slug}}', \{{ns}}\Http\Records::class)
+                ->name('{{table}}.' . $method)
+                ->meta(['can' => $capability, 'openapi' => true]);
+        }
+    });
+};

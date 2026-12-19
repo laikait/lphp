@@ -6,6 +6,7 @@ namespace App\Engine\Module;
 
 use App\Engine\Auth\AccessCollector;
 use App\Engine\Cli\CommandCollector;
+use App\Engine\Config\Config;
 use App\Engine\Container\ServiceRegistrar;
 use App\Engine\MCP\McpCollector;
 use App\Engine\Routing\RouteCollector;
@@ -113,12 +114,20 @@ final class ModuleContext
     /** @var list<\Closure> */
     private array $bootCallbacks = [];
 
-    public function __construct(public readonly ModuleDefinition $definition)
+    public function __construct(public readonly ModuleDefinition $definition, private readonly ?Config $settings = null, private readonly ?ModuleRegistry $registry = null)
     {
         $this->name = $definition->id;
     }
 
     // ---- metadata ---------------------------------------------------------
+
+    /** Read a deployment switch before registering optional routes. */
+    public function optionEnabled(string $key, bool $default = false): bool
+    {
+        $value = $this->settings?->get($this->id() . '.' . $key, $default) ?? $default;
+
+        return $value === true;
+    }
 
     public function name(string $name): self
     {
@@ -555,6 +564,7 @@ final class ModuleContext
             throw ModuleException::invalidDependencyId($this->definition->id, $id);
         }
 
+        $id = $this->registry?->canonical($id) ?? $id;
         if (isset($this->dependencies[$id])) {
             throw ModuleException::duplicateDependency($this->definition->id, $id);
         }

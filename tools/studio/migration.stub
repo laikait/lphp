@@ -1,0 +1,19 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Engine\Database\Structure\Table;
+use App\Engine\Database\Structure\Tables;
+use App\Engine\Migration\Reversible;
+
+return new class implements Reversible {
+    public function up(Tables $tables): void
+    {
+        {{up}}
+    }
+
+    public function down(Tables $tables): void
+    {
+        {{down}}
+    }
+};

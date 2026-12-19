@@ -1,0 +1,10 @@
+            $folder = $this->workflowApp->basePath('system/Logs');
+            if (!is_dir($folder) && realpath(dirname($folder)) === dirname($folder)) {
+                @mkdir($folder, 0750);
+            }
+            $log = "$folder/studio-rules.jsonl";
+            if (realpath($folder) === $folder && !is_link($log)) {
+                $entry = ['time'=>gmdate('c'), 'module'=>__NAMESPACE__, 'record'=>$id,
+                    'event'=>$workflowEvent, 'matched'=>implode(', ', $workflowMatches)];
+                @file_put_contents($log, json_encode($entry) . "\n", FILE_APPEND | LOCK_EX);
+            }

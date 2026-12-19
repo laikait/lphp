@@ -420,8 +420,7 @@ final class BootstrapTest extends TestCase
 
         self::assertSame(['modules'], $paths);
 
-        // One root, and only Shared in it: every other module is a directory
-        // somebody adds, named whatever they like.
+        // Shared is the only required directory under the default module root.
         self::assertDirectoryExists($this->basePath('modules/Shared'));
     }
 

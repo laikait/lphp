@@ -1,0 +1,25 @@
+{% extends "layout.twig" %}
+{% block title %}Table gallery · Laika{% endblock %}
+{% block area %}TableBuilder{% endblock %}
+{% block navigation %}<a href="{{ home }}">Back to home ↗</a>{% endblock %}
+{% block content %}
+<div class="intro">
+    <h1>Table gallery</h1>
+    <p>Explore sample inventory. Changes stay in this browser session.</p>
+</div>
+<div class="gallery">
+    <nav aria-label="Table examples">
+        {% for key, item in demos %}
+            <a href="{{ item.url }}"{% if key == active %} aria-current="page"{% endif %}><span>{{ '%02d'|format(loop.index) }}</span>{{ item.title }}</a>
+        {% endfor %}
+    </nav>
+    <div class="examples">
+        <section>
+            <div class="heading"><h2>{{ demos[active].title }}</h2><code>{{ active }}</code></div>
+            <p>{{ demos[active].hint }}</p>
+            {{ tools|raw }}
+            {{ table|raw }}
+        </section>
+    </div>
+</div>
+{% endblock %}

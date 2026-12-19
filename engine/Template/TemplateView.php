@@ -28,13 +28,29 @@ use App\Engine\Asset\AssetManager;
  */
 final class TemplateView
 {
-    /** @param array<string, mixed> $data */
+    /**
+     * @param array<string, mixed> $data
+     * @param array<string, string> $blocks
+     */
     public function __construct(
         private readonly TemplateManager $templates,
         private readonly AssetManager $assets,
         private readonly Escaper $escaper,
         private readonly array $data = [],
+        private readonly array $blocks = [],
     ) {}
+
+    /** @param array<string, string|\Stringable> $blocks Rendered HTML, separate from application data. */
+    public function extend(string $layout, array $blocks): string
+    {
+        return $this->templates->render($layout, $this->data, \array_map(\strval(...), $blocks));
+    }
+
+    /** Only an explicitly supplied layout block may provide markup. */
+    public function block(string $name): ?string
+    {
+        return $this->blocks[$name] ?? null;
+    }
 
     /**
      * Render another template, inheriting nothing.

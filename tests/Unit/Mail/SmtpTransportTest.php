@@ -49,20 +49,32 @@ final class SmtpTransportTest extends TestCase
     {
         $script = \dirname(__DIR__, 2) . '/Fixtures/Mail/smtp-server.php';
         $null = \PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+        $portFile = $this->directory . '/port';
+        $errors = $this->directory . '/stderr';
         $this->process = \proc_open(
-            [\PHP_BINARY, $script, $this->directory . '/port', $this->directory . '/log', $mode],
-            [1 => ['file', $null, 'w'], 2 => ['file', $null, 'w']],
+            [\PHP_BINARY, $script, $portFile, $this->directory . '/log', $mode],
+            [1 => ['file', $null, 'w'], 2 => ['file', $errors, 'w']],
             $pipes,
         ) ?: null;
+        self::assertIsResource($this->process);
 
-        for ($i = 0; $i < 200 && !\is_file($this->directory . '/port'); ++$i) {
+        $deadline = \hrtime(true) + 5_000_000_000;
+        do {
+            if (!\proc_get_status($this->process)['running']) {
+                self::fail('SMTP fixture exited during startup. ' . \trim((string) \file_get_contents($errors)));
+            }
+
+            if (\is_file($portFile)) {
+                $port = (int) \file_get_contents($portFile);
+                if ($port > 0 && $port <= 65535) {
+                    return $port;
+                }
+            }
+
             \usleep(10_000);
-        }
+        } while (\hrtime(true) < $deadline);
 
-        $port = (int) @\file_get_contents($this->directory . '/port');
-        self::assertGreaterThan(0, $port, 'the fixture server did not start');
-
-        return $port;
+        self::fail('SMTP fixture did not publish a port within 5 seconds. ' . \trim((string) \file_get_contents($errors)));
     }
 
     /** @return list<string> */

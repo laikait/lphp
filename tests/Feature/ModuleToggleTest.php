@@ -63,6 +63,22 @@ final class ModuleToggleTest extends TestCase
         self::assertTrue($modules->registry()->isEnabled('Workspaces'));
     }
 
+    public function test_an_application_copy_takes_precedence_over_the_engine_feature(): void
+    {
+        $this->module('Accounts');
+        \mkdir($this->base . '/engine/Accounts', 0o775, true);
+        \file_put_contents($this->base . '/engine/Accounts/module.php', '<?php');
+        $discovery = new ModuleDiscovery($this->base, ['modules']);
+        $features = new ModuleRegistry();
+        foreach ($discovery->scan() as $definition) {
+            $features->add($definition);
+        }
+        self::assertSame(
+            \str_replace('\\', '/', $this->base . '/modules/Accounts'),
+            \str_replace('\\', '/', (string) $features->definition('Accounts')?->path),
+        );
+    }
+
     public function test_changes_with_unsatisfied_dependencies_leave_the_previous_state(): void
     {
         $this->module('Billing', optIn: true);

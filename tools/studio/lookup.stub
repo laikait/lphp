@@ -1,0 +1,10 @@
+                if (!$json && isset(self::LINKS[$name])) {
+                    $link = self::LINKS[$name];
+                    $source = $this->related($link);
+                    if (!$source) {
+                        return new JsonResponse(['error' => 'Related records require read access.'], 403);
+                    }
+                    $labels = $source->select('id', $link['display'])->orderBy($link['display'])->limit(500)->get();
+                    $options[$name] = array_column($labels, $link['display'], 'id');
+                    continue;
+                }

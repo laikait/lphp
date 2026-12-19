@@ -153,8 +153,9 @@ final class TemplateManager
      * Find the template, render it, return the markup.
      *
      * @param array<string, mixed> $data
+     * @param array<string, string> $blocks Pre-rendered HTML from an extending view.
      */
-    public function render(string $name, array $data = []): string
+    public function render(string $name, array $data = [], array $blocks = []): string
     {
         $file = $this->locate($name);
 
@@ -171,7 +172,7 @@ final class TemplateManager
             return $this->engineFor($file->extension)->render(
                 $file,
                 $data,
-                new TemplateView($this, $this->assets, $this->escaper, $data),
+                new TemplateView($this, $this->assets, $this->escaper, $data, $blocks),
             );
         } finally {
             --$this->depth;

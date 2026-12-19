@@ -1,0 +1,7 @@
+                $current = (string) ($data[$when] ?? '');
+                if ($when === '' || match ($rule['comparison'] ?? 'is') {
+                    'is not' => $current !== $rule['equals'],
+                    'above' => is_numeric($current) && $current > $rule['equals'],
+                    'below' => is_numeric($current) && $current < $rule['equals'],
+                    default => $current === $rule['equals'],
+                }) {

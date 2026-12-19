@@ -1,43 +1,37 @@
-{#
- # The front page an application has before it has one of its own.
- #
- # Served by the shared module's "/" route. It is meant to be replaced, and
- # there are two ways to do that without editing the framework: change this
- # file, or declare a "/" route in a module of your own. Every other module
- # registers after the shared one, so its route is the one that answers.
- #
- # Nothing here names a directory on disk as a URL, and nothing here says which
- # version is running: a default page is public by definition, and it has no
- # business telling a stranger what to look up in a changelog.
- #}
-{% extends "layout.twig" %}
-
+{% extends "gallery.twig" %}
 {% block title %}Welcome{% endblock %}
-
-{% block content %}
-<section class="hero">
-    <p class="eyebrow">It works</p>
+{% block navigation %}
+    <div class="demo-links">
+        {% if forms|default(null) %}<a href="{{ forms }}">Forms ↗</a>{% endif %}
+        {% if tables|default(null) %}<a href="{{ tables }}">Tables ↗</a>{% endif %}
+    </div>
+{% endblock %}
+{% block introduction %}
     <h1>Your application is running</h1>
-    <p>No module has claimed the front page yet, so this is the default template's home page.</p>
-</section>
-
-<section class="next">
-    <h2>Where to go from here</h2>
-    <ol class="steps">
-        <li>
-            <strong>Add a module.</strong>
-            A directory under <code>modules/Plugins/</code> with a <code>module.php</code> in it is discovered on
-            its own. Its routes, hooks, filters, commands and schedules are declared there.
-        </li>
-        <li>
-            <strong>Claim this page.</strong>
-            Declare a <code>/</code> route in your module, or edit <code>templates/home.twig</code>.
-        </li>
-        <li>
-            <strong>Check the wiring.</strong>
-            <code>php laika module:list</code> and <code>php laika route:list</code> show what was
-            discovered and what answers.
-        </li>
-    </ol>
-</section>
+    <p>Welcome to Laika. Start with a module, give it a route, and make this page your own.</p>
+{% endblock %}
+{% block sections %}
+    <nav aria-label="Getting started">
+        <a href="#module"><span>01</span>Create a module</a>
+        <a href="#page"><span>02</span>Set your home page</a>
+        <a href="#routes"><span>03</span>Check your routes</a>
+    </nav>
+    <div class="examples welcome">
+        <section id="module" aria-labelledby="module-title">
+            <div class="heading"><h2 id="module-title">Create a module</h2><code>CLI</code></div>
+            <p>Run this command from the project root to create a Shop module with a handler and templates.</p>
+            <pre><code>php laika module:make Shop --with=http,templates</code></pre>
+        </section>
+        <section id="page" aria-labelledby="page-title">
+            <div class="heading"><h2 id="page-title">Set your home page</h2><code>Twig</code></div>
+            <p>Edit the welcome template to change this page. To serve a different page, register a <code>GET /</code> route in your module.</p>
+            <pre><code>templates/home.twig</code></pre>
+        </section>
+        <section id="routes" aria-labelledby="routes-title">
+            <div class="heading"><h2 id="routes-title">Check your routes</h2><code>CLI</code></div>
+            <p>List the modules Laika discovered and see which handler responds to each URL.</p>
+            <pre><code>php laika module:list
+php laika route:list</code></pre>
+        </section>
+    </div>
 {% endblock %}

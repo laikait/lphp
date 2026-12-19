@@ -24,14 +24,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{{ title|default('App Framework') }}{% endblock %}</title>
+<title>{% block title %}{{ title|default('Laika') }}{% endblock %}</title>
+{% set logo = view.asset().core('images/laika.svg') %}
+<link rel="icon" type="image/svg+xml" href="{{ logo }}">
+<link rel="stylesheet" href="{{ view.asset().core('css/laika-ui.css') }}">
 <link rel="stylesheet" href="{{ view.asset().core('css/app.css') }}">
 <link rel="stylesheet" href="{{ view.asset().template('css/theme.css') }}">
+{% block styles %}{% endblock %}
 </head>
-<body>
-<header class="site-header"><a class="brand" href="{{ home|default('/') }}">App Framework</a></header>
+<body id="top">
+<header class="site-header">
+    <div class="wrap bar">
+        <a class="brand" href="{{ home|default('/') }}"><img src="{{ logo }}" width="30" height="30" alt="">Laika</a>
+        <span>{% block area %}Framework{% endblock %}</span>
+        {% block navigation %}{% endblock %}
+    </div>
+</header>
 <main>{% block content %}{{ content|default('')|raw }}{% endblock %}</main>
-<footer class="site-footer">{% block footer %}Module-first, hook and filter driven.{% endblock %}</footer>
+<footer class="site-footer">{% block footer %}Laika Framework{% endblock %}</footer>
 <script type="module" src="{{ view.asset().core('js/app.js') }}"></script>
+<script type="module" src="{{ view.asset().core('js/laika-ui.js') }}"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

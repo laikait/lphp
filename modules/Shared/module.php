@@ -12,8 +12,9 @@ use App\Engine\Http\Request;
 use App\Engine\Http\Response;
 use App\Engine\Module\ModuleContext;
 use App\Engine\Routing\RouteCollector;
-use App\Engine\Template\TemplateManager;
+use App\Engine\Routing\Router;
 use App\Engine\Storage\Storage;
+use App\Engine\Template\TemplateManager;
 use App\Modules\Shared\Health\HealthCheck;
 use App\Modules\Shared\Storage\FileDownload;
 
@@ -24,10 +25,8 @@ use App\Modules\Shared\Storage\FileDownload;
  * ground: a model or service belongs here only when more than one module really
  * needs it, and it registers first so that everything else can rely on it.
  *
- * A fresh installation ships it with five things: the front page, a health
- * check, the route behind a local disk's signed file links, the routes for
- * signing in with Google and the rest once one is configured, and the choice
- * of where repositories store their data.
+ * Shared supplies the front page, health check, signed file downloads
+ * and the choice of where repositories store their data.
  */
 return static function (ModuleContext $module): void {
     $module
@@ -79,8 +78,12 @@ return static function (ModuleContext $module): void {
         //
         // "home" is handed to the template as the current request addresses the
         // front page, so the link is right under Apache in a subdirectory too.
-        $routes->get('/', static fn (Request $request, TemplateManager $templates): Response => (new Response(
-            $templates->render('home', ['home' => $request->basePath() . '/']),
+        $routes->get('/', static fn (Request $request, TemplateManager $templates, Router $router): Response => (new Response(
+            $templates->render('home', [
+                'home' => $request->basePath() . '/',
+                'tables' => $router->route('tables') !== null ? $router->url('tables') : null,
+                'forms' => $router->route('forms') !== null ? $router->url('forms') : null,
+            ]),
         ))->withContentType('text/html'))->name('home');
 
         // For a load balancer or an uptime monitor: 200 when this instance can

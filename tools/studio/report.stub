@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Jobs;
+
+use App\Engine\Database\ConnectionManager;
+use App\Engine\Hook\HookEngine;
+use App\Engine\Mail\Mailer;
+use App\Engine\Mail\Message;
+use App\Engine\Queue\Job;
+
+final class {{class}} implements Job
+{
+    public const STUDIO_JOB = true;
+
+    public function handle(ConnectionManager $db, HookEngine $hooks, Mailer $mailer): void
+    {
+        $query = $db->connection()->table({{table}});
+{{filter}}        $count = $query->count();
+        $hooks->do({{event}}, $count);
+        $email = {{email}};
+        if ($email !== '') {
+            $mailer->send(Message::create()->to($email)->subject({{title}})->text("Matching records: $count"));
+        }
+    }
+}

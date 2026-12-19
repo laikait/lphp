@@ -1,0 +1,72 @@
+{# Pass display-ready amounts. The billing application owns all calculations. #}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Invoice {{ invoice.number }}</title>
+    <style>
+        body { font: 10pt "DejaVu Sans", sans-serif; color: #182b3c; margin: 0; }
+        table { border-collapse: collapse; width: 100%; }
+        tr { page-break-inside: avoid; }
+        td, th { text-align: left; vertical-align: top; }
+        .summary { border-top: 3pt solid #107864; }
+        .summary td { padding: 16pt 0; }
+        .label, th { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.9pt; }
+        .label { color: #53697a; margin-bottom: 4pt; }
+        .number { text-align: right; white-space: nowrap; }
+        .seller { font-weight: bold; color: #107864; font-size: 15pt; }
+        h1 { font-size: 22pt; margin: 0 0 3pt; }
+        .details td { border-top: 0.5pt solid #cdd9de; padding: 12pt 0 24pt; }
+        th { background: #182b3c; color: white; padding: 9pt; }
+        .items td { border-bottom: 0.5pt solid #cdd9de; padding: 11pt 9pt; }
+        .items tr:nth-child(even) td { background: #f5f8fa; }
+        .total { font-size: 13pt; font-weight: bold; color: #107864; background: #e9f5f0; }
+        .total td { padding: 12pt 9pt; }
+        .note { margin-top: 28pt; font-size: 9pt; color: #53697a; }
+    </style>
+</head>
+<body>
+<table class="summary">
+    <tr>
+        <td class="seller">{{ invoice.seller }}</td>
+        <td class="number"><h1>Invoice</h1>{{ invoice.number }}</td>
+    </tr>
+</table>
+<table class="details">
+    <tr>
+        <td style="width: 50%"><div class="label">Bill to</div>{{ invoice.customer }}</td>
+        <td><div class="label">Issued</div>{{ invoice.issued }}</td>
+        <td class="number"><div class="label">Due</div>{{ invoice.due }}</td>
+    </tr>
+</table>
+<table class="items">
+    <thead>
+        <tr>
+            <th style="width: 43%">Description</th>
+            <th class="number">Qty</th>
+            <th class="number">Unit price</th>
+            <th class="number">Amount</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for item in items %}
+        <tr>
+            <td>{{ item.description }}</td>
+            <td class="number">{{ item.quantity }}</td>
+            <td class="number">{{ item.unitPrice }}</td>
+            <td class="number">{{ item.amount }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+<table class="total">
+    <tr>
+        <td>Total due</td>
+        <td class="number">{{ invoice.currency }} {{ invoice.total }}</td>
+    </tr>
+</table>
+{% if invoice.note is defined %}
+    <p class="note">{{ invoice.note }}</p>
+{% endif %}
+</body>
+</html>

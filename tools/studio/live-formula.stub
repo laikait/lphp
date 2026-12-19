@@ -1,0 +1,18 @@
+
+for (const form of document.querySelectorAll('form[data-calculations]')) {
+    const formulas = JSON.parse(form.dataset.calculations);
+    form.addEventListener('input', () => {
+        const values = new FormData(form);
+        for (const [name, formula] of Object.entries(formulas)) {
+            const output = form.querySelector('output[data-result="' + name + '"]');
+            try {
+                const value = evaluateFormula(formula, key => values.get(key) ?? '');
+                values.set(name, value);
+                output.value = value;
+            } catch (error) {
+                values.set(name, '');
+                output.value = error.message;
+            }
+        }
+    });
+}

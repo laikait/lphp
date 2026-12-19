@@ -13,8 +13,9 @@ stuck — is in [Running in production](running.md).
 
 ## The one rule: serve `public/` only
 
-`public/` holds three things: `index.php`, its `.htaccess`, and the
-application's own `assets/`. Everything else — `engine/`, `modules/`, `config/`,
+`public/` holds `index.php`, its `.htaccess`, the application's own `assets/`
+and optionally [public editor images](../guides/forms-and-tables.md#editor-image-library)
+in `uploads/images/`. Everything else — `engine/`, `modules/`, `config/`,
 `vendor/`, `.env`, `system/` — is one level **above** it.
 
 That is the whole protection. A file the web server cannot see cannot be
@@ -22,9 +23,26 @@ downloaded, so there is no list of folders to deny and nothing to forget to add
 to such a list. If `engine/` were reachable, anyone could read your source; if
 `.env` were, they could read your database password.
 
-Two tests keep it that way: an architecture test allows only those three entries
+An architecture test checks the allowed entries and image file types
 in `public/`, and `php laika security:check` fails if a second PHP file appears
 there.
+
+## Optional rich text editor
+
+Deploy the [editor assets](../../UPGRADING.md#html-editor-assets) together.
+Open an article and check that the browser can load `laika-render.js` when
+previewing a formula and `laika-transfers.js` when exporting Word.
+
+For the default image library, persist `public/uploads/images/` and
+`system/Storage/editor-images/` across releases. Persist
+`system/Storage/editor-usage/` if the application tracks usage. See
+[image storage](../guides/forms-and-tables.md#editor-image-library) for other disks.
+
+Live editing works with polling. If you enable the
+[WebSocket relay](../guides/forms-and-tables.md#websocket-updates-and-offline-work),
+run it as a supervised process and route all editors to the same instance.
+The relay keeps connections in memory. Separate instances only notify their
+own clients. Polling still retrieves revisions from the shared database.
 
 ## Apache
 

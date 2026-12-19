@@ -6,8 +6,8 @@ namespace App\Tests\Feature;
 
 use App\Engine\Filter\FilterEngine;
 use App\Engine\Http\Request;
+use App\Engine\Icons\IconFactory;
 use App\Engine\Template\TemplateHelpers;
-use App\Modules\Icons\IconFactory;
 use App\Tests\Support\TestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -15,12 +15,14 @@ final class IconSliceTest extends TestCase
 {
     public function test_the_template_helper_renders_the_expected_styles_and_accessibility_attributes(): void
     {
-        $app = $this->shippedApplication()->boot();
+        $app = $this->shippedApplication(['Icons' => ['enabled' => true]])->boot();
         $icons = $app->container()->get(IconFactory::class);
         $helpers = $app->container()->get(TemplateHelpers::class);
         self::assertArrayHasKey('icon', $helpers->functions());
         self::assertSame('Icons', $helpers->functions()['icon']->module);
-        self::assertSame($icons, $app->container()->get('App\Engine\Icons\IconFactory'));
+        $legacy = 'App\\Modules\\Icons\\IconFactory';
+        self::assertTrue(\class_exists($legacy, false));
+        self::assertSame($icons, $app->container()->get($legacy));
         $app->container()->get(FilterEngine::class)->add(
             'icon.options',
             static fn(array $options, string $name): array => $name === 'search' ? $options + ['size' => 20] : $options,
@@ -166,7 +168,7 @@ final class IconSliceTest extends TestCase
 
     public function test_the_catalog_demo_filters_artwork_and_serves_assets_below_a_base_path(): void
     {
-        $app = $this->shippedApplication(['app' => ['env' => 'local'], 'http' => ['base_path' => '/site']]);
+        $app = $this->shippedApplication(['Icons' => ['enabled' => true, 'demo' => true], 'app' => ['env' => 'local'], 'http' => ['base_path' => '/site']]);
         $request = ['basePath' => '/site'];
         $result = $app->handle(Request::create('GET', '/site/icons-demo?q=Bangladesh&pack=flag&variant=1x1', $request));
         self::assertSame(200, $result->status());
@@ -199,12 +201,11 @@ final class IconSliceTest extends TestCase
         self::assertStringContainsString('weight=bold', $bold->body());
     }
 
-    public function test_the_demo_is_public_in_production_when_icons_are_enabled(): void
+    public function test_the_demo_needs_explicit_activation(): void
     {
-        $app = $this->shippedApplication(['app' => ['env' => 'production']]);
+        $app = $this->shippedApplication(['Icons' => ['enabled' => true], 'app' => ['env' => 'production']]);
         $gallery = $app->handle(Request::create('GET', '/icons-demo'));
-        self::assertSame(200, $gallery->status());
-        self::assertStringContainsString('SVG icon catalog', $gallery->body());
+        self::assertSame(404, $gallery->status());
     }
 
     public function test_the_application_works_with_icons_disabled_or_absent(): void

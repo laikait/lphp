@@ -1,0 +1,8 @@
+<?php if ($row): foreach ($recordActions as $key => $action):
+    if (!empty($action['when']) && (string) ($row[$action['when']] ?? '') !== $action['equals']) continue; ?>
+<form method="post" action="<?= $e($url) ?>?id=<?= (int) $row['id'] ?>">
+    <input type="hidden" name="_token" value="<?= $e($token) ?>">
+    <input type="hidden" name="_method" value="PUT">
+    <button name="_studio_action" value="<?= $e((string) $key) ?>"><?= $e($action['label']) ?></button>
+</form>
+<?php endforeach; endif ?>

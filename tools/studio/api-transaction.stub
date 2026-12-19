@@ -1,0 +1,21 @@
+    public function {{action}}(Request $request): Response
+    {
+        $connection = $this->connections->connection();
+        $depth = $connection->transactionDepth();
+        $connection->begin();
+        try {
+            $response = $this->execute($request);
+            if ($response->status() >= 400) {
+                $connection->rollBack();
+            } else {
+                $connection->commit();
+            }
+            return $response;
+        } catch (\Throwable $error) {
+            if ($connection->transactionDepth() > $depth) {
+                $connection->rollBack();
+            }
+            throw $error;
+        }
+    }
+

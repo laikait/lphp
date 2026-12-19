@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\{{folder}};
+
+{{imports}}use App\Engine\Http\JsonResponse;
+use App\Engine\Http\Request;
+use App\Engine\Http\Response;
+
+final class {{handler}}
+{
+    private const MAP = {{map}};
+
+    public function __construct(private readonly Records $records{{connection}}{{auth}}) {}
+
+{{wrapper}}    {{methodName}}(Request $request): Response
+    {
+{{guard}}        $method = '{{method}}';
+        $query = array_intersect_key($request->query(), array_flip(['page','id','q']));
+        $body = [];
+        if ($method !== 'GET') {
+            $input = $request->json();
+            if (!is_array($input) || array_diff_key($input, array_flip(self::MAP))) {
+                return new JsonResponse(['error'=>'Expected mapped JSON fields'], 422);
+            }
+            foreach (self::MAP as $field => $alias) {
+                if (array_key_exists($alias, $input)) {
+                    $body[$field] = $input[$alias];
+                }
+            }
+        }
+        $response = ($this->records)(Request::create($method, '/?' . http_build_query($query), [
+            'headers'=>['Accept'=>'application/json'], 'body'=>$body,
+        ]));
+        if ($response->status() !== 200 || !$response instanceof JsonResponse) {
+            return $response;
+        }
+        if ($method !== 'GET') {
+            return new JsonResponse({{open}}['{{responseKey}}' => $response->data()['id']]{{close}});
+        }
+        return new JsonResponse({{open}}array_map(static function (array $record): array {
+            $out = [];
+            foreach (self::MAP as $field => $alias) {
+                $out[$alias] = $record[$field] ?? null;
+            }
+            return $out;
+        }, $response->data()){{close}});
+    }
+}

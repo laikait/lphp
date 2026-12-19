@@ -254,6 +254,28 @@ namespaces as Twig namespaces — so `{% extends "layout.twig" %}` and
 would have resolved them, override rule included. If the two disagreed, a
 template found by one would be missing to the other.
 
+## Shared layouts across engines
+
+A page can pass rendered HTML to a layout with `extend`. The layout receives
+the page data and a separate collection of named blocks. This lets PHP pages
+use Twig layouts and Twig pages use PHP layouts.
+
+```twig
+{% set body %}<h1>{{ title }}</h1>{% endset %}
+{{ view.extend('layouts/base', {content: body})|raw }}
+```
+
+In a PHP layout, read a block with `$view->block('content')`. Missing blocks
+return `null`, so a layout can provide fallback markup.
+
+```php
+<main><?= $view->block('content') ?? '<p>Welcome</p>' ?></main>
+```
+
+Pass only rendered markup as blocks. Escape application data inside that
+markup before passing it to the layout. A normal partial rendered with
+`render` receives only its explicit data.
+
 ## What a PHP template gets
 
 Every key of the data as a local variable, plus `$view` and `$e`. Nothing else:
@@ -338,7 +360,10 @@ lists every helper, its module and its callback.
 
 ```
 templates/layout.twig        shared by every page below
+templates/gallery.twig       common introduction, navigation and section layout
 templates/home.twig          GET /, declared by modules/Shared
+modules/Example/Templates/forms.twig   GET /forms, when Example is active
+public/assets/images/laika.svg   shared header logo and favicon
 templates/errors/404.twig    any path nothing answers
 templates/errors/error.twig  every other error status
 templates/assets/css/theme.css   their stylesheet, /assets/template/css/theme.css

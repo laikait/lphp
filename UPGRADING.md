@@ -11,6 +11,69 @@ order. An entry that cannot say who is affected is not finished.
 
 ## To the next release, from 3.0.1
 
+### Table assets and starter routes
+
+Deploy `laika-ui.js`, `laika-table.js`, `laika-qr.js`, the bundled notices
+and `laika-ui.css` together. The UI module now imports the table module.
+QR generation loads on demand. Reserve `/tables` and its child paths for
+Example or disable the module. The gallery uses PDO SQLite in memory.
+Existing application tables need no migration. [Database views](docs/guides/forms-and-tables.md#saved-table-views)
+use a separate opt-in migration.
+
+### Welcome page and optional galleries
+
+The starter gallery moved from Shared to `modules/Example/`. Existing
+installations that keep their original application files can keep their
+existing pages. When adopting the new starter, remove the old gallery route
+registrations from Shared before enabling Example to avoid duplicate names.
+The URLs and route names are unchanged. Move any custom gallery template
+overrides to `templates/Example/forms.twig`.
+
+Deploy the shared layout, gallery and home templates with
+`templates/assets/css/theme.css`, `templates/assets/js/sections.js` and
+`public/assets/images/laika.svg`. See [removing Example](docs/guides/forms-and-tables.md#remove-the-example-module)
+if your application has its own examples or uses that module name.
+
+### HTML editor assets
+
+Existing `toolbar('basic')`, `toolbar('full')` and Markdown fields need no code
+changes. Deploy the updated `laika-editor.js`, `laika-editor.js.LICENSE.txt`,
+`laika-article.js`, `laika-transfers.js`, `laika-render.js` and
+`laika-editor.css` together and invalidate cached copies. Check **Preview**
+with a formula and a code block, then try **Export Word (.docx)**. No migration is
+needed for toolbar layouts or labels. If your project selects buttons by
+English title, use `[data-le-tool="bold"]` or the corresponding
+[control name](docs/guides/forms-and-tables.md#editor-commands-and-drafts)
+so that selectors also work after translation.
+
+### Optional editor features
+
+Existing collaboration installations reuse `editor_entries` for read
+receipts. No additional migration is required. If you replace the built-in
+endpoint, support the `read` action with a comment ID and return unread
+comment IDs in `notifications`. The `mentions` list contains display names.
+See [notification setup](docs/guides/forms-and-tables.md#mentions-notifications-and-review)
+and [optional WebSocket setup](docs/guides/forms-and-tables.md#websocket-updates-and-offline-work).
+
+Keep manual saving
+and unlimited history by leaving live editing and retention disabled. Check
+application review displays for the new `partial` decision and resolved threads.
+Back up revisions before setting `Collaboration.retain` above zero. Deploy PHP
+and editor assets together.
+
+Allow the image disk to create a `thumbnails/` directory. Existing full-size
+images work without a backfill. If you change storage disks, copy existing
+files first and verify the same-site URL mapping. SEO form fields and image
+usage registration require application save-handler integration. See the
+[editor guide](docs/guides/forms-and-tables.md#extending-the-editor).
+
+### Form method overrides
+
+The HTTP request now resolves uppercase `PUT`, `PATCH` and `DELETE` from a
+form POST body field named `_method` before routing. Applications using that
+field for ordinary data should rename it. Check authorization and CSRF on
+each destination route. Query strings and JSON requests keep their original verb.
+
 ### Security hardening
 
 - Refresh existing dependency lockfiles with
@@ -52,13 +115,34 @@ Applications that use a custom user provider can register the OAuth routes
 in their own module and continue to use the engine's `SocialLogin` service.
 [Authentication reference](docs/reference/auth.md#signing-in-with-google-microsoft-apple-github-or-facebook)
 
-### SVG icons module
+### PDF reports
 
-The Icons module now registers the template helpers and demo route. In PHP,
-inject `App\Modules\Icons\IconFactory`. The previous factory name resolves to
-the same service after module registration. To install the optional logo pack,
-run `composer --working-dir=modules/Icons install --no-dev`. See the
-[Icons module guide](modules/Icons/README.md).
+Dompdf is now a runtime dependency. Existing `Pdf::report()` calls keep their
+download API. Enable PHP's `dom` extension and refresh your application lockfile
+with `composer update dompdf/dompdf` before deployment. If you maintain a
+separate Composer manifest, include `dompdf/dompdf:^3.1` in `require`.
+See [PDF reports](docs/guides/engine-services.md#pdf-reports).
+
+### Engine features
+
+Accounts, Icons, Notifications, Transfers and Workspaces now ship under `engine/`.
+The updater preserves existing application copies under `modules/`. With the
+default discovery path, each such copy continues to own its ID until retired.
+
+1. Pause workers. Review local customizations and port them to application
+   code. If you use workspace transfers, upgrade Workspaces and Transfers
+   together. The engine Workspaces feature supplies the `WorkspaceAccess`
+   binding and the CSV handler defaults.
+2. Move the old feature directories outside all discovery and autoload paths.
+   Retain your config files and activation settings. Use `App\Engine\` for new
+   code. Old class names resolve through compatibility aliases, including queued
+   transfer jobs and saved import handlers.
+3. Run `composer dump-autoload` and `php laika cache:clear`. Enable Icons with
+   `php laika module:enable Icons` if you use its helpers. The gallery requires
+   `'demo' => true` in `config/Icons.php`. See the [Icons guide](engine/Icons/README.md).
+4. Check `php laika module:list` and `php laika migrate:status` on the default
+   connection. The existing migration IDs and `starter_*` tables are preserved.
+   Run `php laika migrate` for pending changes, then restart workers.
 
 ### Queue reservations and route access metadata
 

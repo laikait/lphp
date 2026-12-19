@@ -48,10 +48,11 @@ jobs:
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
           php-version: 8.2
+          extensions: zip, mbstring, intl, dom, xml, xmlwriter, simplexml
           tools: composer
 
-      - name: Install dependencies (no dev)
-        run: composer install --no-dev --prefer-dist --no-progress
+      - name: Install dependencies for development archive checks
+        run: composer install --prefer-dist --no-progress
 
       # What applications update from (docs/operations/updating.md): the
       # repository at this tag as git archive exports it -- .gitattributes
@@ -64,8 +65,14 @@ jobs:
           echo "VERSION=$version" >> $GITHUB_ENV
           echo "ARTIFACT=lphp-${{ github.ref_name }}" >> $GITHUB_ENV
 
+      - name: Build and test the development archive
+        run: |
+          php tools/studio/release-check.php "$ARTIFACT-studio-dev.zip"
+          sha256sum "$ARTIFACT-studio-dev.zip" > "$ARTIFACT-studio-dev.zip.sha256"
+
       - name: Build the release archive and its manifest
         run: |
+          composer install --no-dev --prefer-dist --no-progress
           mkdir -p build/lphp
           git archive "${{ github.ref_name }}" | tar -x -C build/lphp
           php laika framework:manifest --from=build/lphp --release="$VERSION" --write=build/lphp/framework.json
@@ -83,6 +90,8 @@ jobs:
             ${{ env.ARTIFACT }}.zip
             ${{ env.ARTIFACT }}.zip.sha256
             framework.json
+            ${{ env.ARTIFACT }}-studio-dev.zip
+            ${{ env.ARTIFACT }}-studio-dev.zip.sha256
           retention-days: 30
 
       # Create GitHub Release
@@ -103,6 +112,7 @@ jobs:
             **Artifacts:**
             - `${{ env.ARTIFACT }}.zip` — the framework at this tag
             - `${{ env.ARTIFACT }}.zip.sha256`
+            - `${{ env.ARTIFACT }}-studio-dev.zip` and checksum for local development
             - `framework.json` — the release manifest
 
             Update an application with `php laika framework:update`.
@@ -110,5 +120,7 @@ jobs:
             ${{ env.ARTIFACT }}.zip
             ${{ env.ARTIFACT }}.zip.sha256
             framework.json
+            ${{ env.ARTIFACT }}-studio-dev.zip
+            ${{ env.ARTIFACT }}-studio-dev.zip.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

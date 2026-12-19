@@ -5,6 +5,7 @@ on:
     branches:
       - beta
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,7 +30,7 @@ jobs:
           php-version: ${{ matrix.php }}
           # pcntl and posix: the system tests that send and ignore signals run
           # only with them, and would otherwise skip without anybody noticing.
-          extensions: intl, json, mbstring, pdo, pdo_sqlite, fileinfo, pcntl, posix
+          extensions: intl, json, mbstring, pdo, pdo_sqlite, zip, fileinfo, pcntl, posix, simplexml, gd
           coverage: none
           tools: composer:v2
 
@@ -51,6 +52,12 @@ jobs:
       - name: Tests
         run: composer run test
 
+      - name: Studio generation and recovery
+        run: |
+          vendor/bin/phpunit tools/studio/StudioTest.php
+          php tools/studio/database-test.php
+          php tools/studio/release-check.php "$RUNNER_TEMP/studio-dev.zip"
+
       # Informational, on one version, and never a failure. A shared runner's
       # timings move by a third between runs, so a threshold here would fail
       # builds at random and teach everybody to ignore it. What must never
@@ -63,6 +70,63 @@ jobs:
         continue-on-error: true
         run: php -d opcache.enable_cli=1 tests/Benchmark/run.php --rounds=5
 
+  Editor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.4'
+          extensions: intl, mbstring, pdo_sqlite, zip, fileinfo, gd, curl, simplexml
+          coverage: none
+      - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda
+      - name: Check editor tests and shipped assets
+        working-directory: tools/editor
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+          npm run build
+          git diff --exit-code -- ../../public/assets/js
+      - name: Test editor image storage on a disposable S3 server
+        run: |
+          npm install --prefix "$RUNNER_TEMP/editor-s3" --ignore-scripts --no-audit --no-fund s3rver@3.7.1
+          NODE_PATH="$RUNNER_TEMP/editor-s3/node_modules" npm --prefix tools/editor run test:storage
+      - name: Install browsers
+        run: tools/editor/node_modules/.bin/playwright install --with-deps --only-shell chromium firefox webkit
+      - name: Studio shipped editor and browser workflow
+        run: |
+          npm --prefix tools/studio ci --ignore-scripts --no-audit --no-fund
+          npm --prefix tools/studio run build
+          git diff --exit-code -- tools/studio/editor.bundle.js tools/studio/editor.LICENSE.txt
+          node tools/studio/fresh-test.mjs
+          node tools/studio/ui-test.mjs
+          node tools/studio/ui-test.mjs --iphone
+          for browser in chromium firefox webkit; do
+            node tools/studio/config-test.mjs "$browser"
+            node tools/studio/browser-test.mjs "$browser"
+          done
+      - name: Chromium and Android emulation
+        run: npm --prefix tools/editor run test:release -- chromium
+      - name: Firefox
+        run: npm --prefix tools/editor run test:release -- firefox
+      - name: WebKit and iPhone emulation
+        run: npm --prefix tools/editor run test:release -- webkit
+
+  Safari:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.4'
+          extensions: intl, mbstring, pdo_sqlite, fileinfo
+          coverage: none
+      - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda
+      - name: Test the shipped editor in Safari
+        run: npm --prefix tools/editor run test:browser -- safari
+
   Windows:
     runs-on: windows-latest
 
@@ -72,7 +136,7 @@ jobs:
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 #v2
         with:
           php-version: '8.2'
-          extensions: intl, mbstring, pdo_sqlite, fileinfo, openssl, curl, sodium, zip
+          extensions: intl, mbstring, pdo_sqlite, fileinfo, openssl, curl, sodium, zip, gd
           coverage: none
           tools: composer:v2
 
@@ -228,3 +292,11 @@ jobs:
           tests/Unit/Cache/StoreConformanceTest.php
           tests/Unit/Queue/StoreConformanceTest.php
           tests/Unit/Logging/DatabaseWriterTest.php
+
+      - name: Studio configuration probes on MySQL, PostgreSQL and SQL Server
+        run: php tools/studio/tests/config-probe.php mysql pgsql sqlsrv
+
+      - name: Studio migrations and relationships on MySQL and PostgreSQL
+        run: |
+          STUDIO_TEST_DSN="$DB_TEST_MYSQL_DSN" STUDIO_TEST_USER="$DB_TEST_MYSQL_USERNAME" STUDIO_TEST_PASSWORD="$DB_TEST_MYSQL_PASSWORD" php tools/studio/database-test.php
+          STUDIO_TEST_DSN="$DB_TEST_PGSQL_DSN" STUDIO_TEST_USER="$DB_TEST_PGSQL_USERNAME" STUDIO_TEST_PASSWORD="$DB_TEST_PGSQL_PASSWORD" php tools/studio/database-test.php

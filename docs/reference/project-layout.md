@@ -52,6 +52,7 @@ modules/
     Auth/              what a user IS here: the provider and the login routes
     Schema/            the pagination contract every list endpoint shares
     Data/              a shared repository
+  Example/             removable galleries at /forms and /tables
   <Name>/              any other module, named whatever you like: Billing, Stripe
     module.php         declares it; a folder without one is not a module
     Templates/         its views, @<Name>/... (optional)
@@ -72,7 +73,7 @@ tests/
 ```
 
 **Folders are created when they are used, never in advance.** A fresh
-installation has no `config/` and only `modules/Shared/`; the rest appears
+installation has no `config/` and includes `modules/Shared/` and `modules/Example/`. The rest appears
 when you make it.
 
 ## Autoloading

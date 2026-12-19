@@ -138,7 +138,7 @@ final class LockConformanceTest extends TestCase
      * The property that makes a killed process survivable.
      *
      * A process killed outright releases nothing, so a lock that never expired
-     * would stop its task permanently and silently. One second, waited out for
+     * would stop its task permanently and silently. Two seconds, waited out for
      * real, because a lock whose expiry is only ever tested by moving a fake
      * clock is a lock whose expiry might not exist.
      *
@@ -154,6 +154,8 @@ final class LockConformanceTest extends TestCase
         self::assertFalse($lock->acquire('invoice:send-reminders', 60, 'second'), 'it is held while it is fresh');
 
         \sleep(2);
+        // Redis can still report a live lock with PTTL 0 in the expiry millisecond.
+        \usleep(10_000);
 
         self::assertNull($lock->heldUntil('invoice:send-reminders'), 'an expired lock is not held');
         self::assertTrue($lock->acquire('invoice:send-reminders', 60, 'second'), 'and can be taken over');

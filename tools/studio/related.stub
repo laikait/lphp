@@ -1,0 +1,9 @@
+
+    private function related(array $link): ?\App\Engine\Database\Query\QueryBuilder
+    {
+        if (!$this->authorizer->allows($this->auth->identity(), $link['table'] . ($link['split'] ? '.view' : '.manage'))) {
+            return null;
+        }
+        $query = $this->connections->connection()->table($link['table']);
+        return $link['soft'] ? $query->whereNull('deleted_at') : $query;
+    }

@@ -1,0 +1,18 @@
+        if (($change = $request->input('_link')) !== null) {
+            $other = filter_var($request->input('_related'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (!$id || !$request->isMethod('PUT') || !$other || !in_array($change, ['attach', 'detach'], true)) {
+                return new JsonResponse(['error' => 'Choose a record and relationship operation.'], 422);
+            }
+            $target = $this->related(self::PIVOT);
+            if (!$target || !$target->where('id', $other)->exists()) {
+                return new JsonResponse(['error' => 'Related record unavailable.'], 403);
+            }
+            $pair = ['{{owner}}' => $id, '{{other}}' => $other];
+            $links = $this->connections->connection()->table('{{join}}');
+            if ($change === 'detach') {
+                $links->where('{{owner}}', $id)->where('{{other}}', $other)->delete();
+            } else {
+                $links->upsert([$pair], ['{{owner}}', '{{other}}'], ['{{other}}']);
+            }
+            return $json ? new JsonResponse(['id' => $id]) : new RedirectResponse($url, 303);
+        }

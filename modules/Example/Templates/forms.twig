@@ -1,0 +1,28 @@
+{% extends "gallery.twig" %}
+{% block title %}Form gallery · Laika{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ view.asset().module('Example', 'css/forms.css') }}">
+{% endblock %}
+{% block area %}FormBuilder{% endblock %}
+{% block navigation %}<a href="{{ home }}">Back to home ↗</a>{% endblock %}
+{% block introduction %}
+    <h1>Form gallery</h1>
+    <p>Form submissions are validated and discarded. Editor uploads are saved separately, and uploaded images are public.</p>
+{% endblock %}
+{% block sections %}
+        <nav aria-label="Form examples">
+            {% for id, example in examples %}
+                <a href="#{{ id }}"><span>0{{ loop.index }}</span>{{ example.title }}</a>
+            {% endfor %}
+        </nav>
+        <div class="examples">
+            {% for id, example in examples %}
+                <section id="{{ id }}" aria-labelledby="{{ id }}-title">
+                    <div class="heading"><h2 id="{{ id }}-title">{{ example.title }}</h2><code>{{ example.method }}</code></div>
+                    <p>{{ example.description }}</p>
+                    {{ example.html|raw }}
+                    {% if example.message %}<output>{{ example.message }}</output>{% endif %}
+                </section>
+            {% endfor %}
+        </div>
+{% endblock %}

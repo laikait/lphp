@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LPHP Studio</title>
+    <link rel="stylesheet" href="/studio.css" />
+    <link rel="stylesheet" href="/workbench.css" />
+    <link rel="stylesheet" href="/switch.css" />
+    <link rel="stylesheet" href="/record-fields.css" />
+    <script defer src="/editor.bundle.js"></script>
+    <script defer src="/registry.js"></script>
+    <script defer src="/insight.js"></script>
+    <script defer src="/ConfigProject.js"></script>
+    <script defer src="/ConfigPanel.js"></script>
+    <script defer src="/workspace.js"></script>
+    <script defer src="/builder-tools.js"></script>
+    <script defer src="/studio.js"></script>
+    <script defer src="/field-options.js"></script>
+    <script defer src="/advanced.js"></script>
+    <script defer src="/canvas-tools.js"></script>
+    <script defer src="/designer.js"></script>
+    <script defer src="/amount.js"></script>
+    <script defer src="/visual.js"></script>
+    <script defer src="/project-tools.js"></script>
+    <script defer src="/guidance.js"></script>
+    <script defer src="/applications.js"></script>
+    <script defer src="/publishing.js"></script>
+    <script defer src="/project-center.js"></script>
+    <script defer src="/workbench.js"></script>
+    <body>
+        <a class="skipLink" href="#title">Skip to workspace</a>
+        <aside aria-label="Studio navigation">
+            <header><span class="logo">L</span>LPHP <b>Studio</b></header>
+            <button id="new">＋ New module</button>
+            <nav aria-label="Studio tools" id="tools"></nav>
+            <h3 id="moduleRoot" title="Drop a module here to move it to the top level">
+                Application modules
+            </h3>
+            <nav aria-labelledby="moduleRoot" id="modules"></nav>
+            <div class="local">● &nbsp; Local development</div>
+        </aside>
+        <div id="requestProgress" role="progressbar" aria-label="Working" hidden></div>
+        <main>
+            <div class="top">
+                <button id="sidebarToggle" aria-controls="tools modules" aria-label="Toggle sidebar" title="Toggle sidebar"></button>
+                <button id="quick">⌕ &nbsp; Find files or actions &nbsp; Ctrl K</button
+                ><select id="experience" aria-label="Studio mode"><option>Advanced</option><option>Beginner</option></select>
+                <button id="focusStudio" aria-label="Toggle focus mode" aria-pressed="false">Focus</button>
+                <button id="studioSettings">Settings</button><button id="theme">◐ Theme</button>
+            </div>
+            <nav id="pinnedTools" aria-label="Pinned builders" hidden></nav>
+            <div class="pagePath">
+                <button id="homeStudio" aria-label="Studio dashboard">Studio</button>
+                <small id="crumb"></small>
+            </div>
+            <h1 id="title" tabindex="-1">Create a module</h1>
+            <div id="status" role="status"></div>
+            <section id="panel" hidden></section>
+            <section id="builder" hidden>
+                <div class="bar" id="moduleGuideBar">
+                    <button id="wizardToggle" aria-pressed="false">Guided setup</button>
+                    <div class="bar" id="steps"></div>
+                </div>
+                <div id="wizardIntro"></div>
+                <div id="creation">
+                    <div id="moduleIdentity">
+                        <div class="bar">
+                            <strong>Build a working form without writing code</strong>
+                            <button id="startVisual">Visual builder</button>
+                        </div>
+                        <label for="preset">Start from</label>
+                        <div class="bar preset-row">
+                            <select id="preset">
+                                <option>Standard</option>
+                                <option>Blank</option>
+                                <option>CRUD</option>
+                                <option>REST API</option>
+                                <option>Catalog template</option>
+                                <option>Task template</option>
+                                <option>Blueprint</option>
+                                <option>Duplicate</option>
+                            </select>
+                            <button id="databaseStart">From database</button
+                            ><button id="zipStart">Import package</button>
+                        </div>
+                        <label id="copyLabel" hidden>Copy module<select id="copy"></select></label>
+                        <label id="blueLabel" hidden
+                            >Load builder.json<input id="blue" type="file" accept=".json"
+                        /></label>
+                        <label
+                            >Module name<input
+                                id="module"
+                                placeholder="Product or Shop/Billing/Invoice"
+                                autocomplete="off"
+                        /></label>
+                        <div id="group" hidden>
+                            <label
+                                ><input type="checkbox" id="qualified" /> Include groups in the module ID</label
+                            >
+                            <p id="groupHint" aria-live="polite"></p>
+                        </div>
+                        <small id="moduleError" role="alert"></small>
+                    </div>
+                    <div id="standard">
+                        <details>
+                            <summary>Module information and dependencies</summary>
+                            <label>Version<input id="version" value="0.1.0" /></label>
+                            <label>Description<input id="description" /></label>
+                            <label
+                                >Required modules, one per line<textarea
+                                    id="requires"
+                                    placeholder="Billing ^1.2"
+                                ></textarea>
+                            </label>
+                        </details>
+                        <h2>Components</h2>
+                        <div id="parts"></div>
+                        <label class="option"
+                            ><input type="checkbox" id="crud" /> Generate CRUD forms and JSON endpoints</label
+                        >
+                        <label class="option"
+                            ><input type="checkbox" id="generateTest" /> Generate a module boot test</label
+                        >
+                        <p id="access" hidden>
+                            Includes HTTP, templates and a migration. Grant the table’s .manage capability to
+                            use these routes. Use sample data or customize the optional seeder.
+                        </p>
+                    </div>
+                    <div id="crudOptions" hidden>
+                        <details open>
+                        <summary>Form and access</summary>
+                            <label
+                                >Form layout<select id="formMode">
+                                    <option value="sections">Sections</option>
+                                    <option value="tabs">Tabs</option>
+                                    <option value="steps">Steps</option>
+                                </select></label
+                            >
+                            <label
+                                >New role to receive access (optional)<input
+                                    id="grantRole"
+                                    placeholder="catalog.editor"
+                            /></label>
+                            <label
+                                ><input type="checkbox" id="split" /> Separate view, create, update and delete
+                                permissions</label
+                            >
+                            <label
+                                ><input type="checkbox" id="sample" /> Generate a sample record for an empty
+                                table</label
+                            >
+                        </details>
+                        <details open>
+                        <summary>Routes and storage</summary>
+                            <label>Route prefix<input id="slug" placeholder="products" /></label>
+                            <label><input type="checkbox" id="apiOnly" /> JSON only</label>
+                            <label
+                                ><input type="checkbox" id="existing" /> Use an existing table without creating
+                                it</label
+                            >
+                        </details>
+                    </div>
+                </div>
+                <div id="component" hidden>
+                    <button id="back">← Files</button>
+                    <h2>Add a component</h2>
+                    <label>Component<select id="kind"></select></label>
+                    <label id="item">Name<input id="name" autocomplete="off" /></label>
+                    <div id="registration"></div>
+                    <p id="hint"></p>
+                </div>
+                <label id="engineRow"
+                    >Template engine<select id="templateEngine">
+                        <option value="twig">Twig</option>
+                        <option value="php">PHP</option>
+                    </select></label
+                >
+                <div id="schema" hidden>
+                    <h2>Database table</h2>
+                    <label>Table name<input id="table" placeholder="products" /></label>
+                    <label id="change"><input type="checkbox" id="alter" /> Alter an existing table</label>
+                    <div id="alterOptions" hidden>
+                        <label
+                            >Operation<select id="operation">
+                                <option value="add">Add columns</option>
+                                <option value="rename">Rename column</option>
+                                <option value="index">Create index</option>
+                                <option value="unique">Create unique index</option>
+                                <option value="dropIndex">Drop index</option>
+                                <option value="dropUnique">Drop unique index</option>
+                                <option value="drop">Drop column permanently</option>
+                            </select></label
+                        >
+                        <label>Existing column<input id="oldColumn" /></label>
+                        <label>New column name<input id="target" /></label>
+                        <label
+                            >Additional index columns, in order<input
+                                id="additional"
+                                placeholder="region, category"
+                        /></label>
+                        <label
+                            >Type table.column to confirm data loss<input id="confirmDrop" autocomplete="off"
+                        /></label>
+                    </div>
+                    <label id="dates"
+                        ><input type="checkbox" id="timestamps" checked /> Include created_at and
+                        updated_at</label
+                    >
+                    <div id="extras">
+                        <label><input type="checkbox" id="soft" /> Soft deletes</label>
+                        <details>
+                            <summary>Composite index and many-to-many relationship</summary>
+                            <label
+                                >Composite index columns<input id="composite" placeholder="category_id, sku"
+                            /></label>
+                            <label><input type="checkbox" id="unique" /> Unique combination</label>
+                            <label id="pivotLabel"
+                                >Related table for a pivot migration<input id="pivot" placeholder="tags"
+                            /></label>
+                        </details>
+                    </div>
+                    <p id="schemaHint"></p>
+                    <div class="scroll">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Column</th>
+                                    <th>Type</th>
+                                    <th>Size</th>
+                                    <th>Scale</th>
+                                    <th>Null</th>
+                                    <th>Index</th>
+                                    <th>References</th>
+                                    <th>Default</th>
+                                    <th>Layout</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="fields"></tbody>
+                        </table>
+                    </div>
+                    <div class="bar">
+                        <button id="addField">＋ Add column</button>
+                        <button id="viewForm">Preview layout</button
+                        ><button id="saveBlue">Save blueprint</button>
+                    </div>
+                    <div id="layout"></div>
+                </div>
+                <details id="modulePlan"><summary>Generation plan</summary><div id="planBody"></div></details>
+                <footer>
+                    <button id="wizardBack">Previous step</button>
+                    <button id="wizardNext" class="primary">Next step</button>
+                    <button id="savePreset">Save as template</button
+                    ><button id="simulateMigration" hidden>Preview SQL</button><button class="primary" id="preview">Preview files →</button>
+                </footer>
+            </section>
+            <section id="editor" hidden>
+                <div class="bar">
+                    <strong id="path"></strong><button id="renameModule">Rename / Move</button
+                    ><button id="properties">Module details</button><button id="add">＋ Component</button
+                    ><button class="primary" id="save" disabled>Review edits</button>
+                </div>
+                <div class="bar" id="editActions">
+                    <button id="editVisual">Edit visually</button><button id="designView">Design view</button
+                    ><button id="validateTwig" hidden>Check Twig</button><button id="format">Format</button
+                    ><button id="hover">Type info</button><button id="definition">Definition · F12</button
+                    ><button id="versions">History</button><button id="regenerate">Edit blueprint</button
+                    ><button id="export">Export ZIP</button><button id="reload">Reload file</button>
+                </div>
+                <div id="tabs"></div>
+                <div class="workspace">
+                    <nav aria-label="Module files" id="files"></nav>
+                    <div id="code" aria-label="Source code"></div>
+                </div>
+            </section>
+        </main>
+        <dialog id="palette" aria-label="Quick actions">
+            <input id="find" aria-label="Find" placeholder="Type a filename or action" />
+            <nav id="results"></nav>
+        </dialog>
+        <dialog id="preferences" aria-label="Studio settings and actions">
+            <div id="settings"></div>
+            <div id="settingsActions">
+                <button class="primary" id="done">Done</button>
+            </div>
+        </dialog>
+        <dialog id="review" aria-labelledby="reviewTitle">
+            <div class="bar">
+                <strong id="reviewTitle">Review files</strong><button id="cancel">Cancel</button
+                ><button class="primary" id="apply">Create files</button>
+            </div>
+            <p id="error" role="alert"></p>
+            <div id="diff"></div>
+        </dialog>
+    </body>
+</html>

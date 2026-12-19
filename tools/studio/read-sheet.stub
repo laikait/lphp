@@ -1,0 +1,11 @@
+        if ($request->isMethod('POST') && $request->input('_studio_sheet') === 'preview') {
+            $sheet = $request->file('_workbook');
+            if (!$sheet || !$sheet->isValid() || $sheet->size()>1000000) {
+                return new JsonResponse(['error'=>'Choose an XLSX under 1 MB.'], 422);
+            }
+            try {
+                return new JsonResponse(['rows'=>self::workbook($sheet->temporaryPath())]);
+            } catch (\InvalidArgumentException $error) {
+                return new JsonResponse(['error'=>$error->getMessage()], 422);
+            }
+        }

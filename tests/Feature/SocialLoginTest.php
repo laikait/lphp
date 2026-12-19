@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature;
 
+use App\Engine\Accounts\Accounts;
 use App\Engine\Auth\AuthException;
 use App\Engine\Auth\AuthManager;
 use App\Engine\Auth\PasswordReset;
@@ -26,7 +27,6 @@ use App\Engine\Http\Request;
 use App\Engine\Http\Response;
 use App\Engine\Routing\Router;
 use App\Engine\Security\Signer;
-use App\Modules\Accounts\Accounts;
 use App\Tests\Fixtures\Auth\FakeOidc;
 use App\Tests\Fixtures\Auth\SocialMemoryAccounts;
 use App\Tests\Support\TestCase;

@@ -1,0 +1,22 @@
+.laika-form { --laika-accent:var(--green); --laika-border:#c5d0d7 }
+.laika-label,.laika-form legend { font-weight:600; font-size:.92rem }
+.laika-native :is(.laika-input,.laika-select) { background:#fff; color:#203743; font:400 .96rem/1.5 system-ui,sans-serif; border-radius:.5rem; padding:.62rem .75rem; min-width:0 }
+.laika-form input:is([readonly],:disabled) { background:#f1f4f7; color:#526371 }
+.laika-form :is(.laika-color,.laika-temporal,.laika-dropdown,.laika-editor) { color-scheme:light }
+.laika-form select[multiple] { height:13rem }
+.laika-form textarea { resize:vertical }
+.laika-native fieldset { margin:0; min-width:0 }
+.laika-native fieldset legend { padding:0; margin:0 0 .48rem }
+.laika-native fieldset .laika-label { display:block; margin:0 }
+.laika-form button { cursor:pointer; font:600 .91rem system-ui,sans-serif; border:1px solid var(--line); background:white; color:var(--green); border-radius:.45rem; margin:.3rem .45rem .3rem 0; padding:.5rem .8rem }
+.laika-form button[aria-pressed=true] { background:#deeee8; text-decoration:none }
+.laika-form .laika-button { padding:.75rem 1.1rem; font-size:.94rem }
+.laika-form button:hover { filter:brightness(.94) }
+.laika-form details { margin-bottom:1rem }
+.laika-drop { background:#f6faf9; border-color:#9bbdb4 }
+output:not(:empty) { display:block; background:#edf7f2; color:#11594a; padding:.85rem 1rem; margin-top:.8rem; border-radius:.55rem }
+#confirm code { background:#ffefeb; color:#9e352b }
+#confirm .laika-button { background:#ac3d31 }
+@media (max-width: 440px) {
+    .laika-form input[type=file] { font-size:.8rem }
+}

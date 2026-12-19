@@ -27,7 +27,7 @@ to open besides the web server's.
 
 ## Before the first deployment
 
-1. **PHP 8.2 or newer**, with the `json`, `mbstring` and `pdo` extensions, plus
+1. **PHP 8.2 or newer**, with the `dom`, `intl`, `json`, `mbstring` and `pdo` extensions, plus
    the PDO driver for your database, and `fileinfo` if the application accepts
    uploads.
 

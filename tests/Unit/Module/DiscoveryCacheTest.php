@@ -15,6 +15,7 @@ use App\Engine\Hook\HookEngine;
 use App\Engine\Module\ModuleDefinition;
 use App\Engine\Module\ModuleDiscovery;
 use App\Engine\Module\ModuleException;
+use App\Engine\Module\ModuleIdentity;
 use App\Engine\Module\ModuleKind;
 use App\Engine\Module\ModuleManager;
 use App\Engine\Module\ModuleRegistry;
@@ -64,6 +65,37 @@ final class DiscoveryCacheTest extends TestCase
         unset($GLOBALS[self::LOADED]);
 
         parent::tearDown();
+    }
+
+    public function test_identity_and_dependency_aliases_survive_a_warm_cache(): void
+    {
+        $uuid = ModuleIdentity::uuid();
+        $identity = ModuleIdentity::from(['uuid' => $uuid, 'id' => 'Sales', 'aliases' => ['Pay']]);
+        \file_put_contents($this->root . '/modules/Pay/' . ModuleIdentity::FILE, $identity->json());
+        \file_put_contents($this->root . '/modules/Lazy/module.php', '<?php return static function ($module) { $module->requires("Pay"); };');
+        $this->warm(static fn(ModuleDefinition $definition): bool => true);
+        $manager = $this->manager();
+        $manager->discover();
+        $manager->load();
+        $manager->resolve();
+        self::assertTrue($manager->discoveredFromCache());
+        self::assertSame('Sales', $this->registry->byUuid($uuid)?->id);
+        self::assertSame($this->registry->definition('Sales'), $this->registry->definition('Pay'));
+        self::assertSame($this->registry->context('Sales'), $this->registry->context('Pay'));
+        self::assertContains('Sales', $this->registry->ids());
+        self::assertNotContains('Pay', $this->registry->ids());
+        self::assertLessThan(\array_search('Lazy', $this->registry->ids(), true), \array_search('Sales', $this->registry->ids(), true));
+        $this->registry->disable('Pay');
+        self::assertTrue($this->registry->isDisabled('Sales'));
+        self::assertFalse($this->registry->isEnabled('Pay'));
+    }
+
+    public function test_old_ids_cannot_be_claimed_by_another_module(): void
+    {
+        $identity = ModuleIdentity::from(['uuid' => ModuleIdentity::uuid(), 'id' => 'Sales', 'aliases' => ['Lazy']]);
+        \file_put_contents($this->root . '/modules/Pay/' . ModuleIdentity::FILE, $identity->json());
+        $this->expectException(ModuleException::class);
+        $this->manager()->discover();
     }
 
     // ---- discovery ---------------------------------------------------------
@@ -224,7 +256,7 @@ final class DiscoveryCacheTest extends TestCase
         $good = ModuleDefinition::create($this->root . '/modules/Shared', 'Shared')->toArray();
         $bad = [...$good, 'id' => 'Broken', 'assets' => 'yes'];
 
-        $this->writeCacheFile(\var_export(['roots' => $this->discovery()->roots(), 'modules' => [$good, $bad]], true));
+        $this->writeCacheFile(\var_export(['core' => ModuleDiscovery::CORE, 'roots' => $this->discovery()->roots(), 'modules' => [$good, $bad]], true));
 
         $registry = new ModuleRegistry();
 

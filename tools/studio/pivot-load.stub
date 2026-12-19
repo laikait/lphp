@@ -1,0 +1,11 @@
+            $related = $this->related(self::PIVOT);
+            $linked = $choices = [];
+            if ($related && $rows) {
+                $column = self::PIVOT['display'];
+                $choices = array_column($related->select('id', $column)->orderBy($column)->limit(500)->get(), $column, 'id');
+                $pairs = $this->connections->connection()->table('{{join}}')
+                    ->whereIn('{{owner}}', array_column($rows, 'id'))->select('{{owner}}', '{{other}}')->get();
+                foreach ($pairs as $pair) {
+                    $linked[$pair['{{owner}}']][$pair['{{other}}']] = true;
+                }
+            }

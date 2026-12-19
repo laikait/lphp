@@ -1,0 +1,11 @@
+            $stats = [];
+            if ($pageMode === 'dashboard') {
+                $stats['Records on this page'] = count($rows);
+                foreach ($pages['dashboard']['order'] ?? array_keys(self::FIELDS) as $field) {
+                    $settings = self::FIELDS[$field][4];
+                    if ($settings['list'] ?? true) {
+                        $values = array_filter(array_column($rows, $field), static fn($v) => $v !== null && $v !== '');
+                        $stats[(($settings['label'] ?? '') ?: $field) . " ($field) filled"] = count($values);
+                    }
+                }
+            }

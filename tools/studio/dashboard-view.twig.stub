@@ -1,0 +1,9 @@
+{% elseif pageMode == 'dashboard' %}
+    <dl style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+        {% for label, value in stats %}
+            <div style="padding:1rem;border:1px solid #8795a655;border-radius:10px">
+                <dt>{{ label }}</dt>
+                <dd style="margin:0;font-size:1.6rem;font-weight:600">{{ value }}</dd>
+            </div>
+        {% endfor %}
+    </dl>

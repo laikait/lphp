@@ -1,0 +1,9 @@
+<?php elseif ($pageMode === 'dashboard'): ?>
+    <dl style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+        <?php foreach ($stats as $label => $value): ?>
+            <div style="padding:1rem;border:1px solid #8795a655;border-radius:10px">
+                <dt><?= $e($label) ?></dt>
+                <dd style="margin:0;font-size:1.6rem;font-weight:600"><?= (int) $value ?></dd>
+            </div>
+        <?php endforeach ?>
+    </dl>

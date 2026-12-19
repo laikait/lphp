@@ -300,7 +300,7 @@ working around.
   message about overriding a final method. Pick another name, as `command()`
   above does.
 - **Tests that describe a fresh install.** The framework's own suite contains
-  `DefaultPagesSliceTest`, which checks that only `Shared` ships and that `/` is
+  `DefaultPagesSliceTest`, which checks that `Shared` and `Example` ship and that `/` is
   the default home page. Once `modules/` holds your modules, those tests describe
   a different application. Adapt or delete them; they are not about your module.
 - **Debug mode changes what an error looks like.** With `app.debug` left on, a

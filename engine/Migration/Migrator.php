@@ -61,7 +61,9 @@ final class Migrator
         $files = $this->framework;
 
         foreach ($this->modules->definitions() as $module) {
-            \array_push($files, ...MigrationFile::in($module));
+            // Built-in services read and write on the application's default connection.
+            $connection = $module->isEngineFeature() && $this->connections->isConfigured() ? $this->connections->defaultName() : null;
+            \array_push($files, ...MigrationFile::in($module, $connection));
         }
 
         return $files;
@@ -312,6 +314,6 @@ final class Migrator
 
     private function repository(Connection $db): MigrationRepository
     {
-        return new MigrationRepository($db, $this->table);
+        return new MigrationRepository($db, $this->table, $this->modules);
     }
 }

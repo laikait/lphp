@@ -352,6 +352,31 @@ final class ErrorHandlerTest extends TestCase
         }
     }
 
+    public function test_pcre_jit_fallback_is_left_to_php_while_other_warnings_become_exceptions(): void
+    {
+        $handler = $this->handler(false);
+        $handler->register();
+
+        try {
+            $callback = \set_error_handler(null);
+            \restore_error_handler();
+
+            self::assertNotNull($callback);
+            self::assertFalse($callback(
+                \E_WARNING,
+                'preg_replace(): Allocation of JIT memory failed, PCRE JIT will be disabled.',
+                __FILE__,
+                __LINE__,
+            ));
+
+            $this->expectException(\ErrorException::class);
+            $this->expectExceptionMessage('preg_replace(): No ending delimiter');
+            $callback(\E_WARNING, 'preg_replace(): No ending delimiter', __FILE__, __LINE__);
+        } finally {
+            $handler->unregister();
+        }
+    }
+
     /** For a caller that switched handle_errors off after Bootstrap registered. */
     public function test_unregistering_gives_php_its_handlers_back(): void
     {

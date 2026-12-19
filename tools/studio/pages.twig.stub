@@ -1,0 +1,22 @@
+{% set record = rows[0] ?? {} %}
+<nav>@OPEN_list@<a href="{{ url }}">List</a>@END_list@@OPEN_create@@CREATE_LINK@@END_create@@OPEN_dashboard@@DASH_LINK@@END_dashboard@</nav>
+<h2>{{ pageTitle }}</h2>
+{% if pageView %}
+    {{ view.render(pageView, {rows:rows, record:record, count:rows|length, page:page})|raw }}
+{% endif %}
+{% if pageMode == 'list' %}
+    @TABLE@
+    {% for entry in rows %}
+        @OPEN_detail@<a href="?screen=detail&amp;id={{ entry.id }}">View #{{ entry.id }}</a>@END_detail@
+        @OPEN_edit@@EDIT_LINK@@END_edit@
+    {% endfor %}
+{% elseif pageMode == 'detail' and record %}
+    <dl>
+        {% for key, def in fields %}
+            {% if def[4].detail ?? true %}
+                <dt>{{ def[4].label|default(key) }}</dt>
+                <dd>{{ record[key] ?? '' }}</dd>
+            {% endif %}
+        {% endfor %}
+    </dl>
+@DASH_BODY@{% endif %}

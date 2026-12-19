@@ -1,0 +1,21 @@
+                $test = static function (array $checks, string $combine) use ($data): bool {
+                    $all = $combine === 'all';
+                    $matches = $all;
+                    foreach ($checks as $check) {
+                        $column = $check['when'] ?? '';
+                        $current = (string) ($data[$column] ?? '');
+                        $matches = $column === '' || match ($check['comparison'] ?? 'is') {
+                            'is not' => $current !== $check['equals'],
+                            'above' => is_numeric($current) && $current > $check['equals'],
+                            'below' => is_numeric($current) && $current < $check['equals'],
+                            default => $current === $check['equals'],
+                        };
+                        if ($matches !== $all) {
+                            break;
+                        }
+                    }
+                    return $matches;
+                };
+                $alternative = $rule['alternative'] ?? [];
+                if ($test([$rule, ...($rule['checks'] ?? [])], $rule['combine'] ?? 'all')
+                    || (!empty($alternative['checks']) && $test($alternative['checks'], $alternative['combine'] ?? 'all'))) {

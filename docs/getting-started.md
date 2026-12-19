@@ -50,8 +50,8 @@ same folder for every command below.
 See what is there so far:
 
 ```bash
-php laika module:list    # the modules: only "Shared"
-php laika route:list     # the URLs: only "/"
+php laika module:list    # Shared and the removable Example module
+php laika route:list     # the home page, health check, file links and gallery routes
 ```
 
 ## 2. Create the module
@@ -87,7 +87,8 @@ php laika module:list
 
 ```
   ID      KIND    NAME    VERSION  ROUTES  COMMANDS  HOOKS  FILTERS  REQUIRES
-  Shared  shared  Shared  0.1.0    1       0         0      0        -
+  Shared  shared  Shared  0.1.0    3       0         0      0        -
+  Example module  Example 0.1.0    10      0         0      0        -
   Notes   module  Notes   0.1.0    0       0         0      0        Shared ^0.1
 ```
 
@@ -774,7 +775,7 @@ message, like the ones below. Console commands show the message either way.
 | `Class "App\Modules\Notes\..." not found` | A folder or file name's case does not match the namespace. | Compare each folder name with the `namespace` line, letter by letter. |
 | `Unable to find template "layout.twig"` | `templates/layout.twig` was moved or renamed. | Put it back, or extend a layout that exists. |
 | php-cs-fixer changes the `use` lines | Imports must be in alphabetical order. | Run it without `--dry-run`, or copy the files from this page as they are. |
-| `composer check` fails `DefaultPagesSliceTest` | Those tests describe a fresh install with only `Shared`, and a module of yours changes that. | Nothing is wrong with your module. An application adapts or removes the framework's tests that describe a fresh install. |
+| `composer check` fails `DefaultPagesSliceTest` | Those tests describe a fresh install with `Shared` and `Example`, and a module of yours changes that. | Nothing is wrong with your module. An application adapts or removes the framework's tests that describe a fresh install. |
 
 More symptoms and fixes are in [Troubleshooting](troubleshooting.md).
 

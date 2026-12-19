@@ -1,0 +1,28 @@
+<?php
+
+declare(strict_types=1);
+
+namespace {{ns}}\Mail;
+
+use App\Engine\Mail\Mailer;
+use App\Engine\Mail\Message;
+
+final class {{name}}
+{
+    public function __construct(private readonly Mailer $mail) {}
+
+    /** Supply opted-in recipients and their template data only. */
+    public function queue(array $recipients, int $delay = 0): array
+    {
+        if ($delay < 0 || count($recipients) > 100) throw new \InvalidArgumentException('Use batches of up to 100 recipients.');
+        $messages = [];
+        foreach ($recipients as $recipient) {
+            $email = trim($recipient['email']);
+            $messages[strtolower($email)] = Message::create()->to($email)->subject({{subject}})
+                ->view({{view}}, $recipient['data'] ?? []);
+        }
+        $ids = [];
+        foreach ($messages as $message) $ids[] = $this->mail->queue($message, null, $delay);
+        return $ids;
+    }
+}
