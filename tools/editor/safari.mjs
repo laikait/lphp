@@ -30,8 +30,21 @@ try {
             await delay(200);
         }
     }
-    const result = await send('/session',{capabilities:{alwaysMatch:{browserName:'safari'}}});
-    session = result.sessionId;
+    // A cold macOS runner can report a ready driver before Safari is ready.
+    const capabilities = {alwaysMatch:{browserName:'safari'}};
+    for (let attempt=1; ; attempt++) {
+        try {
+            const result = await send('/session',{capabilities});
+            session = result.sessionId;
+            break;
+        } catch (error) {
+            if (attempt >= 3 || !/timed out while connecting to a Safari instance/i.test(error.message)) {
+                throw error;
+            }
+            console.warn(`Safari launch timed out (attempt ${attempt}/3). Retrying session creation.`);
+            await delay(2000);
+        }
+    }
     await send('/session/'+session+'/url',{url:process.argv[2]});
 } catch (error) {
     await close();

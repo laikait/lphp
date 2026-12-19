@@ -291,7 +291,9 @@ final class DocumentationTest extends TestCase
      */
     public function test_the_version_and_the_changelog_agree(): void
     {
-        self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+$/', Application::VERSION, 'Application::VERSION is MAJOR.MINOR.PATCH');
+        $number = '(?:0|[1-9][0-9]*)';
+        $release = "/^{$number}\.{$number}\.{$number}(?:-(?:alpha|beta|rc)(?:\.{$number})?)?$/D";
+        self::assertMatchesRegularExpression($release, Application::VERSION, 'Invalid framework release version');
 
         /** @var array<string, mixed> $manifest */
         $manifest = \json_decode($this->read('composer.json'), true, 16, \JSON_THROW_ON_ERROR);
@@ -311,7 +313,7 @@ final class DocumentationTest extends TestCase
                 continue;
             }
 
-            self::assertMatchesRegularExpression('/^\d+\.\d+\.\d+$/', $version, 'a released changelog section is MAJOR.MINOR.PATCH');
+            self::assertMatchesRegularExpression($release, $version, 'Invalid changelog release version');
             self::assertMatchesRegularExpression('/^ - \d{4}-\d{2}-\d{2}$/', $rest, \sprintf('[%s] has no release date', $version));
             self::assertTrue(
                 \version_compare($version, Application::VERSION, '<='),

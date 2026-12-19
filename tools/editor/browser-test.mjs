@@ -40,7 +40,8 @@ const browser = safari ? spawn(process.execPath,[fileURLToPath(new URL('safari.m
     ['--headless','--no-remote','--profile',profile,url] :
     ['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+profile,url], {stdio:'inherit'});
 const done = once(browser,'exit');
-const timeout = setTimeout(()=>browser.kill(),45000);
+// SafariDriver can spend a full launch timeout on each session attempt.
+const timeout = setTimeout(()=>browser.kill(),safari ? 180000 : 45000);
 try {
     const [body] = await Promise.race([once(server,'result'),done.then(()=>{throw Error('Browser exited before completing checks');})]);
     console.log(body);
