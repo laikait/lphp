@@ -550,9 +550,10 @@ It creates and drops the collaboration table. Use disposable databases only.
 
 The CI Editor job scans the editor and four dialogs with axe-core, checks
 keyboard focus after Escape, and tests touch input using Pixel 7 and iPhone 13
-emulation. The Safari job runs the smoke page with Safari WebDriver on macOS.
-To repeat it on a Mac with Safari automation enabled, run
-`npm --prefix tools/editor run test:browser -- safari`.
+emulation. The Safari job opens the local smoke page directly in Safari on
+macOS and waits for the page to report its results. To repeat it on a Mac,
+run `npm --prefix tools/editor run test:browser -- safari`. Keep the Safari
+tab visible until the command finishes, then close the tab.
 
 For the S3 integration check, install the test server separately. The fixture
 starts a loopback service with a temporary bucket, verifies the stored original

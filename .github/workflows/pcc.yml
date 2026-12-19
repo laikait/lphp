@@ -125,10 +125,7 @@ jobs:
           coverage: none
       - uses: ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda
       - name: Test the shipped editor in Safari
-        run: |
-          sudo safaridriver --enable
-          open -g -a Safari
-          npm --prefix tools/editor run test:browser -- safari
+        run: npm --prefix tools/editor run test:browser -- safari
 
   Windows:
     runs-on: windows-latest

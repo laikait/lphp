@@ -1187,17 +1187,22 @@ try {
     await page.getByText('Custom widths', { exact: true }).click();
     await page.getByLabel('Breakpoint name').fill('Laptop');
     await page.getByText('Set breakpoint', { exact: true }).click();
-    await page.locator('.viewCanvas[data-device="Laptop"]').waitFor();
+    // The device label changes before the preview replaces its keyboard controls.
+    const readyCanvas = page.locator('.viewCanvas[aria-busy="false"]');
+    await page.locator('.viewCanvas[data-device="Laptop"][aria-busy="false"]').waitFor();
     await page.getByText('Remove Laptop', { exact: true }).click();
     await page.getByText('Page styles', { exact: true }).click();
-    await page.locator('.viewCanvas').getByLabel('Adjust top spacing').press('ArrowDown');
-    await page.waitForFunction(() => {
-        const style = document
-            .querySelector('.viewCanvas')
-            .shadowRoot.querySelector('[data-block="0"]').style;
-        return style.paddingTop === '1px' && !style.getPropertyPriority('padding-top');
-    });
-    const textBlock = page.locator('.viewCanvas [data-block="0"] p');
+    assert.equal(await readyCanvas.getAttribute('data-device'), 'Desktop');
+    await readyCanvas.getByLabel('Adjust top spacing').press('ArrowDown');
+    const renderedBlock = readyCanvas.locator('[data-block="0"]');
+    assert.deepEqual(
+        await renderedBlock.evaluate(({ style }) => [
+            style.paddingTop,
+            style.getPropertyPriority('padding-top'),
+        ]),
+        ['1px', '']
+    );
+    const textBlock = renderedBlock.locator('p');
     await textBlock.dblclick();
     const editable = page.locator('.viewCanvas [contenteditable]');
     await editable.press('Control+a');
@@ -1209,10 +1214,7 @@ try {
         await page.locator('.viewStudio').getByLabel('Content', { exact: true }).inputValue(),
         'Inline heading'
     );
-    await page
-        .locator('.viewCanvas[aria-busy="false"]')
-        .getByRole('button', { name: 'Resize selected layer' })
-        .press('ArrowLeft');
+    await readyCanvas.getByRole('button', { name: 'Resize selected layer' }).press('ArrowLeft');
     await page.getByText('Layer styling', { exact: true }).click();
     assert.equal(await page.getByLabel('Width %', { exact: true }).inputValue(), '95');
     await page.getByRole('button', { name: 'Preview mobile', exact: true }).click();
@@ -1225,10 +1227,7 @@ try {
     assert.equal(await page.getByLabel('Custom width (px)').inputValue(), '390');
     await page.getByRole('button', { name: 'Preview mobile', exact: true }).click();
     await page.getByLabel('Resize grid').selectOption('4 columns');
-    await page
-        .locator('.viewCanvas[aria-busy="false"]')
-        .getByRole('button', { name: 'Resize selected layer' })
-        .press('ArrowLeft');
+    await readyCanvas.getByRole('button', { name: 'Resize selected layer' }).press('ArrowLeft');
     await page.getByText('Layer styling', { exact: true }).click();
     assert.equal(await page.getByLabel('Style scope').inputValue(), 'Mobile');
     assert.equal(await page.getByLabel('Width %', { exact: true }).inputValue(), '75');

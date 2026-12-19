@@ -1,8 +1,8 @@
-import { fileURLToPath } from 'node:url';
 import { check } from './smoke.mjs';
-// Exercise the shipped bundle in a fresh browser profile, without an application or DB.
+// Exercise the shipped bundle on a loopback origin, without an application or DB.
 import { createServer } from 'node:http';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
@@ -21,6 +21,7 @@ for (const [file,type] of [['/js/laika-editor.js','text/javascript'],['/js/laika
     files.set(file, [type,readFileSync(new URL('../../public/assets'+file,import.meta.url))]);
 }
 const server = createServer((req,res) => {
+    if (safari && req.url === '/') console.log('Smoke page requested by',req.headers['user-agent']);
     if (req.url === '/result' && req.method === 'POST') {
         let body = '';
         req.on('data',chunk=>body+=chunk);
@@ -34,22 +35,43 @@ const server = createServer((req,res) => {
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const url = 'http://127.0.0.1:' + server.address().port;
-const profile = mkdtempSync(tmpdir()+'/laika-editor-');
-const browser = safari ? spawn(process.execPath,[fileURLToPath(new URL('safari.mjs', import.meta.url)),url],{stdio:'inherit'}) :
-    spawn(process.env.BROWSER_BIN || (webkit ? 'MiniBrowser' : firefox ? 'firefox' : 'google-chrome'),webkit ? ['--private',url] : firefox ?
+async function runSafari() {
+    // macOS open exits after handing off the URL. Only the page can report success.
+    if (process.platform !== 'darwin') throw Error('Native Safari requires macOS');
+    const result = once(server,'result');
+    await promisify(execFile)('/usr/bin/open',['-a','Safari',url],{timeout:15000});
+    let timeout;
+    try {
+        return await Promise.race([result,new Promise((_,reject)=>{
+            timeout = setTimeout(()=>reject(Error('Safari did not report editor results within 60 seconds')),60000);
+        })]);
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+async function runBrowser() {
+    const profile = mkdtempSync(tmpdir()+'/laika-editor-');
+    const browser = spawn(process.env.BROWSER_BIN || (webkit ? 'MiniBrowser' : firefox ? 'firefox' : 'google-chrome'),webkit ? ['--private',url] : firefox ?
     ['--headless','--no-remote','--profile',profile,url] :
     ['--headless','--no-first-run','--disable-background-networking','--user-data-dir='+profile,url], {stdio:'inherit'});
-const done = once(browser,'exit');
-// SafariDriver can spend a full launch timeout on each session attempt.
-const timeout = setTimeout(()=>browser.kill(),safari ? 180000 : 45000);
+    const done = once(browser,'exit');
+    const timeout = setTimeout(()=>browser.kill(),45000);
+    try {
+        return await Promise.race([once(server,'result'),done.then(()=>{throw Error('Browser exited before completing checks');})]);
+    } finally {
+        clearTimeout(timeout);
+        browser.kill();
+        await done;
+        rmSync(profile,{recursive:true,force:true,maxRetries:3});
+    }
+}
+
 try {
-    const [body] = await Promise.race([once(server,'result'),done.then(()=>{throw Error('Browser exited before completing checks');})]);
+    const [body] = await (safari ? runSafari() : runBrowser());
     console.log(body);
     if (JSON.parse(body).error) process.exitCode = 1;
 } finally {
-    clearTimeout(timeout);
     server.close();
-    browser.kill();
-    await done;
-    rmSync(profile,{recursive:true,force:true,maxRetries:3});
+    server.closeAllConnections();
 }
