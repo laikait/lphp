@@ -22,11 +22,18 @@ $arguments = isset($_SERVER['argv']) && is_array($_SERVER['argv']) ? $_SERVER['a
 $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
 
 if ($server === false) {
+    fwrite(STDERR, "Cannot bind SMTP fixture ($errno): $error\n");
     exit(1);
 }
 
 $name = (string) stream_socket_get_name($server, false);
-file_put_contents((string) $portFile, substr($name, strrpos($name, ':') + 1));
+$port = substr($name, strrpos($name, ':') + 1);
+$pending = $portFile . '.tmp';
+
+// The parent uses the file as a readiness signal. Publish only the complete port.
+if (file_put_contents($pending, $port) !== strlen($port) || !rename($pending, (string) $portFile)) {
+    exit(1);
+}
 
 $client = @stream_socket_accept($server, 10);
 
