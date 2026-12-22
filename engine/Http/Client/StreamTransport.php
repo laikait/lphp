@@ -42,6 +42,11 @@ final class StreamTransport implements Transport
             [$url, $options] = self::pinned($request, $request->address, $options);
         }
 
+        if ($request->tls !== null) {
+            $request->tls->assertReadable($request);
+            $options['ssl'] = [...$options['ssl'] ?? [], ...self::tls($request->tls)];
+        }
+
         $context = \stream_context_create($options);
 
         $started = \microtime(true);
@@ -74,7 +79,6 @@ final class StreamTransport implements Transport
         return ClientResponse::fromHeaderLines($lines, $body, $request->method, $request->url);
     }
 
-    /** PHP's warning without the "fopen(<url>):" prefix, which would repeat the query string. */
     /**
      * The URL with its host replaced by $address, and the options that keep
      * the original host on the wire.
@@ -100,6 +104,37 @@ final class StreamTransport implements Transport
         return [$url, $options];
     }
 
+    /**
+     * The ssl context options for a client certificate and a CA bundle.
+     * verify_peer is stated rather than left to PHP's default, so that no
+     * php.ini can turn verification off for a request that asked for mTLS.
+     *
+     * @return array<string, mixed>
+     */
+    private static function tls(TlsOptions $tls): array
+    {
+        $ssl = ['verify_peer' => true, 'verify_peer_name' => true];
+
+        if ($tls->certificate !== null) {
+            $ssl['local_cert'] = $tls->certificate;
+        }
+
+        if ($tls->key !== null) {
+            $ssl['local_pk'] = $tls->key;
+        }
+
+        if ($tls->passphrase() !== null) {
+            $ssl['passphrase'] = $tls->passphrase();
+        }
+
+        if ($tls->caBundle !== null) {
+            $ssl['cafile'] = $tls->caBundle;
+        }
+
+        return $ssl;
+    }
+
+    /** PHP's warning without the "fopen(<url>):" prefix, which would repeat the query string. */
     private static function reason(string $message): string
     {
         $message = (string) \preg_replace('/^fopen\([^)]*\):\s*/', '', $message);

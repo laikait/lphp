@@ -238,6 +238,8 @@ namespace beats a shorter one.
 | `App\Engine\Scheduler\SchedulerException` | Stable | |
 | `App\Engine\Schema\*` | Stable | |
 | `App\Engine\Security\*` | Internal | |
+| `App\Engine\Security\ClientCertificate` | Stable | |
+| `App\Engine\Security\ClientCertificates` | Stable | `of()`, `allows()`; the `mtls` route meta |
 | `App\Engine\Security\CounterStore` | Stable | a conformance suite defines it |
 | `App\Engine\Security\Csrf` | Stable | `token()`, for forms |
 | `App\Engine\Security\Encrypter` | Stable | `encrypt()`, `decrypt()`; the `v1.` token format is persisted, so a release must decrypt what the previous one wrote |

@@ -84,6 +84,8 @@ A real environment variable beats the same name in `.env`.
 | `SESSION_COOKIE_SECURE` | `session.cookie.secure` | unset (follow the request) | Require HTTPS for the session cookie. |
 | `SECURITY_COUNTERS` | `security.counters` | file | file, database, redis, or memory (tests). |
 | `SECURITY_COUNTERS_CONNECTION` | `security.counters_connection` | empty (default connection) | Connection for SQL counters. |
+| `MTLS_CERTIFICATE_HEADER` | `security.mtls.certificate_header` | empty (server variables only) | Header a trusted proxy puts the client certificate in. |
+| `MTLS_VERIFY_HEADER` | `security.mtls.verify_header` | X-Client-Verify | Header a trusted proxy puts `SUCCESS` in; empty when it forwards verified certificates only. |
 | `SCHEDULER_LOCK` | `scheduler.lock` | file | file, database, redis, or memory (tests). |
 | `SCHEDULER_LOCK_CONNECTION` | `scheduler.lock_connection` | empty (default connection) | Connection for SQL scheduler locks and claims. |
 | `SCHEDULER_TIMEZONE` | `scheduler.timezone` | unset (APP_TIMEZONE) | Clock scheduled tasks are read against. |
@@ -238,6 +240,9 @@ See [Storage](storage.md).
 | `security.counters` | `'file'` | `SECURITY_COUNTERS` |
 | `security.counters_connection` | `null` | `SECURITY_COUNTERS_CONNECTION` |
 | `security.max_request_bytes` | `8388608` | `MAX_REQUEST_BYTES` |
+| `security.mtls.certificate_header` | `''` (server variables only) | `MTLS_CERTIFICATE_HEADER` |
+| `security.mtls.verify_header` | `'X-Client-Verify'` | `MTLS_VERIFY_HEADER` |
+| `security.mtls.allow` | `[]` | — |
 | `security.headers.csp` | `null` (the default policy on HTML pages while debug is off; `''` for none) | — |
 | `security.headers.hsts_days` | `0` | — |
 | `security.headers.hsts_subdomains` | `false` | — |

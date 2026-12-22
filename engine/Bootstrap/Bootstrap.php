@@ -162,6 +162,7 @@ use App\Engine\Scheduler\Locks\RedisLock;
 use App\Engine\Scheduler\ScheduleLock;
 use App\Engine\Scheduler\Scheduler;
 use App\Engine\Scheduler\ScheduleRegistry;
+use App\Engine\Security\ClientCertificates;
 use App\Engine\Security\Counters\DatabaseStore as CounterDatabaseStore;
 use App\Engine\Security\Counters\FileStore as CounterFileStore;
 use App\Engine\Security\Counters\MemoryStore as CounterMemoryStore;
@@ -751,7 +752,14 @@ final class Bootstrap
             self::stringList($settings->get('security.trusted_hosts')),
         );
         $signedUrls = new SignedUrl($signer);
-        $guard = new Guard($csrf, $limiter, $limits, $settings->bool('security.csrf.enabled', true), $signedUrls);
+        /** @var mixed $allow */
+        $allow = $settings->get('security.mtls.allow');
+        $certificates = new ClientCertificates(
+            \is_array($allow) ? $allow : [],
+            $settings->string('security.mtls.certificate_header') ?? '',
+            $settings->string('security.mtls.verify_header') ?? 'X-Client-Verify',
+        );
+        $guard = new Guard($csrf, $limiter, $limits, $settings->bool('security.csrf.enabled', true), $signedUrls, $certificates);
 
         $container->instance(Signer::class, $signer);
         $container->singleton(Encrypter::class, static fn(): Encrypter => Encrypter::fromEnvironment(
@@ -764,6 +772,7 @@ final class Bootstrap
         $container->instance(RequestLimits::class, $limits);
         $container->instance(Guard::class, $guard);
         $container->instance(SignedUrl::class, $signedUrls);
+        $container->instance(ClientCertificates::class, $certificates);
         $container->singleton(Webhooks::class, static function (Container $container) use ($settings, $basePath): Webhooks {
             /** @var mixed $sources */
             $sources = $settings->get('security.webhooks');
@@ -2442,6 +2451,21 @@ final class Bootstrap
                 // refused with 400. Empty accepts any, which lets a client
                 // choose the host in every link and email built from the request.
                 'trusted_hosts' => [],
+                // Mutual TLS on the way in. A route asks with meta(['mtls' =>
+                // true]) for any certificate the TLS layer verified, or with
+                // the name of a list here. See Security\ClientCertificates.
+                'mtls' => [
+                    // The header a proxy in http.trusted_proxies puts the
+                    // client's certificate in, URL-encoded PEM or base64 DER.
+                    // Empty reads server variables (SSL_CLIENT_*) only.
+                    'certificate_header' => Env::string('MTLS_CERTIFICATE_HEADER', ''),
+                    // The header that proxy puts "SUCCESS" in. Empty when the
+                    // proxy forwards only certificates it verified.
+                    'verify_header' => Env::string('MTLS_VERIFY_HEADER', 'X-Client-Verify'),
+                    // ['partners' => ['fingerprints' => ['<sha256 hex>'],
+                    // 'common_names' => ['billing.partner.example']]]
+                    'allow' => [],
+                ],
                 // Webhooks received, by name: ['format' => 'stripe', 'secret' =>
                 // …]. See Security\Webhooks for the formats and their options.
                 'webhooks' => [],

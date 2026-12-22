@@ -40,6 +40,11 @@ use App\Engine\Network\IpAddress;
  * is private, loopback, link-local or reserved, so a user cannot point this
  * server at its own database or a cloud metadata endpoint.
  *
+ * **withClientCertificate() is mutual TLS**: the certificate is presented to a
+ * service that asks for one, and withCaBundle() trusts a private CA for that
+ * service instead of the system's. Both stay on a redirect to the same origin
+ * and are dropped on a redirect anywhere else. See TlsOptions.
+ *
  * Extension points: the http.client.request filter receives each ClientRequest
  * before it is sent, and the http.client.sent hook announces method, host,
  * status and milliseconds afterwards. Neither is given the query string or a
@@ -75,6 +80,7 @@ final class Client
         private readonly ?\Closure $sleep = null,
         private readonly ?\Closure $resolve = null,
         private readonly bool $followRedirects = true,
+        private readonly ?TlsOptions $tls = null,
     ) {}
 
     // ---- configuring -------------------------------------------------------
@@ -141,6 +147,24 @@ final class Client
     public function withoutRedirects(): self
     {
         return $this->with(followRedirects: false);
+    }
+
+    /**
+     * Present a client certificate: mutual TLS.
+     *
+     * @param string  $certificate path to the PEM certificate; the key may be in the same file
+     * @param ?string $key         path to the PEM private key, when it is a file of its own
+     * @param ?string $passphrase  for an encrypted key
+     */
+    public function withClientCertificate(string $certificate, ?string $key = null, #[\SensitiveParameter] ?string $passphrase = null): self
+    {
+        return $this->with(tls: ($this->tls ?? new TlsOptions())->withCertificate($certificate, $key, $passphrase));
+    }
+
+    /** Trust the CAs in this PEM file, instead of the system's, to verify the server. */
+    public function withCaBundle(string $path): self
+    {
+        return $this->with(tls: ($this->tls ?? new TlsOptions())->withCaBundle($path));
     }
 
     // ---- sending -----------------------------------------------------------
@@ -263,7 +287,7 @@ final class Client
             $headers = self::setDefault($headers, 'Content-Length', (string) \strlen($content));
         }
 
-        return new ClientRequest($method, $url, $headers, $content, $this->timeout);
+        return new ClientRequest($method, $url, $headers, $content, $this->timeout, null, $this->tls);
     }
 
     private function follow(ClientRequest $request): ClientResponse
@@ -302,6 +326,9 @@ final class Client
 
                 // Only forward headers that carry ordinary content preferences.
                 // Applications may put credentials in headers with custom names.
+                // The TLS settings stay behind too: the certificate identifies
+                // this application to the service it was configured for, and
+                // a CA bundle trusted for one origin says nothing about another.
                 $request = new ClientRequest(
                     $request->method,
                     $request->url,
@@ -500,6 +527,7 @@ final class Client
         ?bool $retryAlways = null,
         ?bool $publicOnly = null,
         ?bool $followRedirects = null,
+        ?TlsOptions $tls = null,
     ): self {
         return new self(
             $this->transport,
@@ -516,6 +544,7 @@ final class Client
             $this->sleep,
             $this->resolve,
             $followRedirects ?? $this->followRedirects,
+            $tls ?? $this->tls,
         );
     }
 }

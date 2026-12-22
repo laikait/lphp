@@ -14,6 +14,10 @@ namespace App\Engine\Http\Client;
  * looking the host up again: Client::publicOnly() checked that address, and a
  * second lookup is where DNS rebinding hands back a private one. A new URL
  * drops it, because a new host has not been checked.
+ *
+ * $tls, when set, is the client certificate and CA bundle the transport uses
+ * for this request. Client keeps it across a same-origin redirect and drops it
+ * on a redirect to another origin, with the headers it drops there.
  */
 final class ClientRequest
 {
@@ -27,6 +31,7 @@ final class ClientRequest
         public readonly string $body = '',
         public readonly float $timeout = 30.0,
         public readonly ?string $address = null,
+        public readonly ?TlsOptions $tls = null,
     ) {}
 
     public function header(string $name): ?string
@@ -45,18 +50,18 @@ final class ClientRequest
         $headers = \array_filter($this->headers, static fn(string $key): bool => \strcasecmp($key, $name) !== 0, \ARRAY_FILTER_USE_KEY);
         $headers[$name] = $value;
 
-        return new self($this->method, $this->url, $headers, $this->body, $this->timeout, $this->address);
+        return new self($this->method, $this->url, $headers, $this->body, $this->timeout, $this->address, $this->tls);
     }
 
     public function withUrl(string $url): self
     {
-        return new self($this->method, $url, $this->headers, $this->body, $this->timeout);
+        return new self($this->method, $url, $this->headers, $this->body, $this->timeout, null, $this->tls);
     }
 
     /** The same request, connecting to $address -- already checked -- rather than resolving its host. */
     public function withAddress(?string $address): self
     {
-        return new self($this->method, $this->url, $this->headers, $this->body, $this->timeout, $address);
+        return new self($this->method, $this->url, $this->headers, $this->body, $this->timeout, $address, $this->tls);
     }
 
     /** The same request as a GET with no body -- what a 301, 302 or 303 turns a POST into. */
@@ -68,7 +73,13 @@ final class ClientRequest
             \ARRAY_FILTER_USE_KEY,
         );
 
-        return new self('GET', $this->url, $headers, '', $this->timeout, $this->address);
+        return new self('GET', $this->url, $headers, '', $this->timeout, $this->address, $this->tls);
+    }
+
+    /** The same request with other TLS settings; null for PHP's defaults. */
+    public function withTls(?TlsOptions $tls): self
+    {
+        return new self($this->method, $this->url, $this->headers, $this->body, $this->timeout, $this->address, $tls);
     }
 
     public function host(): string

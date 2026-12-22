@@ -55,6 +55,11 @@ final class CurlTransport implements Transport
             \curl_setopt($handle, \CURLOPT_RESOLVE, [$request->host() . ':' . $request->port() . ':' . $address]);
         }
 
+        if ($request->tls !== null) {
+            $request->tls->assertReadable($request);
+            self::applyTls($handle, $request->tls);
+        }
+
         if ($request->method === 'HEAD') {
             \curl_setopt($handle, \CURLOPT_NOBODY, true);
         } elseif ($request->body !== '') {
@@ -75,5 +80,26 @@ final class CurlTransport implements Transport
 
         /** @var list<string> $lines */
         return ClientResponse::fromHeaderLines($lines, $body, $request->method, $request->url);
+    }
+
+    private static function applyTls(\CurlHandle $handle, TlsOptions $tls): void
+    {
+        if ($tls->certificate !== null) {
+            \curl_setopt($handle, \CURLOPT_SSLCERT, $tls->certificate);
+            \curl_setopt($handle, \CURLOPT_SSLCERTTYPE, 'PEM');
+        }
+
+        if ($tls->key !== null) {
+            \curl_setopt($handle, \CURLOPT_SSLKEY, $tls->key);
+            \curl_setopt($handle, \CURLOPT_SSLKEYTYPE, 'PEM');
+        }
+
+        if ($tls->passphrase() !== null) {
+            \curl_setopt($handle, \CURLOPT_KEYPASSWD, $tls->passphrase());
+        }
+
+        if ($tls->caBundle !== null) {
+            \curl_setopt($handle, \CURLOPT_CAINFO, $tls->caBundle);
+        }
     }
 }

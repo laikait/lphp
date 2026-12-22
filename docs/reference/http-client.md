@@ -60,6 +60,42 @@ Cross-origin redirects forward only `Accept`, `Accept-Encoding`,
 request body, the client refuses it. Use `withoutRedirects()` to refuse every
 redirect. The engine uses it for OAuth token exchange.
 
+## Client certificates (mutual TLS)
+
+A service that authenticates its callers by certificate asks for one during the
+TLS handshake. Give the client the certificate and key files:
+
+```php
+$orders = $this->http
+    ->withClientCertificate('/etc/lphp/tls/client.pem', '/etc/lphp/tls/client.key')
+    ->withCaBundle('/etc/lphp/tls/partner-ca.pem')     // when the service's CA is private
+    ->post('https://partner.example/api/orders', $order)
+    ->throw();
+```
+
+- **Paths, not PEM text.** Both transports read the files themselves. The key
+  may be in the certificate file, in which case leave the second argument out.
+  An encrypted key takes its passphrase as the third argument. The passphrase
+  is hidden from `var_dump()` and stack traces.
+- **A missing or unreadable file is reported before connecting**, by name. The
+  TLS library's own error for it is a handshake failure that names neither the
+  file nor the setting.
+- **The server is still verified.** `withCaBundle()` replaces the system's CAs
+  for this client. There is no option to turn verification off.
+- **Redirects:** the certificate and the CA bundle stay on a redirect to the
+  same origin and are dropped on a redirect to any other origin, the same as
+  credentials in headers.
+
+Keep the paths in the environment rather than in code, so that each deployment
+can use its own certificate:
+
+```php
+$this->http->withClientCertificate((string) Env::string('PARTNER_TLS_CERT'), Env::string('PARTNER_TLS_KEY'));
+```
+
+An empty path is refused with `InvalidArgumentException`, rather than read as
+"no certificate", so an unset variable fails at the line that used it.
+
 ## Retries
 
 ```php
@@ -140,3 +176,7 @@ The hook is never given the query string or a header value.
 | "did not answer within … seconds" | the timeout | `->timeout(…)`, or `->retry(…)` |
 | A 403 or 407 from a proxy | an egress proxy in front of the machine | Its configuration, not the client's |
 | A POST is not retried | deliberate | `retry(…, always: true)` if sending it twice is safe |
+| "is not a readable file" | a client certificate, key or CA bundle path is wrong, or PHP cannot read it | Fix the path or the file's permissions |
+| "Connection reset by peer", "alert unknown ca" or "handshake failure" with a client certificate | the service does not accept the certificate: it is missing, signed by a CA the service does not trust, or expired | Ask the service which CA it trusts; check the certificate with `openssl x509 -in client.pem -noout -subject -issuer -dates` |
+| "unable to set private key file" | the key does not match the certificate, or the passphrase is wrong | Check the passphrase, and that the key belongs to the certificate |
+| "self-signed certificate in certificate chain" | the service's own certificate is from a private CA | `withCaBundle()` with that CA |

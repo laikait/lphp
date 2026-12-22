@@ -2551,6 +2551,8 @@ final class ArchitectureTest extends TestCase
     public function test_the_security_layer_holds_infrastructure_only(): void
     {
         $infrastructure = [
+            'engine/Security/ClientCertificate.php',
+            'engine/Security/ClientCertificates.php',
             'engine/Security/Counter.php',
             'engine/Security/CounterStore.php',
             'engine/Security/Counters/DatabaseStore.php',

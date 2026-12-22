@@ -13,6 +13,15 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- **Mutual TLS.** `Client::withClientCertificate()` presents a client
+  certificate to a service that asks for one, and `withCaBundle()` trusts a
+  private CA for it. On the way in, `meta(['mtls' => true])` on a route
+  requires a client certificate that nginx, Apache or a trusted proxy
+  verified, and `meta(['mtls' => 'partners'])` also requires it to be on an
+  allow-list in `security.mtls.allow`, by SHA-256 fingerprint or common name.
+  `ClientCertificates::of($request)` tells a handler who called.
+  [Mutual TLS](docs/reference/security.md#mutual-tls) and
+  [Client certificates](docs/reference/http-client.md#client-certificates-mutual-tls)
 - **Prometheus metrics.** `METRICS_ENABLED=true` serves `GET /metrics`, behind
   a bearer token, with request counts and durations by route pattern, job
   outcomes and durations, and queue depth. Modules declare their own counters,

@@ -168,6 +168,73 @@ final class ClientTest extends TestCase
         self::assertSame('application/json', $this->sent(1)->header('Accept'));
     }
 
+    // ---- mutual TLS -----------------------------------------------------------
+
+    public function test_the_tls_settings_go_with_the_request(): void
+    {
+        $this->fake->push(200);
+
+        $this->client()->withClientCertificate('/etc/tls/client.pem', '/etc/tls/client.key', 'pass')
+            ->withCaBundle('/etc/tls/ca.pem')
+            ->get('https://partner.example/orders');
+
+        $tls = $this->sent()->tls;
+        self::assertNotNull($tls);
+        self::assertSame('/etc/tls/client.pem', $tls->certificate);
+        self::assertSame('/etc/tls/client.key', $tls->key);
+        self::assertSame('pass', $tls->passphrase());
+        self::assertSame('/etc/tls/ca.pem', $tls->caBundle);
+    }
+
+    public function test_a_client_without_tls_settings_sends_none(): void
+    {
+        $this->fake->push(200);
+
+        $this->client()->get('https://api.example.com/');
+
+        self::assertNull($this->sent()->tls);
+    }
+
+    public function test_configuring_tls_does_not_change_the_original_client(): void
+    {
+        $this->fake->push(200);
+        $plain = $this->client();
+        $plain->withClientCertificate('/etc/tls/client.pem');
+
+        $plain->get('https://api.example.com/');
+
+        self::assertNull($this->sent()->tls);
+    }
+
+    public function test_the_certificate_follows_a_redirect_to_the_same_origin_only(): void
+    {
+        $this->fake->push(302, '', ['Location' => '/v2/orders'])
+            ->push(302, '', ['Location' => 'https://elsewhere.example/orders'])
+            ->push(200);
+
+        $this->client()->withClientCertificate('/etc/tls/client.pem')->withCaBundle('/etc/tls/ca.pem')
+            ->get('https://partner.example/orders');
+
+        self::assertSame('/etc/tls/client.pem', $this->sent(1)->tls?->certificate);
+        self::assertNull($this->sent(2)->tls);
+    }
+
+    public function test_the_passphrase_is_not_dumped(): void
+    {
+        $client = $this->client()->withClientCertificate('/etc/tls/client.pem', '/etc/tls/client.key', 'fixture-passphrase');
+        $this->fake->push(200);
+        $client->get('https://partner.example/');
+
+        self::assertStringNotContainsString('fixture-passphrase', \print_r($this->sent()->tls, true));
+    }
+
+    public function test_an_empty_certificate_path_is_refused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        $this->client()->withClientCertificate('');
+    }
+
     public function test_a_cross_origin_redirect_cannot_forward_a_body(): void
     {
         foreach ([307, 308] as $status) {

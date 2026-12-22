@@ -29,6 +29,11 @@ final class SecurityException extends FrameworkException
         ));
     }
 
+    public static function mtlsConfig(string $why): self
+    {
+        return new self(\sprintf('Mutual TLS is misconfigured: %s. See docs/reference/security.md, "Mutual TLS".', $why));
+    }
+
     public static function keyNotSet(): self
     {
         return new self(
