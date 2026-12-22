@@ -14,7 +14,16 @@ declare(strict_types=1);
  * what a real server does.
  */
 
-[, $address, $certificate, $key, $ca] = $argv;
+// $_SERVER['argv'] rather than $argv: the global is not defined in every SAPI
+// and configuration, and static analysis treats it as possibly missing.
+$arguments = $_SERVER['argv'] ?? null;
+
+if (!is_array($arguments) || count($arguments) !== 5 || array_filter($arguments, is_string(...)) !== $arguments) {
+    fwrite(STDERR, "usage: php tls-server.php <host:port> <server.pem> <server.key> <client-ca.pem>\n");
+    exit(2);
+}
+
+[, $address, $certificate, $key, $ca] = array_values($arguments);
 
 $context = stream_context_create(['ssl' => [
     'local_cert' => $certificate,
