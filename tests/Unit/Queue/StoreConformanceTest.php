@@ -43,6 +43,9 @@ final class StoreConformanceTest extends TestCase
     /** @var list<Connection> */
     private static array $connections = [];
 
+    /** @var list<RedisConnection> */
+    private static array $redis = [];
+
     protected function setUp(): void
     {
         if ($this->dataName() === 'redis' && !\getenv('LPHP_TEST_REDIS_URL')) {
@@ -83,6 +86,22 @@ final class StoreConformanceTest extends TestCase
         }
 
         self::$connections = [];
+
+        // Queue keys never expire, so each run would otherwise leave its jobs
+        // behind in the test Redis. Only reached when a run was pointed at one.
+        if (\getenv('LPHP_TEST_REDIS_URL')) {
+            foreach (self::$redis as $redis) {
+                try {
+                    foreach ($redis->keys($redis->key('')) as $key) {
+                        $redis->command(['DEL', $key]);
+                    }
+                } catch (\RuntimeException) {
+                    // Nothing was written if Redis could not be reached.
+                }
+            }
+        }
+
+        self::$redis = [];
     }
 
     /** @return array<string, array{\Closure(): QueueStore}> */
@@ -97,9 +116,15 @@ final class StoreConformanceTest extends TestCase
                 return new FileStore($directory);
             }],
             // Its own prefix per test, so no two runs and no real deployment share keys.
-            'redis' => [static fn(): QueueStore => new RedisStore(
-                new RedisConnection(\getenv('LPHP_TEST_REDIS_URL') ?: 'redis://127.0.0.1:6379', 'lphp-contract-' . \bin2hex(\random_bytes(12))),
-            )],
+            'redis' => [static function (): QueueStore {
+                $redis = new RedisConnection(
+                    \getenv('LPHP_TEST_REDIS_URL') ?: 'redis://127.0.0.1:6379',
+                    'lphp-contract-' . \bin2hex(\random_bytes(12)),
+                );
+                self::$redis[] = $redis;
+
+                return new RedisStore($redis);
+            }],
             ...self::databaseStores(),
         ];
     }

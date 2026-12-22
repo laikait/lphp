@@ -139,8 +139,8 @@ use App\Engine\Queue\QueueStore;
 use App\Engine\Queue\QueueTableMigration;
 use App\Engine\Queue\Stores\DatabaseStore as QueueDatabaseStore;
 use App\Engine\Queue\Stores\FileStore as QueueFileStore;
-use App\Engine\Queue\Stores\RedisStore as QueueRedisStore;
 use App\Engine\Queue\Stores\MemoryStore;
+use App\Engine\Queue\Stores\RedisStore as QueueRedisStore;
 use App\Engine\Queue\Stores\SyncStore;
 use App\Engine\Queue\Worker;
 use App\Engine\Routing\AppUrl;
@@ -606,6 +606,15 @@ final class Bootstrap
         // stage. A no-op with profiling off.
         $profiler->instrument($tracer, $hooks, $filters, $modules);
 
+        // One Redis connection for every store that can use it: the queue,
+        // counters and scheduler locks. Bound before the queue, which is built
+        // eagerly just below and resolves it when QUEUE_STORE is redis. Lazy,
+        // so nothing connects until a store sends its first command.
+        $container->singleton(RedisConnection::class, static fn(): RedisConnection => new RedisConnection(
+            $settings->string('redis.url') ?? '',
+            $settings->string('redis.prefix', 'lphp') ?? 'lphp',
+        ));
+
         // The queue. Its runner needs the container, and the sync store needs
         // the runner, so this is built here rather than resolved lazily -- and
         // the store is chosen exactly the way the cache's and the log's are,
@@ -637,10 +646,6 @@ final class Bootstrap
         // The scheduler. It is built after the queue because a scheduled job is
         // pushed rather than run, and after the console because a scheduled
         // command is dispatched through the same registry a person types at.
-        $container->singleton(RedisConnection::class, static fn(): RedisConnection => new RedisConnection(
-            $settings->string('redis.url') ?? '',
-            $settings->string('redis.prefix', 'lphp') ?? 'lphp',
-        ));
         $lock = self::scheduleLock($settings, $basePath, $container);
 
         $container->instance(ScheduleLock::class, $lock);
