@@ -1587,6 +1587,7 @@ final class ArchitectureTest extends TestCase
             'engine/Cli/Commands/LocalizationImportCommand.php',
             'engine/Cli/Commands/LogStatusCommand.php',
             'engine/Cli/Commands/McpListCommand.php',
+            'engine/Cli/Commands/MetricsCommand.php',
             'engine/Cli/Commands/McpStdioCommand.php',
             'engine/Cli/Commands/MigrateCommand.php',
             'engine/Cli/Commands/MigrateRollbackCommand.php',
@@ -1803,6 +1804,8 @@ final class ArchitectureTest extends TestCase
             // An interface to capabilities modules register, not a way to run code.
             'mcp:list',
             'mcp:stdio',
+            // Prints metrics, or resets their store; never code.
+            'metrics',
             // Run generated and hand-written migrations.
             'migrate',
             'migrate:status',
@@ -2362,10 +2365,12 @@ final class ArchitectureTest extends TestCase
             'engine/Queue/QueueReservationMigration.php',
             'engine/Queue/QueueStore.php',
             'engine/Queue/QueueTableMigration.php',
+            'engine/Queue/QueueTraceMigration.php',
             'engine/Queue/QueuedJob.php',
             'engine/Queue/Stores/DatabaseStore.php',
             'engine/Queue/Stores/FileStore.php',
             'engine/Queue/Stores/MemoryStore.php',
+            'engine/Queue/Stores/RedisStore.php',
             'engine/Queue/Stores/SyncStore.php',
             'engine/Queue/Worker.php',
             'engine/Queue/WorkerOptions.php',
@@ -2527,6 +2532,17 @@ final class ArchitectureTest extends TestCase
         $this->assertOutsideTheDocumentRoot($this->basePath('system/Queue'), 'The file queue store');
     }
 
+    /**
+     * Metrics are read through GET /metrics, behind a token, and nowhere else.
+     *
+     * The file names every route and how often each one fails; served as a
+     * static file it would skip the token entirely.
+     */
+    public function test_the_metrics_directory_is_outside_the_document_root(): void
+    {
+        $this->assertOutsideTheDocumentRoot($this->basePath('system/Metrics'), 'The file metrics store');
+    }
+
     // ---- security -----------------------------------------------------------------
 
     /**
@@ -2535,6 +2551,8 @@ final class ArchitectureTest extends TestCase
     public function test_the_security_layer_holds_infrastructure_only(): void
     {
         $infrastructure = [
+            'engine/Security/ClientCertificate.php',
+            'engine/Security/ClientCertificates.php',
             'engine/Security/Counter.php',
             'engine/Security/CounterStore.php',
             'engine/Security/Counters/DatabaseStore.php',
@@ -4003,7 +4021,9 @@ final class ArchitectureTest extends TestCase
                 continue;
             }
 
-            if (\preg_match('/public function observe\(/', $this->codeWithoutComments($path)) === 1) {
+            // A seam takes an observer closure; Metrics::observe(), which records
+            // a histogram sample, is not one.
+            if (\preg_match('/public function observe\(\?\\\\Closure /', $this->codeWithoutComments($path)) === 1) {
                 $seams[] = \basename($relative, '.php');
             }
         }

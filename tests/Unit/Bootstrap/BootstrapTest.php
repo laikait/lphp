@@ -201,10 +201,17 @@ final class BootstrapTest extends TestCase
             'security.counters_connection',
             'security.csrf.enabled',
             'security.max_request_bytes',
+            'security.mtls.certificate_header',
+            'security.mtls.verify_header',
+            'security.mtls.allow',
             'security.headers.csp',
             'scheduler.lock',
             'scheduler.lock_connection',
             'scheduler.lock_ttl',
+            'metrics.enabled',
+            'metrics.token',
+            'metrics.store',
+            'metrics.buckets',
             'redis.url',
             'redis.prefix',
             'auth.password.options',
@@ -266,7 +273,7 @@ final class BootstrapTest extends TestCase
         self::assertSame(
             [
                 'app', 'http', 'mail', 'database', 'assets', 'storage', 'cache', 'outbox', 'workflows', 'queue', 'security', 'auth', 'session',
-                'redis', 'scheduler', 'system', 'mcp', 'openapi', 'logging', 'observability', 'localization', 'templates', 'modules', 'features',
+                'metrics', 'redis', 'scheduler', 'system', 'mcp', 'openapi', 'logging', 'observability', 'localization', 'templates', 'modules', 'features',
             ],
             \array_keys($config->all()),
         );

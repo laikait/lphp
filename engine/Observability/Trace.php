@@ -18,11 +18,19 @@ namespace App\Engine\Observability;
  * The clock and the memory reading are taken when the trace begins, so that
  * elapsed time and memory growth are properties of the unit of work rather than
  * of whoever asks.
+ *
+ * Each trace is also one span of a W3C trace: $context holds its trace id and
+ * span id, and $parentSpanId the span it was started from, if any -- the
+ * request that ran a job, or another service that sent a traceparent. See
+ * TraceContext.
  */
 final class Trace
 {
     /** What an id from outside must look like before it is believed. */
     public const ID_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/';
+
+    /** This unit of work as a span of a W3C trace. */
+    public readonly TraceContext $context;
 
     public function __construct(
         public readonly TraceKind $kind,
@@ -33,19 +41,29 @@ final class Trace
         public readonly int $startedAt = 0,
         /** memory_get_usage() when the trace began. */
         public readonly int $startedMemory = 0,
-    ) {}
+        ?TraceContext $context = null,
+        /** The W3C span this one was started from, here or in another service. */
+        public readonly ?string $parentSpanId = null,
+    ) {
+        $this->context = $context ?? TraceContext::fresh();
+    }
 
     /**
      * Begin one now.
      *
      * A correlation id that is not given, or not usable, becomes this trace's
      * own id: a unit of work nothing started is the start of its own chain.
+     *
+     * Given the W3C context of the span it was started from, this becomes a
+     * child of it -- the same trace id, a span id of its own. Without one it
+     * starts a new W3C trace.
      */
     public static function begin(
         TraceKind $kind,
         ?string $correlationId = null,
         ?string $id = null,
         ?string $parentId = null,
+        ?TraceContext $parentContext = null,
     ): self {
         $id = $id !== null && self::isValidId($id) ? $id : self::generateId();
 
@@ -56,6 +74,8 @@ final class Trace
             $parentId,
             \hrtime(true),
             \memory_get_usage(),
+            $parentContext?->child() ?? TraceContext::fresh(),
+            $parentContext?->spanId,
         );
     }
 
@@ -109,10 +129,19 @@ final class Trace
         return $this->parentId === null;
     }
 
+    /** The traceparent header for a call made from inside this unit of work. */
+    public function traceparent(): string
+    {
+        return $this->context->header();
+    }
+
     /**
      * The fields a log record carries.
      *
-     * @return array{trace: string, request_id: string, correlation_id: string}
+     * trace_id and span_id are the W3C ones, under the names OpenTelemetry's log
+     * data model uses, so a log line can be found from a trace and back.
+     *
+     * @return array{trace: string, request_id: string, correlation_id: string, trace_id: string, span_id: string}
      */
     public function toLogContext(): array
     {
@@ -120,6 +149,8 @@ final class Trace
             'trace' => $this->kind->value,
             'request_id' => $this->id,
             'correlation_id' => $this->correlationId,
+            'trace_id' => $this->context->traceId,
+            'span_id' => $this->context->spanId,
         ];
     }
 }

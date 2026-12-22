@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Feature;
 
+use App\Engine\Cache\RedisConnection;
 use App\Engine\Cli\CommandDispatcher;
 use App\Engine\Cli\CommandRegistry;
 use App\Engine\Cli\ConsoleKernel;
@@ -19,6 +20,7 @@ use App\Engine\Queue\Queue;
 use App\Engine\Queue\QueuedJob;
 use App\Engine\Queue\Stores\FileStore;
 use App\Engine\Queue\Stores\MemoryStore;
+use App\Engine\Queue\Stores\RedisStore;
 use App\Engine\Queue\Stores\SyncStore;
 use App\Engine\Queue\Worker;
 use App\Engine\Queue\WorkerOptions;
@@ -360,6 +362,61 @@ final class QueueSliceTest extends TestCase
         self::assertSame(ConsoleKernel::SUCCESS, $retried);
         self::assertSame(1, $queue->pending());
         self::assertSame([], $queue->failed());
+    }
+
+    // ---- redis, end to end -----------------------------------------------------------
+
+    /**
+     * Two applications over one Redis prefix: the request side queues, the
+     * worker side runs and fails, and a retry puts the failure back. This is
+     * the wiring the conformance suite cannot see -- QUEUE_STORE=redis reaching
+     * RedisStore through the shared REDIS_URL and REDIS_PREFIX.
+     */
+    public function test_the_redis_store_is_shared_between_applications(): void
+    {
+        $url = \getenv('LPHP_TEST_REDIS_URL');
+        if (!\is_string($url) || $url === '') {
+            self::markTestSkipped('Set LPHP_TEST_REDIS_URL to run the Redis queue integration test.');
+        }
+
+        $prefix = 'lphp-queue-slice-' . \bin2hex(\random_bytes(8));
+        $config = [
+            'queue' => ['store' => 'redis', 'backoff' => ['base' => 0]],
+            'redis' => ['url' => $url, 'prefix' => $prefix],
+        ];
+
+        try {
+            $web = $this->app($config);
+            $queue = $web->container()->get(Queue::class);
+
+            self::assertInstanceOf(RedisStore::class, $queue->store());
+
+            $queue->push(new RecordingJob('over redis'));
+            $queue->push(new FailingJob('redis failure'));
+
+            self::assertSame([], RecordingJob::$ran, 'nothing ran in the dispatching application');
+            self::assertSame(2, $queue->pending());
+
+            $worker = $this->app($config);
+            $worker->container()->get(Worker::class)->run(new WorkerOptions(tries: 1, sleep: 0, stopWhenEmpty: true));
+
+            self::assertSame(['over redis'], RecordingJob::$ran);
+            self::assertSame(0, $queue->pending(), 'the other application sees the queue drained');
+            self::assertSame([], $queue->queues());
+            self::assertCount(1, $queue->failed());
+            self::assertSame(FailingJob::class, $queue->failed()[0]->class);
+
+            self::assertTrue($queue->retry($queue->failed()[0]->id));
+            self::assertSame([], $queue->failed());
+            self::assertSame(1, $queue->pending());
+            // One attempt: the one this reservation just started. The failed try is not carried over.
+            self::assertSame(1, $queue->store()->reserve($queue->defaultQueue(), 60)?->attempts);
+        } finally {
+            $redis = new RedisConnection($url, $prefix);
+            foreach ($redis->keys($redis->key('')) as $key) {
+                $redis->command(['DEL', $key]);
+            }
+        }
     }
 
     /** @return array{int, string} */

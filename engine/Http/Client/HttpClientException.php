@@ -36,6 +36,11 @@ final class HttpClientException extends FrameworkException
         return $exception;
     }
 
+    public static function tls(string $method, string $url, string $why): self
+    {
+        return new self(\sprintf('%s %s was not sent: %s.', $method, self::where($url), $why));
+    }
+
     public static function invalidUrl(string $url): self
     {
         return new self(\sprintf('"%s" is not an http or https URL.', self::where($url)));

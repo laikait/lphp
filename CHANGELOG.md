@@ -13,6 +13,28 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- **Mutual TLS.** `Client::withClientCertificate()` presents a client
+  certificate to a service that asks for one, and `withCaBundle()` trusts a
+  private CA for it. On the way in, `meta(['mtls' => true])` on a route
+  requires a client certificate that nginx, Apache or a trusted proxy
+  verified, and `meta(['mtls' => 'partners'])` also requires it to be on an
+  allow-list in `security.mtls.allow`, by SHA-256 fingerprint or common name.
+  `ClientCertificates::of($request)` tells a handler who called.
+  [Mutual TLS](docs/reference/security.md#mutual-tls) and
+  [Client certificates](docs/reference/http-client.md#client-certificates-mutual-tls)
+- **Prometheus metrics.** `METRICS_ENABLED=true` serves `GET /metrics`, behind
+  a bearer token, with request counts and durations by route pattern, job
+  outcomes and durations, and queue depth. Modules declare their own counters,
+  histograms and gauges through `Metrics`. Counts live in a file per machine or
+  in Redis. [Metrics](docs/reference/metrics.md)
+- **W3C trace context.** Log records carry `trace_id` and `span_id`; outgoing
+  HTTP client requests send `traceparent`; queued jobs join the trace that
+  queued them; `TRACEPARENT_ACCEPT=true` joins an incoming request's trace.
+  The database queue and outbox need `php laika migrate`.
+  [W3C trace context](docs/reference/observability.md#w3c-trace-context-joining-other-services-traces)
+- **Redis queue store.** Set `QUEUE_STORE=redis` to keep queued jobs in the
+  Redis at `REDIS_URL`, shared by workers on any number of machines. Needs
+  `predis/predis`. [Queue stores](docs/reference/queue.md#the-stores)
 - [Studio 1.0.0 RC1](docs/guides/studio.md#version-history-and-compatibility)
   supports cross-module class changes, native route access previews,
   registration ordering, nested workflow steps and SQLite sandbox checks.

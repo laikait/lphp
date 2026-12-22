@@ -48,7 +48,8 @@ SCHEDULER_TIMEZONE=UTC
 
 Redis expires counter windows, overlap leases, and minute claims automatically.
 These settings configure counters and scheduler locks only. Sessions, queues,
-cache, and storage have their own settings.
+cache, and storage have their own settings; `QUEUE_STORE=redis` reuses the same
+`REDIS_URL` and `REDIS_PREFIX` (see [Queue](../reference/queue.md#the-stores)).
 
 ## Shared SQL
 

@@ -33,7 +33,8 @@ What that buys you, with nothing configured:
 
 - **Every response carries `X-Request-Id`** — assets, 404s and error pages
   included. It is what a user quotes to support.
-- **Every log record carries `trace`, `request_id` and `correlation_id`.** The
+- **Every log record carries `trace`, `request_id` and `correlation_id`**, plus
+  the W3C `trace_id` and `span_id` (see [below](#w3c-trace-context-joining-other-services-traces)). The
   log manager adds them underneath the record's own context, so a worker logging
   about some other job can still say which one it means.
 - **Error records say what the request was** — method and path — beside the id
@@ -59,6 +60,50 @@ on. That is right behind a gateway that stamps `X-Request-Id` and
 a client should not choose the id its own requests are logged under. A trusted
 id is still checked against a pattern before it is used, because a newline in it
 would let a client write a log line of its own.
+
+## W3C trace context: joining other services' traces
+
+Every unit of work is also a span of a [W3C trace](https://www.w3.org/TR/trace-context/),
+so this application can show up in the same trace as the services around it in
+whatever collects them — an OpenTelemetry collector, Jaeger, Tempo, a vendor.
+The `traceparent` header carries it:
+
+```
+traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+                 trace id (32 hex)                span id (16 hex) sampled
+```
+
+These ids sit beside the request and correlation ids; they do not replace them.
+
+- **Every log record carries `trace_id` and `span_id`**, the names
+  OpenTelemetry's log data model uses, so a trace in a collector leads to its
+  log lines and back.
+- **Work started inside other work is a child span.** A job run synchronously
+  inside a request has the request's trace id and its own span id.
+- **A queued job joins the trace that queued it.** The job's envelope carries
+  the dispatcher's `traceparent`, so a worker on another machine an hour later
+  runs the job as a child span of that request. The database queue and the
+  outbox keep it in a `trace_parent` column that `php laika migrate` adds.
+- **Outgoing HTTP sends it.** Every `Http\Client` request gets `traceparent`
+  (and `tracestate`, when there is one) unless the caller set its own, so the
+  service called joins the trace. The ids are random and carry nothing else.
+  `TRACEPARENT_SEND=false` turns this off.
+- **An incoming `traceparent` is ignored** unless `TRACEPARENT_ACCEPT=true`, for
+  the same reason as incoming request ids: a client should not choose the trace
+  its requests are logged under. Switch it on when something upstream traces — a
+  service mesh, a gateway, a calling service. An invalid header is ignored and
+  the request starts a trace of its own, as the specification says.
+
+```php
+$this->tracer->current()->context->traceId;   // 32 hex
+$this->tracer->current()->context->spanId;    // 16 hex
+$this->tracer->current()->traceparent();      // the header, for a call this framework does not make
+$this->tracer->propagationHeaders();          // ['traceparent' => …, 'tracestate' => …]
+```
+
+This is propagation only. No spans are exported: the framework sends nothing
+to a collector, and every trace is marked sampled unless an incoming
+`traceparent` said otherwise.
 
 ## Off unless asked for: where did the time go?
 
@@ -140,6 +185,8 @@ that took four seconds is a fact nobody should have to reproduce to learn about.
 | `observability.profile` | `false` (`APP_PROFILE`) | Attach the profiler. Leave it off; switch it on to find out where a slow page goes. |
 | `observability.slow_query_ms` | `0` (`SLOW_QUERY_MS`) | Warn about statements slower than this. `0` is off. |
 | `observability.trust_incoming_ids` | `false` | Use `X-Request-Id` / `X-Correlation-Id` from the request. Only behind something that sets them. |
+| `observability.traceparent.accept` | `false` (`TRACEPARENT_ACCEPT`) | Join the W3C trace a request's `traceparent` names. Only behind something that traces. |
+| `observability.traceparent.send` | `true` (`TRACEPARENT_SEND`) | Send `traceparent` with outgoing `Http\Client` requests. |
 
 `php laika about` says which of these is on.
 
@@ -151,6 +198,8 @@ that took four seconds is a fact nobody should have to reproduce to learn about.
 | No `Server-Timing` header | It is debug-only | The same numbers are in the log |
 | Log records with no request id | Something logged outside a trace | Rare; check what started it |
 | A gateway's id is ignored | Incoming ids are not trusted by default | `observability.trust_incoming_ids`, behind that gateway only |
+| Requests do not join the caller's trace | Incoming `traceparent` is ignored by default | `TRACEPARENT_ACCEPT=true`, behind something that traces |
+| `Unknown column trace_parent` from the queue | The database queue or outbox table predates trace context | `php laika migrate` |
 | Slow queries are not reported | `SLOW_QUERY_MS` is 0 | Set a threshold |
 
 ## Why it works this way

@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Observability;
 
 use App\Engine\Http\Request;
 use App\Engine\Observability\Trace;
+use App\Engine\Observability\TraceContext;
 use App\Engine\Observability\TraceKind;
 use App\Engine\Observability\Tracer;
 use App\Tests\Support\TestCase;
@@ -188,7 +189,13 @@ final class TracerTest extends TestCase
         $request = $tracer->beginRequest(Request::create('GET', '/'));
 
         self::assertSame(
-            ['trace' => 'http', 'request_id' => $request->id, 'correlation_id' => $request->id],
+            [
+                'trace' => 'http',
+                'request_id' => $request->id,
+                'correlation_id' => $request->id,
+                'trace_id' => $request->context->traceId,
+                'span_id' => $request->context->spanId,
+            ],
             $tracer->logContext(),
         );
     }
@@ -209,5 +216,95 @@ final class TracerTest extends TestCase
             Tracer::REQUEST_ID_HEADER => $requestId,
             Tracer::CORRELATION_ID_HEADER => $correlationId,
         ]]);
+    }
+
+    // ---- W3C trace context ---------------------------------------------------
+
+    private const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+
+    public function test_work_begun_inside_other_work_is_a_child_span_of_it(): void
+    {
+        $tracer = new Tracer();
+        $request = $tracer->beginRequest(Request::create('GET', '/'));
+        $job = $tracer->begin(TraceKind::Job);
+
+        self::assertSame($request->context->traceId, $job->context->traceId);
+        self::assertNotSame($request->context->spanId, $job->context->spanId);
+        self::assertSame($request->context->spanId, $job->parentSpanId);
+        self::assertNull($request->parentSpanId, 'a request nothing traced upstream is a root span');
+    }
+
+    public function test_separate_requests_are_separate_traces(): void
+    {
+        $tracer = new Tracer();
+        $first = $tracer->beginRequest(Request::create('GET', '/'));
+        $second = $tracer->beginRequest(Request::create('GET', '/'));
+
+        self::assertNotSame($first->context->traceId, $second->context->traceId);
+    }
+
+    public function test_a_request_cannot_choose_its_trace_by_default(): void
+    {
+        $tracer = new Tracer();
+        $trace = $tracer->beginRequest(Request::create('GET', '/', ['headers' => ['traceparent' => self::TRACEPARENT]]));
+
+        self::assertNotSame('4bf92f3577b34da6a3ce929d0e0e4736', $trace->context->traceId);
+        self::assertNull($trace->parentSpanId);
+    }
+
+    public function test_an_accepted_traceparent_makes_the_request_a_child_of_the_caller(): void
+    {
+        $tracer = new Tracer(acceptTraceparent: true);
+        $trace = $tracer->beginRequest(Request::create('GET', '/', ['headers' => [
+            'traceparent' => self::TRACEPARENT,
+            'tracestate' => 'congo=t61rcWkgMzE',
+        ]]));
+
+        self::assertSame('4bf92f3577b34da6a3ce929d0e0e4736', $trace->context->traceId);
+        self::assertSame('00f067aa0ba902b7', $trace->parentSpanId);
+        self::assertNotSame('00f067aa0ba902b7', $trace->context->spanId, 'this request is a span of its own');
+        self::assertSame(
+            ['traceparent' => $trace->traceparent(), 'tracestate' => 'congo=t61rcWkgMzE'],
+            $tracer->propagationHeaders(),
+        );
+    }
+
+    public function test_an_invalid_traceparent_starts_a_trace_of_its_own(): void
+    {
+        $tracer = new Tracer(acceptTraceparent: true);
+        $trace = $tracer->beginRequest(Request::create('GET', '/', ['headers' => ['traceparent' => 'not-a-traceparent']]));
+
+        self::assertNull($trace->parentSpanId);
+        self::assertSame(32, \strlen($trace->context->traceId));
+    }
+
+    public function test_accepting_a_traceparent_does_not_trust_request_ids(): void
+    {
+        $tracer = new Tracer(acceptTraceparent: true);
+        $trace = $tracer->beginRequest(Request::create('GET', '/', ['headers' => [
+            'traceparent' => self::TRACEPARENT,
+            'X-Request-Id' => 'gateway-request-0001',
+        ]]));
+
+        self::assertNotSame('gateway-request-0001', $trace->id);
+    }
+
+    public function test_a_remote_context_wins_over_the_current_trace(): void
+    {
+        $tracer = new Tracer();
+        $tracer->begin(TraceKind::Console);
+        $job = $tracer->begin(TraceKind::Job, null, TraceContext::parse(self::TRACEPARENT));
+
+        self::assertSame('4bf92f3577b34da6a3ce929d0e0e4736', $job->context->traceId);
+        self::assertSame('00f067aa0ba902b7', $job->parentSpanId);
+    }
+
+    public function test_without_tracestate_only_traceparent_is_propagated(): void
+    {
+        $tracer = new Tracer();
+        $trace = $tracer->beginRequest(Request::create('GET', '/'));
+
+        self::assertSame(['traceparent' => $trace->traceparent()], $tracer->propagationHeaders());
+        self::assertMatchesRegularExpression('/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/', $trace->traceparent());
     }
 }

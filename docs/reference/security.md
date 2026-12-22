@@ -20,6 +20,7 @@ explains each.
 | Decision | Where |
 |---|---|
 | Rate limits | `meta(['rate_limit' => '60/1m'])` on a route |
+| Client certificates (mutual TLS) | `meta(['mtls' => true])` on a route; see [Mutual TLS](#mutual-tls) |
 | What an upload may be | `UploadPolicy`, at the endpoint that takes one |
 | Content-Security-Policy | on HTML pages while debug is off, unless configured; see [Headers](#headers) |
 | HSTS | off by default, HTTPS only; see [Headers](#headers) |
@@ -245,6 +246,131 @@ again.
   answer 500. The sender's retry is then processed instead of being treated as
   a duplicate.
 
+## Mutual TLS
+
+Mutual TLS is for a route that another service calls: the caller presents a
+certificate, and only certificates you trust get in.
+
+```php
+$routes->post('/partner/orders', ReceiveOrder::class)
+    ->meta(['mtls' => 'partners', 'csrf' => false]);
+
+$routes->get('/internal/status', Status::class)
+    ->meta(['mtls' => true]);
+```
+
+| Meta | Lets in |
+|---|---|
+| `'mtls' => true` | any client certificate the web server verified against its CA |
+| `'mtls' => 'partners'` | the same, and only if it is on the `partners` list in `security.mtls.allow` |
+
+Anything else gets 403 before the handler runs, after the rate limit. A route
+that names a list that is not configured is a configuration error, not a 403,
+so a typo fails loudly. A handler that needs to know which service called asks
+for it:
+
+```php
+public function __invoke(Request $request, ClientCertificates $certificates): Response
+{
+    $caller = $certificates->of($request);   // ?ClientCertificate
+    $caller->commonName;                       // billing.partner.example
+    $caller->fingerprint;                      // SHA-256, lower-case hex
+    $caller->subject;                          // CN=billing.partner.example,O=Partner,C=GB
+}
+```
+
+`'mtls' => true` is enough when the CA the web server trusts is your own and
+signs only your services. With a public or shared CA, use a list.
+
+```php
+'security' => [
+    'mtls' => [
+        'allow' => [
+            'partners' => [
+                // Pin the certificate itself. openssl x509 -in client.pem -noout -fingerprint -sha256
+                'fingerprints' => ['3f:a1:…'],
+                // Or trust whatever certificate the CA issues under this name.
+                'common_names' => ['billing.partner.example'],
+            ],
+        ],
+    ],
+],
+```
+
+Fingerprints may be written with or without colons, in either case, with or
+without a `sha256:` prefix. A fingerprint pins one certificate, so the entry has
+to change when that certificate is renewed. A common name survives renewal, but
+it only means something when the CA is careful about which names it signs.
+
+The request still needs CSRF protection if a browser can reach the route,
+because browsers present client certificates automatically, the way they send
+cookies. A route called only by other services says `'csrf' => false`, as above.
+
+### PHP never sees the handshake
+
+The web server or a proxy in front of PHP checks the certificate, and tells
+LPHP the result. Configure it to **ask** for a certificate (`optional`) rather
+than require one everywhere, and let each route decide. Only a result of exactly
+`SUCCESS` counts. `NONE`, `FAILED:…` and Apache's `GENEROUS` are all refused. So
+is a certificate outside its validity dates.
+
+**nginx with PHP-FPM**, where nginx ends TLS:
+
+```nginx
+ssl_client_certificate /etc/ssl/clients-ca.pem;   # the CA your callers' certificates come from
+ssl_verify_client      optional;
+ssl_verify_depth       2;
+
+location ~ \.php$ {
+    include fastcgi_params;
+    fastcgi_param SSL_CLIENT_VERIFY $ssl_client_verify;
+    fastcgi_param SSL_CLIENT_CERT   $ssl_client_raw_cert;
+    fastcgi_param SSL_CLIENT_S_DN   $ssl_client_s_dn;
+    fastcgi_param SSL_CLIENT_I_DN   $ssl_client_i_dn;
+    fastcgi_param SSL_CLIENT_SERIAL $ssl_client_serial;
+    # ...
+}
+```
+
+**Apache with mod_ssl:**
+
+```apache
+SSLCACertificateFile /etc/ssl/clients-ca.pem
+SSLVerifyClient      optional
+SSLVerifyDepth       2
+SSLOptions           +StdEnvVars +ExportCertData
+```
+
+These arrive as server variables, which a client cannot set: its headers become
+`HTTP_*` variables, never `SSL_CLIENT_*`. They are always read, and need no
+setting. Without `SSL_CLIENT_CERT` the subject still works, for common names,
+but there is no fingerprint to match.
+
+**A load balancer or proxy that ends TLS** passes the certificate on in headers
+instead. Any client can send a header, so they are read only from an address in
+`http.trusted_proxies`, and only once you name them:
+
+```bash
+MTLS_CERTIFICATE_HEADER=X-Client-Cert
+MTLS_VERIFY_HEADER=X-Client-Verify       # the default
+```
+
+```nginx
+# on the proxy
+proxy_set_header X-Client-Cert   $ssl_client_escaped_cert;
+proxy_set_header X-Client-Verify $ssl_client_verify;
+```
+
+The proxy must **replace** these headers on every request, not pass on whatever
+the client sent. `proxy_set_header` does. The certificate may be URL-encoded
+PEM, as nginx and AWS ALB send it, or base64 DER without the BEGIN and END
+lines, as Traefik and HAProxy do. When the proxy only ever forwards a
+certificate it verified and sends no result header, set `MTLS_VERIFY_HEADER` to
+empty.
+
+Outgoing requests that present a certificate are covered in
+[HTTP client](http-client.md#client-certificates-mutual-tls).
+
 ## Secrets
 
 ```php
@@ -464,6 +590,9 @@ other project on that hostname.
 | Every webhook comes back as a duplicate, or none ever does | Ids are remembered for `remember` seconds, in the cache or, with the `array` cache, in `system/Cache/webhooks/` | Check that directory is writable, and that the sender sends a fresh id per event |
 | `security:check` exits 1 | Debug is on in production, or counters are in memory | It names the failure |
 | An upload is refused with several messages | `check()` returns every problem at once | Fix them together |
+| "requires a verified client certificate" on an mTLS route | The web server did not ask for one, did not verify it, or did not pass the result on | Check `ssl_verify_client optional` (or `SSLVerifyClient optional`) and the `fastcgi_param` lines; behind a proxy, `MTLS_CERTIFICATE_HEADER` and `http.trusted_proxies` |
+| "This client certificate is not allowed here" | Verified, but not on the route's list | Compare its fingerprint, `openssl x509 -in client.pem -noout -fingerprint -sha256`, with `security.mtls.allow` |
+| "Mutual TLS is misconfigured" | A route names a list that does not exist, or a list has a misspelt key or a bad fingerprint | The message names which |
 
 ## What was already true
 

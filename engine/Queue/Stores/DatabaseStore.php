@@ -252,6 +252,7 @@ final class DatabaseStore implements QueueStore
             'reservation' => $job->reservation,
             'error' => $job->error,
             'correlation_id' => $job->correlationId,
+            'trace_parent' => $job->traceParent,
         ];
     }
 
@@ -283,6 +284,7 @@ final class DatabaseStore implements QueueStore
             'createdAt' => $integer($row['created_at'] ?? null) ?? 0,
             'error' => $row['error'] ?? null,
             'correlationId' => $row['correlation_id'] ?? null,
+            'traceParent' => $row['trace_parent'] ?? null,
         ]);
     }
 }

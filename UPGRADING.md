@@ -11,6 +11,20 @@ order. An entry that cannot say who is affected is not finished.
 
 ## To the next release, from 3.0.1
 
+### W3C trace context
+
+- **What changed:** a queued job's envelope gains `traceParent`, and log
+  records gain `trace_id` and `span_id`. Outgoing `Http\Client` requests send a
+  `traceparent` header.
+- **Who is affected:** applications with `QUEUE_STORE=database` or the outbox
+  (`OUTBOX_ENABLED` or `WORKFLOWS_ENABLED`), whose tables need a new
+  `trace_parent` column; anything that parses log records and expects an exact
+  set of fields; and services called through `Http\Client` that reject unknown
+  headers. Jobs queued before the upgrade still run, as traces of their own.
+- **What to do:** pause queue workers and the outbox relay, run
+  `php laika migrate` before serving traffic or starting the new workers, then
+  restart them. To stop sending the header, set `TRACEPARENT_SEND=false`.
+
 ### Table assets and starter routes
 
 Deploy `laika-ui.js`, `laika-table.js`, `laika-qr.js`, the bundled notices

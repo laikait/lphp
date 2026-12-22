@@ -39,6 +39,9 @@ use App\Engine\Routing\Route;
  * adds in a hurry is protected by default, and it is reliably the one that
  * matters.
  *
+ * **Mutual TLS is off unless a route asks**: meta(['mtls' => true]) or the
+ * name of an allow-list. See ClientCertificates.
+ *
  * **Rate limiting is off unless a route asks.** The opposite default, for the
  * opposite reason: a limit needs a number and a key that only the application
  * knows, and a framework-chosen one would either be too high to help or too low
@@ -59,6 +62,7 @@ final class Guard
         private readonly RequestLimits $limits,
         private readonly bool $csrfEnabled = true,
         private readonly ?SignedUrl $signedUrls = null,
+        private readonly ClientCertificates $certificates = new ClientCertificates(),
     ) {}
 
     /**
@@ -99,6 +103,10 @@ final class Guard
     public function onDispatch(Route $route, Request $request): void
     {
         $this->enforceRateLimit($route, $request);
+
+        // meta(['mtls' => …]): a verified client certificate, after the limit
+        // for the same reason as signatures below.
+        $this->certificates->enforce($route, $request);
 
         // After the limit, so guessing signatures is throttled too.
         if ($route->metaValue(self::SIGNED_META) === true) {

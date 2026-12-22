@@ -11,6 +11,8 @@
 /system/Schedule/
 # Created on demand by the rate limiter; a count is traffic, not source.
 /system/Security/
+# Created on demand by the file metrics store; counts are traffic, not source.
+/system/Metrics/
 # Created on demand by the session store; a session is a live credential and
 # belongs in a repository even less than the rest of this list.
 /system/Sessions/

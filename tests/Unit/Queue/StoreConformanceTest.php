@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Queue;
 
+use App\Engine\Cache\RedisConnection;
 use App\Engine\Database\Connection;
 use App\Engine\Queue\QueuedJob;
 use App\Engine\Queue\QueueReservationMigration;
 use App\Engine\Queue\QueueStore;
 use App\Engine\Queue\QueueTableMigration;
+use App\Engine\Queue\QueueTraceMigration;
 use App\Engine\Queue\Stores\DatabaseStore;
 use App\Engine\Queue\Stores\FileStore;
 use App\Engine\Queue\Stores\MemoryStore;
+use App\Engine\Queue\Stores\RedisStore;
 use App\Tests\Support\TestCase;
 use App\Tests\Support\TestDatabases;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -40,6 +43,16 @@ final class StoreConformanceTest extends TestCase
 
     /** @var list<Connection> */
     private static array $connections = [];
+
+    /** @var list<RedisConnection> */
+    private static array $redis = [];
+
+    protected function setUp(): void
+    {
+        if ($this->dataName() === 'redis' && !\getenv('LPHP_TEST_REDIS_URL')) {
+            self::markTestSkipped('Set LPHP_TEST_REDIS_URL to run Redis conformance tests.');
+        }
+    }
 
     public static function tearDownAfterClass(): void
     {
@@ -74,6 +87,22 @@ final class StoreConformanceTest extends TestCase
         }
 
         self::$connections = [];
+
+        // Queue keys never expire, so each run would otherwise leave its jobs
+        // behind in the test Redis. Only reached when a run was pointed at one.
+        if (\getenv('LPHP_TEST_REDIS_URL')) {
+            foreach (self::$redis as $redis) {
+                try {
+                    foreach ($redis->keys($redis->key('')) as $key) {
+                        $redis->command(['DEL', $key]);
+                    }
+                } catch (\RuntimeException) {
+                    // Nothing was written if Redis could not be reached.
+                }
+            }
+        }
+
+        self::$redis = [];
     }
 
     /** @return array<string, array{\Closure(): QueueStore}> */
@@ -86,6 +115,16 @@ final class StoreConformanceTest extends TestCase
                 self::$directories[] = $directory;
 
                 return new FileStore($directory);
+            }],
+            // Its own prefix per test, so no two runs and no real deployment share keys.
+            'redis' => [static function (): QueueStore {
+                $redis = new RedisConnection(
+                    \getenv('LPHP_TEST_REDIS_URL') ?: 'redis://127.0.0.1:6379',
+                    'lphp-contract-' . \bin2hex(\random_bytes(12)),
+                );
+                self::$redis[] = $redis;
+
+                return new RedisStore($redis);
             }],
             ...self::databaseStores(),
         ];
@@ -116,6 +155,7 @@ final class StoreConformanceTest extends TestCase
 
                 $migration->up($tables);
                 (new QueueReservationMigration(self::TABLE))->up($tables);
+                (new QueueTraceMigration(self::TABLE))->up($tables);
 
                 return new DatabaseStore(static fn(): Connection => $connection, self::TABLE);
             }];
@@ -434,6 +474,28 @@ final class StoreConformanceTest extends TestCase
         $store->forget('a');
 
         self::assertSame([], $store->failed());
+    }
+
+    /** @param \Closure(): QueueStore $make */
+    #[DataProvider('stores')]
+    public function test_the_trace_it_was_queued_from_survives_every_step(\Closure $make): void
+    {
+        $traceparent = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+        $store = $make();
+        $job = $this->job('a');
+        $store->push(new QueuedJob($job->id, $job->queue, $job->class, $job->payload, availableAt: $job->availableAt, createdAt: $job->createdAt, traceParent: $traceparent));
+
+        $reserved = $store->reserve('default', 60);
+        self::assertNotNull($reserved);
+        self::assertSame($traceparent, $reserved->traceParent);
+
+        $store->release($reserved->releasedAfter(0));
+        $again = $store->reserve('default', 60);
+        self::assertNotNull($again);
+        self::assertSame($traceparent, $again->traceParent);
+
+        $store->fail($again->failedWith(new \RuntimeException('nope')));
+        self::assertSame($traceparent, $store->failed()[0]->traceParent ?? null);
     }
 
     /** @param \Closure(): QueueStore $make */

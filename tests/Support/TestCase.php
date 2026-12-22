@@ -48,6 +48,12 @@ abstract class TestCase extends PHPUnitTestCase
         @\rmdir($root);
     }
 
+    /** removeTemporaryDirectory(), for a helper that is not itself a test case. */
+    public static function removeDirectory(string $path): void
+    {
+        self::removeTemporaryDirectory($path);
+    }
+
     protected function basePath(string $relative = ''): string
     {
         $base = \dirname(__DIR__, 2);

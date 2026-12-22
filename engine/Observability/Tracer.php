@@ -38,9 +38,13 @@ final class Tracer
     private array $observers = [];
 
     /**
-     * @param bool $trustIncomingIds whether a request may name its own ids; see beginRequest()
+     * @param bool $trustIncomingIds   whether a request may name its own ids; see beginRequest()
+     * @param bool $acceptTraceparent  whether a request may name the W3C trace it belongs to
      */
-    public function __construct(private readonly bool $trustIncomingIds = false) {}
+    public function __construct(
+        private readonly bool $trustIncomingIds = false,
+        private readonly bool $acceptTraceparent = false,
+    ) {}
 
     /**
      * Be told when a trace begins or ends.
@@ -78,8 +82,12 @@ final class Tracer
      * The correlation is inherited unless one is given, which is the whole
      * mechanism: nothing has to pass an id along by hand for work started inside
      * a request to be correlated with it.
+     *
+     * So is the W3C trace: the new work is a child span of the current one,
+     * unless $remote names the span it really came from -- a queued job's
+     * dispatcher, which by the time a worker runs it is in another process.
      */
-    public function begin(TraceKind $kind, ?string $correlationId = null): Trace
+    public function begin(TraceKind $kind, ?string $correlationId = null, ?TraceContext $remote = null): Trace
     {
         $parent = $this->stack === [] ? null : $this->current();
 
@@ -88,6 +96,7 @@ final class Tracer
             $correlationId ?? $parent?->correlationId,
             null,
             $parent?->id,
+            $remote ?? $parent?->context,
         ));
     }
 
@@ -104,6 +113,12 @@ final class Tracer
      * requests are logged under -- harmless most of the time, and exactly what
      * somebody hiding in a log would want. A trusted id is still pattern-checked
      * before it is used, because it ends up in every log line.
+     *
+     * A W3C traceparent is held to its own setting, observability.traceparent.accept,
+     * for the same reason. A service mesh or a calling service that traces is
+     * the usual reason to switch it on; a public site with no tracing upstream
+     * has none. An invalid header is ignored, and the request starts a trace of
+     * its own.
      */
     public function beginRequest(Request $request): Trace
     {
@@ -111,13 +126,21 @@ final class Tracer
 
         $id = null;
         $correlation = null;
+        $remote = null;
 
         if ($this->trustIncomingIds) {
             $id = $request->header(self::REQUEST_ID_HEADER);
             $correlation = $request->header(self::CORRELATION_ID_HEADER);
         }
 
-        return $this->push(Trace::begin(TraceKind::Http, $correlation, $id));
+        if ($this->acceptTraceparent) {
+            $remote = TraceContext::parse(
+                $request->header(TraceContext::HEADER),
+                $request->header(TraceContext::STATE_HEADER),
+            );
+        }
+
+        return $this->push(Trace::begin(TraceKind::Http, $correlation, $id, null, $remote));
     }
 
     /**
@@ -164,9 +187,27 @@ final class Tracer
     }
 
     /**
+     * The headers that carry the current W3C trace into a call to another
+     * service: traceparent always, tracestate when there is one.
+     *
+     * @return array<string, string>
+     */
+    public function propagationHeaders(): array
+    {
+        $context = $this->current()->context;
+        $headers = [TraceContext::HEADER => $context->header()];
+
+        if ($context->state !== null) {
+            $headers[TraceContext::STATE_HEADER] = $context->state;
+        }
+
+        return $headers;
+    }
+
+    /**
      * The fields every log record is given.
      *
-     * @return array{trace: string, request_id: string, correlation_id: string}
+     * @return array{trace: string, request_id: string, correlation_id: string, trace_id: string, span_id: string}
      */
     public function logContext(): array
     {

@@ -48,7 +48,7 @@ a guide links to it, or when you need the details.
 | Shared runtime state | [Shared rate limits and scheduler locks](operations/shared-coordination.md) |
 | Reliable writes | [API idempotency](guides/reliable-writes.md#api-idempotency) · [Webhook inbox](guides/reliable-writes.md#webhook-inbox) · [Audit history and optimistic locking](guides/reliable-writes.md#audit-history-and-optimistic-locking) · [Outbox operations](reference/queue.md#inspect-and-retry-outbox-jobs) |
 | Security | [Security](reference/security.md) · [Sessions](reference/sessions.md) · [Authentication and authorization](reference/auth.md) · [IP addresses](reference/network.md) |
-| Operations | [Performance](reference/performance.md) · [Observability](reference/observability.md) · [System operations](reference/system.md) · [MCP](reference/mcp.md) |
+| Operations | [Performance](reference/performance.md) · [Observability](reference/observability.md) · [Metrics](reference/metrics.md) · [System operations](reference/system.md) · [MCP](reference/mcp.md) |
 
 ## Running an application
 

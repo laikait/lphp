@@ -25,6 +25,7 @@ use App\Engine\Cli\Commands\LocalizationImportCommand;
 use App\Engine\Cli\Commands\LogStatusCommand;
 use App\Engine\Cli\Commands\McpListCommand;
 use App\Engine\Cli\Commands\McpStdioCommand;
+use App\Engine\Cli\Commands\MetricsCommand;
 use App\Engine\Cli\Commands\MigrateCommand;
 use App\Engine\Cli\Commands\MigrateRollbackCommand;
 use App\Engine\Cli\Commands\MigrateStatusCommand;
@@ -262,6 +263,11 @@ final class CoreCommands
             ->option('timeout', 'How long a job may hold its reservation, in seconds.')
             ->option('sleep', 'Seconds to wait when the queue is empty.')
             ->note('Bounded runs are the point: let it exit and have the supervisor start a fresh one.');
+
+        $commands->add('metrics', MetricsCommand::class)
+            ->describe('Print the Prometheus metrics GET /metrics would answer.')
+            ->flag('clear', 'Start every counter and histogram again from zero.')
+            ->note('Needs METRICS_ENABLED=true. Prometheus reads a counter that went back to zero as a restart.');
 
         $commands->add('queue:status', QueueStatusCommand::class)
             ->describe('Show what is waiting on each queue, and what has failed.')

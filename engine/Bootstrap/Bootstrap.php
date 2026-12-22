@@ -66,6 +66,7 @@ use App\Engine\Feature\Features;
 use App\Engine\Filter\FilterEngine;
 use App\Engine\Hook\HookEngine;
 use App\Engine\Http\Client\Client;
+use App\Engine\Http\Client\ClientRequest;
 use App\Engine\Http\Client\CurlTransport;
 use App\Engine\Http\Client\StreamTransport;
 use App\Engine\Http\HttpException;
@@ -113,6 +114,11 @@ use App\Engine\MCP\Resource\ResourceReader;
 use App\Engine\MCP\Tool\ToolRunner;
 use App\Engine\MCP\Transport\HttpTransport;
 use App\Engine\MCP\Transport\StdioTransport;
+use App\Engine\Metrics\Instrumentation;
+use App\Engine\Metrics\Metrics;
+use App\Engine\Metrics\Stores\FileStore as MetricsFileStore;
+use App\Engine\Metrics\Stores\MemoryStore as MetricsMemoryStore;
+use App\Engine\Metrics\Stores\RedisStore as MetricsRedisStore;
 use App\Engine\Migration\MigrationFile;
 use App\Engine\Migration\Migrator;
 use App\Engine\Migration\SeedRunner;
@@ -137,9 +143,11 @@ use App\Engine\Queue\Queue;
 use App\Engine\Queue\QueueReservationMigration;
 use App\Engine\Queue\QueueStore;
 use App\Engine\Queue\QueueTableMigration;
+use App\Engine\Queue\QueueTraceMigration;
 use App\Engine\Queue\Stores\DatabaseStore as QueueDatabaseStore;
 use App\Engine\Queue\Stores\FileStore as QueueFileStore;
 use App\Engine\Queue\Stores\MemoryStore;
+use App\Engine\Queue\Stores\RedisStore as QueueRedisStore;
 use App\Engine\Queue\Stores\SyncStore;
 use App\Engine\Queue\Worker;
 use App\Engine\Routing\AppUrl;
@@ -154,6 +162,7 @@ use App\Engine\Scheduler\Locks\RedisLock;
 use App\Engine\Scheduler\ScheduleLock;
 use App\Engine\Scheduler\Scheduler;
 use App\Engine\Scheduler\ScheduleRegistry;
+use App\Engine\Security\ClientCertificates;
 use App\Engine\Security\Counters\DatabaseStore as CounterDatabaseStore;
 use App\Engine\Security\Counters\FileStore as CounterFileStore;
 use App\Engine\Security\Counters\MemoryStore as CounterMemoryStore;
@@ -400,12 +409,29 @@ final class Bootstrap
         // which request, command or job wrote it. The profiler is attached only
         // when asked for -- see Profiler for why "off" means "not attached"
         // rather than "attached and checking a flag".
-        $tracer = new Tracer($settings->bool('observability.trust_incoming_ids', false));
+        $tracer = new Tracer(
+            $settings->bool('observability.trust_incoming_ids', false),
+            $settings->bool('observability.traceparent.accept', false),
+        );
         $toolbar = $settings->bool('app.debug') && $settings->bool('observability.toolbar');
         $profiler = new Profiler($toolbar || $settings->bool('observability.profile', false));
         $report = new Report($tracer, $profiler, $logs, (bool) $settings->get('app.debug', false));
 
         $logs->enrich($tracer->logContext(...));
+
+        // Outgoing HTTP carries the W3C trace, so the service called joins it.
+        // A header the caller set itself is left alone.
+        if ($settings->bool('observability.traceparent.send', true)) {
+            $filters->add('http.client.request', static function (ClientRequest $request) use ($tracer): ClientRequest {
+                foreach ($tracer->propagationHeaders() as $name => $value) {
+                    if ($request->header($name) === null) {
+                        $request = $request->withHeader($name, $value);
+                    }
+                }
+
+                return $request;
+            }, 5, 'engine');
+        }
 
         // The global helpers are a bridge to these four instances, and to
         // nothing else. See Support\Extensions for why that is not a facade.
@@ -605,6 +631,15 @@ final class Bootstrap
         // stage. A no-op with profiling off.
         $profiler->instrument($tracer, $hooks, $filters, $modules);
 
+        // One Redis connection for every store that can use it: the queue,
+        // counters and scheduler locks. Bound before the queue, which is built
+        // eagerly just below and resolves it when QUEUE_STORE is redis. Lazy,
+        // so nothing connects until a store sends its first command.
+        $container->singleton(RedisConnection::class, static fn(): RedisConnection => new RedisConnection(
+            $settings->string('redis.url') ?? '',
+            $settings->string('redis.prefix', 'lphp') ?? 'lphp',
+        ));
+
         // The queue. Its runner needs the container, and the sync store needs
         // the runner, so this is built here rather than resolved lazily -- and
         // the store is chosen exactly the way the cache's and the log's are,
@@ -636,10 +671,6 @@ final class Bootstrap
         // The scheduler. It is built after the queue because a scheduled job is
         // pushed rather than run, and after the console because a scheduled
         // command is dispatched through the same registry a person types at.
-        $container->singleton(RedisConnection::class, static fn(): RedisConnection => new RedisConnection(
-            $settings->string('redis.url') ?? '',
-            $settings->string('redis.prefix', 'lphp') ?? 'lphp',
-        ));
         $lock = self::scheduleLock($settings, $basePath, $container);
 
         $container->instance(ScheduleLock::class, $lock);
@@ -721,7 +752,14 @@ final class Bootstrap
             self::stringList($settings->get('security.trusted_hosts')),
         );
         $signedUrls = new SignedUrl($signer);
-        $guard = new Guard($csrf, $limiter, $limits, $settings->bool('security.csrf.enabled', true), $signedUrls);
+        /** @var mixed $allow */
+        $allow = $settings->get('security.mtls.allow');
+        $certificates = new ClientCertificates(
+            \is_array($allow) ? $allow : [],
+            $settings->string('security.mtls.certificate_header') ?? '',
+            $settings->string('security.mtls.verify_header') ?? 'X-Client-Verify',
+        );
+        $guard = new Guard($csrf, $limiter, $limits, $settings->bool('security.csrf.enabled', true), $signedUrls, $certificates);
 
         $container->instance(Signer::class, $signer);
         $container->singleton(Encrypter::class, static fn(): Encrypter => Encrypter::fromEnvironment(
@@ -734,6 +772,7 @@ final class Bootstrap
         $container->instance(RequestLimits::class, $limits);
         $container->instance(Guard::class, $guard);
         $container->instance(SignedUrl::class, $signedUrls);
+        $container->instance(ClientCertificates::class, $certificates);
         $container->singleton(Webhooks::class, static function (Container $container) use ($settings, $basePath): Webhooks {
             /** @var mixed $sources */
             $sources = $settings->get('security.webhooks');
@@ -1050,6 +1089,8 @@ final class Bootstrap
         $hooks->add('command.finished', $report->onCommand(...), 90, 'engine');
         $hooks->add('job.finished', $report->onJob(...), 90, 'engine');
 
+        self::metrics($container, $settings, $basePath, $hooks, $filters, $tracer, $queue);
+
         self::localization($container, $settings, $hooks, $filters, $served, $basePath);
 
         $application = new Application($container, $context, $basePath);
@@ -1323,9 +1364,48 @@ final class Bootstrap
                 ),
                 $settings->string('queue.table', QueueDatabaseStore::DEFAULT_TABLE) ?? QueueDatabaseStore::DEFAULT_TABLE,
             ),
+            'redis' => new QueueRedisStore($container->get(RedisConnection::class)),
             'memory', 'array' => new MemoryStore(),
             default => new SyncStore($runner),
         };
+    }
+
+    /**
+     * Prometheus metrics: the service always, the listeners only when on.
+     *
+     * Off means nothing attached, as for the profiler: a request pays nothing
+     * for metrics nobody collects, and Metrics::increment() is a no-op for a
+     * module that records its own.
+     */
+    private static function metrics(Container $container, Config $settings, string $basePath, HookEngine $hooks, FilterEngine $filters, Tracer $tracer, Queue $queue): void
+    {
+        $enabled = $settings->bool('metrics.enabled', false);
+        $store = match ($settings->string('metrics.store', 'file')) {
+            'file' => new MetricsFileStore(Path::join($basePath, 'system', 'Metrics')),
+            'redis' => new MetricsRedisStore($container->get(RedisConnection::class)),
+            'memory', 'array' => new MetricsMemoryStore(),
+            default => throw new ConfigurationException('metrics.store must be file, redis, memory, or array.'),
+        };
+        $metrics = new Metrics($store, $enabled);
+        $container->instance(Metrics::class, $metrics);
+
+        if (!$enabled) {
+            return;
+        }
+
+        /** @var mixed $buckets */
+        $buckets = $settings->get('metrics.buckets');
+        $instrumentation = new Instrumentation($metrics, $tracer, Application::VERSION);
+        $instrumentation->declare($queue, \is_array($buckets) && $buckets !== [] ? \array_values(\array_map(\floatval(...), $buckets)) : null);
+        $container->instance(Instrumentation::class, $instrumentation);
+
+        $hooks->add('request.received', $instrumentation->onRequest(...), 10, 'engine');
+        $filters->add('route.match', $instrumentation->onRouteMatch(...), 1000, 'engine');
+        // After Report, so the duration covers every other response listener.
+        $filters->add('response.instance', $instrumentation->onResponse(...), 96, 'engine');
+        $hooks->add('job.started', $instrumentation->onJobStarted(...), 10, 'engine');
+        $hooks->add('job.finished', $instrumentation->onJobFinished(...), 10, 'engine');
+        $hooks->add('job.failed', $instrumentation->onJobFailed(...), 10, 'engine');
     }
 
     /**
@@ -1480,6 +1560,7 @@ final class Bootstrap
 
         if (isset($queueTable)) {
             $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, QueueReservationMigration::NAME, new QueueReservationMigration($queueTable));
+            $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, QueueTraceMigration::NAME, new QueueTraceMigration($queueTable));
         }
 
         if ($settings->bool('outbox.enabled') || $settings->bool('workflows.enabled')) {
@@ -1492,6 +1573,7 @@ final class Bootstrap
                 '2026_11_29_000000_create_outbox_jobs',
                 new QueueTableMigration(Outbox::TABLE, forOutbox: true),
             );
+            $migrations[] = MigrationFile::supplied(Migrator::FRAMEWORK, QueueTraceMigration::OUTBOX_NAME, new QueueTraceMigration(Outbox::TABLE));
         }
 
         if ($settings->bool('settings.enabled')) {
@@ -2307,7 +2389,7 @@ final class Bootstrap
                 'enabled' => Env::bool('WORKFLOWS_ENABLED', false),
             ],
             'queue' => [
-                // sync, file, database or memory. See queueStore() for why sync is the
+                // sync, file, database, redis or memory. See queueStore() for why sync is the
                 // default and what the other two cost on a machine with no
                 // worker running.
                 'store' => Env::string('QUEUE_STORE', 'sync'),
@@ -2369,6 +2451,21 @@ final class Bootstrap
                 // refused with 400. Empty accepts any, which lets a client
                 // choose the host in every link and email built from the request.
                 'trusted_hosts' => [],
+                // Mutual TLS on the way in. A route asks with meta(['mtls' =>
+                // true]) for any certificate the TLS layer verified, or with
+                // the name of a list here. See Security\ClientCertificates.
+                'mtls' => [
+                    // The header a proxy in http.trusted_proxies puts the
+                    // client's certificate in, URL-encoded PEM or base64 DER.
+                    // Empty reads server variables (SSL_CLIENT_*) only.
+                    'certificate_header' => Env::string('MTLS_CERTIFICATE_HEADER', ''),
+                    // The header that proxy puts "SUCCESS" in. Empty when the
+                    // proxy forwards only certificates it verified.
+                    'verify_header' => Env::string('MTLS_VERIFY_HEADER', 'X-Client-Verify'),
+                    // ['partners' => ['fingerprints' => ['<sha256 hex>'],
+                    // 'common_names' => ['billing.partner.example']]]
+                    'allow' => [],
+                ],
                 // Webhooks received, by name: ['format' => 'stripe', 'secret' =>
                 // …]. See Security\Webhooks for the formats and their options.
                 'webhooks' => [],
@@ -2476,6 +2573,19 @@ final class Bootstrap
                     // anybody remembering. Set it to true to require HTTPS.
                     'secure' => Env::bool('SESSION_COOKIE_SECURE'),
                 ],
+            ],
+            'metrics' => [
+                // GET /metrics for Prometheus, and the listeners that fill it.
+                // Off means nothing is attached and the page answers 404.
+                'enabled' => Env::bool('METRICS_ENABLED', false),
+                // The bearer token Prometheus must send. Required: without one
+                // the page answers 403 rather than serving to anybody.
+                'token' => Env::string('METRICS_TOKEN'),
+                // file (one per machine, scrape each instance), redis (shared
+                // by every machine, scrape one) or memory (tests).
+                'store' => Env::string('METRICS_STORE', 'file'),
+                // Histogram bounds in seconds; null is Prometheus's defaults.
+                'buckets' => null,
             ],
             'redis' => [
                 'url' => Env::string('REDIS_URL'),
@@ -2620,6 +2730,17 @@ final class Bootstrap
                 // false otherwise, because a client should not choose the id its
                 // own requests are logged under.
                 'trust_incoming_ids' => false,
+                // W3C Trace Context (the traceparent and tracestate headers).
+                'traceparent' => [
+                    // Join the trace a request's traceparent names. Off unless
+                    // something upstream traces -- a service mesh, a gateway, a
+                    // calling service -- for the reason trust_incoming_ids is.
+                    'accept' => Env::bool('TRACEPARENT_ACCEPT', false),
+                    // Send traceparent with every outgoing Http\Client request
+                    // that did not set its own, so the service called joins
+                    // this trace. The ids are random; nothing else is sent.
+                    'send' => Env::bool('TRACEPARENT_SEND', true),
+                ],
             ],
             'localization' => [
                 'store' => Env::string('LOCALIZATION_STORE', 'database'),

@@ -51,7 +51,7 @@ A real environment variable beats the same name in `.env`.
 | `CACHE_TTL` | `cache.ttl` | 3600 | Seconds an entry lives when the caller does not say. |
 | `OUTBOX_ENABLED` | `outbox.enabled` | false | Enables the transactional outbox and its migration. |
 | `WORKFLOWS_ENABLED` | `workflows.enabled` | false | Enables workflow migrations and the outbox. |
-| `QUEUE_STORE` | `queue.store` | sync | sync (no worker), file, database or memory. |
+| `QUEUE_STORE` | `queue.store` | sync | sync (no worker), file, database, redis or memory. |
 | `QUEUE_CONNECTION` | `queue.connection` | empty (default connection) | Connection for the database queue store. |
 | `QUEUE_NAME` | `queue.queue` | default | Queue a job goes on when it does not say. |
 | `QUEUE_TRIES` | `queue.tries` | 3 | Attempts before a job is recorded as failed. |
@@ -84,16 +84,23 @@ A real environment variable beats the same name in `.env`.
 | `SESSION_COOKIE_SECURE` | `session.cookie.secure` | unset (follow the request) | Require HTTPS for the session cookie. |
 | `SECURITY_COUNTERS` | `security.counters` | file | file, database, redis, or memory (tests). |
 | `SECURITY_COUNTERS_CONNECTION` | `security.counters_connection` | empty (default connection) | Connection for SQL counters. |
+| `MTLS_CERTIFICATE_HEADER` | `security.mtls.certificate_header` | empty (server variables only) | Header a trusted proxy puts the client certificate in. |
+| `MTLS_VERIFY_HEADER` | `security.mtls.verify_header` | X-Client-Verify | Header a trusted proxy puts `SUCCESS` in; empty when it forwards verified certificates only. |
 | `SCHEDULER_LOCK` | `scheduler.lock` | file | file, database, redis, or memory (tests). |
 | `SCHEDULER_LOCK_CONNECTION` | `scheduler.lock_connection` | empty (default connection) | Connection for SQL scheduler locks and claims. |
 | `SCHEDULER_TIMEZONE` | `scheduler.timezone` | unset (APP_TIMEZONE) | Clock scheduled tasks are read against. |
 | `SCHEDULER_LOCK_TTL` | `scheduler.lock_ttl` | 3600 | Seconds a schedule lock survives a crashed process. |
-| `REDIS_URL` | `redis.url` | unset | Redis endpoint for counters and scheduler locks. |
+| `REDIS_URL` | `redis.url` | unset | Redis endpoint for counters, scheduler locks and the redis queue store. |
 | `REDIS_PREFIX` | `redis.prefix` | lphp | Key prefix shared by the nodes of one deployment. |
 | `LOG_LEVEL` | `logging.level` | unset (debug if APP_DEBUG, else info) | Lowest level written. |
 | `LOG_CONNECTION` | `logging.database.connection` | empty (default connection) | Connection for the database log writer. |
 | `APP_PROFILE` | `observability.profile` | false | Record where each request's time went. Do not leave on. |
 | `SLOW_QUERY_MS` | `observability.slow_query_ms` | 0 (off) | Log statements slower than this many milliseconds. |
+| `TRACEPARENT_ACCEPT` | `observability.traceparent.accept` | false | Join the W3C trace an incoming `traceparent` names. |
+| `TRACEPARENT_SEND` | `observability.traceparent.send` | true | Send `traceparent` with outgoing HTTP client requests. |
+| `METRICS_ENABLED` | `metrics.enabled` | false | Record Prometheus metrics and serve `GET /metrics`. |
+| `METRICS_TOKEN` | `metrics.token` | unset | Bearer token `GET /metrics` requires. |
+| `METRICS_STORE` | `metrics.store` | file | file, redis, or memory (tests). |
 
 Every one of these is also in [`.env.example`](../../.env.example), and an
 architecture test fails if the framework reads one that is not listed there.
@@ -233,6 +240,9 @@ See [Storage](storage.md).
 | `security.counters` | `'file'` | `SECURITY_COUNTERS` |
 | `security.counters_connection` | `null` | `SECURITY_COUNTERS_CONNECTION` |
 | `security.max_request_bytes` | `8388608` | `MAX_REQUEST_BYTES` |
+| `security.mtls.certificate_header` | `''` (server variables only) | `MTLS_CERTIFICATE_HEADER` |
+| `security.mtls.verify_header` | `'X-Client-Verify'` | `MTLS_VERIFY_HEADER` |
+| `security.mtls.allow` | `[]` | — |
 | `security.headers.csp` | `null` (the default policy on HTML pages while debug is off; `''` for none) | — |
 | `security.headers.hsts_days` | `0` | — |
 | `security.headers.hsts_subdomains` | `false` | — |
@@ -282,6 +292,15 @@ See [Storage](storage.md).
 | `scheduler.lock_connection` | `null` | `SCHEDULER_LOCK_CONNECTION` |
 | `scheduler.lock_ttl` | `3600` | `SCHEDULER_LOCK_TTL` |
 | `scheduler.timezone` | `null` | `SCHEDULER_TIMEZONE` |
+
+### `metrics`
+
+| Key | Default | Environment variable |
+|---|---|---|
+| `metrics.enabled` | `false` | `METRICS_ENABLED` |
+| `metrics.token` | `null` | `METRICS_TOKEN` |
+| `metrics.store` | `'file'` | `METRICS_STORE` |
+| `metrics.buckets` | `null` | — |
 
 ### `redis`
 
@@ -361,6 +380,8 @@ for PHP configuration files and multi-host deployment.
 | `observability.profile` | `false` | `APP_PROFILE` |
 | `observability.slow_query_ms` | `0` | `SLOW_QUERY_MS` |
 | `observability.trust_incoming_ids` | `false` | — |
+| `observability.traceparent.accept` | `false` | `TRACEPARENT_ACCEPT` |
+| `observability.traceparent.send` | `true` | `TRACEPARENT_SEND` |
 
 ### `localization`
 
