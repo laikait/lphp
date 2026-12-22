@@ -10,6 +10,7 @@ use App\Engine\Queue\QueuedJob;
 use App\Engine\Queue\QueueReservationMigration;
 use App\Engine\Queue\QueueStore;
 use App\Engine\Queue\QueueTableMigration;
+use App\Engine\Queue\QueueTraceMigration;
 use App\Engine\Queue\Stores\DatabaseStore;
 use App\Engine\Queue\Stores\FileStore;
 use App\Engine\Queue\Stores\MemoryStore;
@@ -154,6 +155,7 @@ final class StoreConformanceTest extends TestCase
 
                 $migration->up($tables);
                 (new QueueReservationMigration(self::TABLE))->up($tables);
+                (new QueueTraceMigration(self::TABLE))->up($tables);
 
                 return new DatabaseStore(static fn(): Connection => $connection, self::TABLE);
             }];
@@ -472,6 +474,28 @@ final class StoreConformanceTest extends TestCase
         $store->forget('a');
 
         self::assertSame([], $store->failed());
+    }
+
+    /** @param \Closure(): QueueStore $make */
+    #[DataProvider('stores')]
+    public function test_the_trace_it_was_queued_from_survives_every_step(\Closure $make): void
+    {
+        $traceparent = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+        $store = $make();
+        $job = $this->job('a');
+        $store->push(new QueuedJob($job->id, $job->queue, $job->class, $job->payload, availableAt: $job->availableAt, createdAt: $job->createdAt, traceParent: $traceparent));
+
+        $reserved = $store->reserve('default', 60);
+        self::assertNotNull($reserved);
+        self::assertSame($traceparent, $reserved->traceParent);
+
+        $store->release($reserved->releasedAfter(0));
+        $again = $store->reserve('default', 60);
+        self::assertNotNull($again);
+        self::assertSame($traceparent, $again->traceParent);
+
+        $store->fail($again->failedWith(new \RuntimeException('nope')));
+        self::assertSame($traceparent, $store->failed()[0]->traceParent ?? null);
     }
 
     /** @param \Closure(): QueueStore $make */

@@ -154,6 +154,7 @@ final class OutboxSliceTest extends TestCase
 
         (new \App\Engine\Queue\QueueTableMigration())->up($db->tables());
         (new \App\Engine\Queue\QueueReservationMigration('jobs'))->up($db->tables());
+        (new \App\Engine\Queue\QueueTraceMigration('jobs'))->up($db->tables());
         self::assertSame(0, $this->console($app, 'outbox:retry', $id)[0]);
         self::assertFalse($outbox->retry($db, $id));
         self::assertSame(1, $db->table('jobs')->count());

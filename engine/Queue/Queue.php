@@ -91,6 +91,8 @@ final class Queue
             // hour later on another machine, logs under this correlation, which
             // is what makes "what did that request cause" answerable.
             correlationId: $this->tracer?->current()->correlationId,
+            // And the W3C trace, so the job is a span of it wherever it runs.
+            traceParent: $this->tracer?->current()->traceparent(),
         );
     }
 
@@ -144,6 +146,7 @@ final class Queue
                 // Still the chain that caused it. Somebody retrying a failure is
                 // usually reading its log lines at the same time.
                 correlationId: $failure->correlationId,
+                traceParent: $failure->traceParent,
             ));
         }
 

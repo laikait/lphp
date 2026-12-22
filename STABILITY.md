@@ -197,6 +197,9 @@ namespace beats a shorter one.
 | `App\Engine\MCP\Validation\*` | Internal | the schema subset is documented; the validator is not |
 | `App\Engine\Model\*` | Stable | |
 | `App\Engine\Model\Attributes` | Internal | |
+| `App\Engine\Metrics\*` | Internal | |
+| `App\Engine\Metrics\Metrics` | Stable | `counter()`, `histogram()`, `gauge()`, `increment()`, `observe()`, `batch()`; see [Metrics](docs/reference/metrics.md) |
+| `App\Engine\Metrics\MetricsEndpoint` | Stable | the `GET /metrics` handler; an application without Shared registers it itself |
 | `App\Engine\Module\*` | Internal | |
 | `App\Engine\Module\ModuleContext` | Stable | |
 | `App\Engine\Module\ModuleException` | Stable | |

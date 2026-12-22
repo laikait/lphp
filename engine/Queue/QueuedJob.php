@@ -52,6 +52,12 @@ final class QueuedJob
          */
         public readonly ?string $correlationId = null,
         public readonly ?string $reservation = null,
+        /**
+         * The W3C traceparent of the work that queued this, so the job runs as a
+         * span of the same distributed trace. Null for a job queued by an older
+         * version of this framework, which starts a trace of its own.
+         */
+        public readonly ?string $traceParent = null,
     ) {}
 
     /**
@@ -141,6 +147,7 @@ final class QueuedJob
             'error' => $this->error,
             'correlationId' => $this->correlationId,
             'reservation' => $this->reservation,
+            'traceParent' => $this->traceParent,
         ];
     }
 
@@ -174,6 +181,7 @@ final class QueuedJob
             error: isset($data['error']) && \is_string($data['error']) ? $data['error'] : null,
             correlationId: isset($data['correlationId']) && \is_string($data['correlationId']) ? $data['correlationId'] : null,
             reservation: \is_string($data['reservation'] ?? null) ? $data['reservation'] : null,
+            traceParent: \is_string($data['traceParent'] ?? null) ? $data['traceParent'] : null,
         );
     }
 
@@ -203,6 +211,7 @@ final class QueuedJob
             error: $error ?? $this->error,
             correlationId: $this->correlationId,
             reservation: $reservation ?? $this->reservation,
+            traceParent: $this->traceParent,
         );
     }
 }

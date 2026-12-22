@@ -94,6 +94,11 @@ A real environment variable beats the same name in `.env`.
 | `LOG_CONNECTION` | `logging.database.connection` | empty (default connection) | Connection for the database log writer. |
 | `APP_PROFILE` | `observability.profile` | false | Record where each request's time went. Do not leave on. |
 | `SLOW_QUERY_MS` | `observability.slow_query_ms` | 0 (off) | Log statements slower than this many milliseconds. |
+| `TRACEPARENT_ACCEPT` | `observability.traceparent.accept` | false | Join the W3C trace an incoming `traceparent` names. |
+| `TRACEPARENT_SEND` | `observability.traceparent.send` | true | Send `traceparent` with outgoing HTTP client requests. |
+| `METRICS_ENABLED` | `metrics.enabled` | false | Record Prometheus metrics and serve `GET /metrics`. |
+| `METRICS_TOKEN` | `metrics.token` | unset | Bearer token `GET /metrics` requires. |
+| `METRICS_STORE` | `metrics.store` | file | file, redis, or memory (tests). |
 
 Every one of these is also in [`.env.example`](../../.env.example), and an
 architecture test fails if the framework reads one that is not listed there.
@@ -283,6 +288,15 @@ See [Storage](storage.md).
 | `scheduler.lock_ttl` | `3600` | `SCHEDULER_LOCK_TTL` |
 | `scheduler.timezone` | `null` | `SCHEDULER_TIMEZONE` |
 
+### `metrics`
+
+| Key | Default | Environment variable |
+|---|---|---|
+| `metrics.enabled` | `false` | `METRICS_ENABLED` |
+| `metrics.token` | `null` | `METRICS_TOKEN` |
+| `metrics.store` | `'file'` | `METRICS_STORE` |
+| `metrics.buckets` | `null` | — |
+
 ### `redis`
 
 | Key | Default | Environment variable |
@@ -361,6 +375,8 @@ for PHP configuration files and multi-host deployment.
 | `observability.profile` | `false` | `APP_PROFILE` |
 | `observability.slow_query_ms` | `0` | `SLOW_QUERY_MS` |
 | `observability.trust_incoming_ids` | `false` | — |
+| `observability.traceparent.accept` | `false` | `TRACEPARENT_ACCEPT` |
+| `observability.traceparent.send` | `true` | `TRACEPARENT_SEND` |
 
 ### `localization`
 

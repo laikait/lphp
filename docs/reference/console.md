@@ -206,6 +206,7 @@ uses, under the module name `engine`. The kernel has no idea they exist: delete
 |---|---|
 | `queue:work` | Run queued jobs until told to stop. |
 | `queue:status` | What is waiting on each queue, and what has failed. |
+| `metrics` | Print the Prometheus metrics `GET /metrics` would answer; `--clear` resets them. |
 | `queue:failed` | The jobs that gave up; retry or discard them. |
 | `outbox:relay` | Transfer committed outbox jobs to the configured queue. |
 | `outbox:status` | Show pending jobs, their oldest age, and handoff errors. |

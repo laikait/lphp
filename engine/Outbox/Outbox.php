@@ -152,6 +152,7 @@ final class Outbox
             availableAt: $retryId === null ? $message->availableAt : \time(),
             createdAt: $message->createdAt,
             correlationId: $message->correlationId,
+            traceParent: $message->traceParent,
         );
 
         $handoff = static function () use ($sameConnection, $target, $job, $outbox, $message): void {

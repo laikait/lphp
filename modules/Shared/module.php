@@ -10,6 +10,7 @@ use App\Engine\Database\ConnectionManager;
 use App\Engine\Database\SqlSource;
 use App\Engine\Http\Request;
 use App\Engine\Http\Response;
+use App\Engine\Metrics\MetricsEndpoint;
 use App\Engine\Module\ModuleContext;
 use App\Engine\Routing\RouteCollector;
 use App\Engine\Routing\Router;
@@ -89,6 +90,10 @@ return static function (ModuleContext $module): void {
         // For a load balancer or an uptime monitor: 200 when this instance can
         // serve, 503 when it cannot. Replaceable the same way as "/".
         $routes->get('/health', HealthCheck::class)->name('health')->meta(['api' => true]);
+
+        // For Prometheus. 404 unless METRICS_ENABLED, and a bearer token
+        // (METRICS_TOKEN) is required when it is on. Replaceable like "/".
+        $routes->get('/metrics', MetricsEndpoint::class)->name('metrics')->meta(['api' => true, 'openapi' => false]);
 
         // Where a local disk's temporaryUrl() points: a signed link, refused
         // with 403 when changed and 410 once expired, before the handler runs.

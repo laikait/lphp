@@ -13,6 +13,16 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- **Prometheus metrics.** `METRICS_ENABLED=true` serves `GET /metrics`, behind
+  a bearer token, with request counts and durations by route pattern, job
+  outcomes and durations, and queue depth. Modules declare their own counters,
+  histograms and gauges through `Metrics`. Counts live in a file per machine or
+  in Redis. [Metrics](docs/reference/metrics.md)
+- **W3C trace context.** Log records carry `trace_id` and `span_id`; outgoing
+  HTTP client requests send `traceparent`; queued jobs join the trace that
+  queued them; `TRACEPARENT_ACCEPT=true` joins an incoming request's trace.
+  The database queue and outbox need `php laika migrate`.
+  [W3C trace context](docs/reference/observability.md#w3c-trace-context-joining-other-services-traces)
 - **Redis queue store.** Set `QUEUE_STORE=redis` to keep queued jobs in the
   Redis at `REDIS_URL`, shared by workers on any number of machines. Needs
   `predis/predis`. [Queue stores](docs/reference/queue.md#the-stores)

@@ -6,6 +6,7 @@ namespace App\Engine\Queue;
 
 use App\Engine\Container\Container;
 use App\Engine\Hook\HookEngine;
+use App\Engine\Observability\TraceContext;
 use App\Engine\Observability\TraceKind;
 use App\Engine\Observability\Tracer;
 use App\Engine\Support\Sealer;
@@ -45,7 +46,7 @@ final class JobRunner
      *
      * The job gets its own id and the correlation it was queued with, so every
      * line it logs can be found both as "this job" and as "what that request
-     * caused". The trace ends however the job does -- a failing job run
+     * caused". It is also a child span of the W3C trace it was queued from. The trace ends however the job does -- a failing job run
      * synchronously must not leave its id on the rest of the request's log.
      *
      * @throws \Throwable whatever the job threw
@@ -59,7 +60,7 @@ final class JobRunner
         }
 
         $this->tracer->within(
-            $this->tracer->begin(TraceKind::Job, $queued->correlationId),
+            $this->tracer->begin(TraceKind::Job, $queued->correlationId, TraceContext::parse($queued->traceParent)),
             fn() => $this->execute($queued),
         );
     }

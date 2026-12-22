@@ -10,12 +10,16 @@ use App\Engine\Core\ExecutionContext;
 use App\Engine\Database\Connection;
 use App\Engine\Database\ConnectionManager;
 use App\Engine\Database\DatabaseException;
+use App\Engine\Filter\FilterEngine;
 use App\Engine\Hook\HookEngine;
+use App\Engine\Http\Client\Client;
+use App\Engine\Http\Client\FakeTransport;
 use App\Engine\Http\Request;
 use App\Engine\Logging\LogManager;
 use App\Engine\Logging\LogRecord;
 use App\Engine\Observability\Profiler;
 use App\Engine\Observability\Report;
+use App\Engine\Observability\TraceKind;
 use App\Engine\Observability\Tracer;
 use App\Engine\Queue\Queue;
 use App\Engine\Queue\Worker;
@@ -114,6 +118,77 @@ final class ObservabilitySliceTest extends TestCase
         self::assertNotNull($ranAs, 'the job did not run');
         self::assertSame($request->id, $ranAs->correlationId);
         self::assertNotSame($request->id, $ranAs->id);
+    }
+
+    // ---- W3C trace context ----------------------------------------------------------
+
+    private const TRACEPARENT = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
+
+    /** Queued while serving a request, run by a worker afterwards: one W3C trace. */
+    public function test_a_job_queued_by_a_request_runs_as_a_span_of_its_trace(): void
+    {
+        TracedJob::reset();
+        $app = $this->fixtureApplication(['queue' => ['store' => 'memory']])->boot();
+        $container = $app->container();
+        $tracer = $container->get(Tracer::class);
+
+        $request = $tracer->beginRequest($this->request('/invoices/run'));
+        $container->get(Queue::class)->push(new TracedJob());
+        $tracer->end($request);
+
+        // The worker is a console trace of its own; the job must not join that one.
+        $tracer->within($tracer->begin(TraceKind::Console), static function () use ($container): void {
+            $container->get(Worker::class)->runOnce(new WorkerOptions(tries: 1, timeout: 60, sleep: 0, stopWhenEmpty: true));
+        });
+
+        $ranAs = TracedJob::$ranAs;
+
+        self::assertNotNull($ranAs, 'the job did not run');
+        self::assertSame($request->context->traceId, $ranAs->context->traceId);
+        self::assertSame($request->context->spanId, $ranAs->parentSpanId);
+    }
+
+    public function test_a_request_joins_its_callers_trace_only_when_accepted(): void
+    {
+        $request = $this->request('/items', ['headers' => ['traceparent' => self::TRACEPARENT]]);
+
+        [$ignoring, $ignored] = $this->logged($this->fixtureApplication());
+        [$accepting, $accepted] = $this->logged($this->fixtureApplication(['observability' => ['traceparent' => ['accept' => true]]]));
+
+        $ignoring->handle($this->request('/kaboom', ['headers' => ['traceparent' => self::TRACEPARENT]]));
+        $accepting->handle($this->request('/kaboom', ['headers' => ['traceparent' => self::TRACEPARENT]]));
+
+        self::assertNotSame('4bf92f3577b34da6a3ce929d0e0e4736', $this->recordIn($ignored, 'error')->context['trace_id']);
+        self::assertSame('4bf92f3577b34da6a3ce929d0e0e4736', $this->recordIn($accepted, 'error')->context['trace_id']);
+        self::assertMatchesRegularExpression('/^[0-9a-f]{16}$/', $this->recordIn($accepted, 'error')->context['span_id']);
+        self::assertSame(200, $accepting->handle($request)->status());
+    }
+
+    public function test_outgoing_http_carries_the_current_trace(): void
+    {
+        $container = $this->fixtureApplication()->boot()->container();
+        $tracer = $container->get(Tracer::class);
+        $fake = (new FakeTransport())->push()->push();
+        $client = new Client($fake, $container->get(FilterEngine::class), resolve: static fn(): array => ['8.8.8.8']);
+
+        $trace = $tracer->beginRequest($this->request('/'));
+        $client->get('https://api.example.test/one');
+        $client->withHeaders(['traceparent' => self::TRACEPARENT])->get('https://api.example.test/two');
+        $tracer->end($trace);
+
+        self::assertSame($trace->traceparent(), $fake->sent()[0]->header('traceparent'));
+        self::assertSame(self::TRACEPARENT, $fake->sent()[1]->header('traceparent'), 'a header the caller set is left alone');
+    }
+
+    public function test_outgoing_http_can_be_told_not_to_carry_it(): void
+    {
+        $container = $this->fixtureApplication(['observability' => ['traceparent' => ['send' => false]]])->boot()->container();
+        $fake = (new FakeTransport())->push();
+        $client = new Client($fake, $container->get(FilterEngine::class), resolve: static fn(): array => ['8.8.8.8']);
+
+        $client->get('https://api.example.test/one');
+
+        self::assertNull($fake->sent()[0]->header('traceparent'));
     }
 
     // ---- profiling ----------------------------------------------------------------
