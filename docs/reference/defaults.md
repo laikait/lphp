@@ -51,7 +51,7 @@ A real environment variable beats the same name in `.env`.
 | `CACHE_TTL` | `cache.ttl` | 3600 | Seconds an entry lives when the caller does not say. |
 | `OUTBOX_ENABLED` | `outbox.enabled` | false | Enables the transactional outbox and its migration. |
 | `WORKFLOWS_ENABLED` | `workflows.enabled` | false | Enables workflow migrations and the outbox. |
-| `QUEUE_STORE` | `queue.store` | sync | sync (no worker), file, database or memory. |
+| `QUEUE_STORE` | `queue.store` | sync | sync (no worker), file, database, redis or memory. |
 | `QUEUE_CONNECTION` | `queue.connection` | empty (default connection) | Connection for the database queue store. |
 | `QUEUE_NAME` | `queue.queue` | default | Queue a job goes on when it does not say. |
 | `QUEUE_TRIES` | `queue.tries` | 3 | Attempts before a job is recorded as failed. |
@@ -88,7 +88,7 @@ A real environment variable beats the same name in `.env`.
 | `SCHEDULER_LOCK_CONNECTION` | `scheduler.lock_connection` | empty (default connection) | Connection for SQL scheduler locks and claims. |
 | `SCHEDULER_TIMEZONE` | `scheduler.timezone` | unset (APP_TIMEZONE) | Clock scheduled tasks are read against. |
 | `SCHEDULER_LOCK_TTL` | `scheduler.lock_ttl` | 3600 | Seconds a schedule lock survives a crashed process. |
-| `REDIS_URL` | `redis.url` | unset | Redis endpoint for counters and scheduler locks. |
+| `REDIS_URL` | `redis.url` | unset | Redis endpoint for counters, scheduler locks and the redis queue store. |
 | `REDIS_PREFIX` | `redis.prefix` | lphp | Key prefix shared by the nodes of one deployment. |
 | `LOG_LEVEL` | `logging.level` | unset (debug if APP_DEBUG, else info) | Lowest level written. |
 | `LOG_CONNECTION` | `logging.database.connection` | empty (default connection) | Connection for the database log writer. |

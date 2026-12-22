@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Queue;
 
+use App\Engine\Cache\RedisConnection;
 use App\Engine\Database\Connection;
 use App\Engine\Queue\QueuedJob;
 use App\Engine\Queue\QueueReservationMigration;
@@ -12,6 +13,7 @@ use App\Engine\Queue\QueueTableMigration;
 use App\Engine\Queue\Stores\DatabaseStore;
 use App\Engine\Queue\Stores\FileStore;
 use App\Engine\Queue\Stores\MemoryStore;
+use App\Engine\Queue\Stores\RedisStore;
 use App\Tests\Support\TestCase;
 use App\Tests\Support\TestDatabases;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -40,6 +42,13 @@ final class StoreConformanceTest extends TestCase
 
     /** @var list<Connection> */
     private static array $connections = [];
+
+    protected function setUp(): void
+    {
+        if ($this->dataName() === 'redis' && !\getenv('LPHP_TEST_REDIS_URL')) {
+            self::markTestSkipped('Set LPHP_TEST_REDIS_URL to run Redis conformance tests.');
+        }
+    }
 
     public static function tearDownAfterClass(): void
     {
@@ -87,6 +96,10 @@ final class StoreConformanceTest extends TestCase
 
                 return new FileStore($directory);
             }],
+            // Its own prefix per test, so no two runs and no real deployment share keys.
+            'redis' => [static fn(): QueueStore => new RedisStore(
+                new RedisConnection(\getenv('LPHP_TEST_REDIS_URL') ?: 'redis://127.0.0.1:6379', 'lphp-contract-' . \bin2hex(\random_bytes(12))),
+            )],
             ...self::databaseStores(),
         ];
     }

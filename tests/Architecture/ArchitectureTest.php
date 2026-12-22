@@ -2366,6 +2366,7 @@ final class ArchitectureTest extends TestCase
             'engine/Queue/Stores/DatabaseStore.php',
             'engine/Queue/Stores/FileStore.php',
             'engine/Queue/Stores/MemoryStore.php',
+            'engine/Queue/Stores/RedisStore.php',
             'engine/Queue/Stores/SyncStore.php',
             'engine/Queue/Worker.php',
             'engine/Queue/WorkerOptions.php',

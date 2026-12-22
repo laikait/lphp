@@ -28,7 +28,7 @@
         "ext-zip": "Export and import Studio module and group packages.",
         "ext-gd": "Resize images and create thumbnails with MediaManager.",
         "ext-sodium": "Security\\Encrypter. Bundled with PHP; only needed if it was switched off.",
-        "predis/predis": "Required when rate-limit counters or scheduler locks use Redis."
+        "predis/predis": "Required when rate-limit counters, scheduler locks or the queue use Redis."
     },
     "autoload": {
         "psr-4": {

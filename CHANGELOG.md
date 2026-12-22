@@ -13,6 +13,9 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- **Redis queue store.** Set `QUEUE_STORE=redis` to keep queued jobs in the
+  Redis at `REDIS_URL`, shared by workers on any number of machines. Needs
+  `predis/predis`. [Queue stores](docs/reference/queue.md#the-stores)
 - [Studio 1.0.0 RC1](docs/guides/studio.md#version-history-and-compatibility)
   supports cross-module class changes, native route access previews,
   registration ordering, nested workflow steps and SQLite sandbox checks.

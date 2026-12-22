@@ -139,6 +139,7 @@ use App\Engine\Queue\QueueStore;
 use App\Engine\Queue\QueueTableMigration;
 use App\Engine\Queue\Stores\DatabaseStore as QueueDatabaseStore;
 use App\Engine\Queue\Stores\FileStore as QueueFileStore;
+use App\Engine\Queue\Stores\RedisStore as QueueRedisStore;
 use App\Engine\Queue\Stores\MemoryStore;
 use App\Engine\Queue\Stores\SyncStore;
 use App\Engine\Queue\Worker;
@@ -1323,6 +1324,7 @@ final class Bootstrap
                 ),
                 $settings->string('queue.table', QueueDatabaseStore::DEFAULT_TABLE) ?? QueueDatabaseStore::DEFAULT_TABLE,
             ),
+            'redis' => new QueueRedisStore($container->get(RedisConnection::class)),
             'memory', 'array' => new MemoryStore(),
             default => new SyncStore($runner),
         };
@@ -2307,7 +2309,7 @@ final class Bootstrap
                 'enabled' => Env::bool('WORKFLOWS_ENABLED', false),
             ],
             'queue' => [
-                // sync, file, database or memory. See queueStore() for why sync is the
+                // sync, file, database, redis or memory. See queueStore() for why sync is the
                 // default and what the other two cost on a machine with no
                 // worker running.
                 'store' => Env::string('QUEUE_STORE', 'sync'),

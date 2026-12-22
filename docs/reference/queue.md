@@ -53,6 +53,7 @@ it is **dispatched** instead — loudly, at the line that made the mistake.
 | `sync` | immediately, where they were dispatched | you have not set up a worker. **The default** |
 | `file` | from `system/Queue`, by `queue:work` | one machine |
 | `database` | from a table, by `queue:work` | any number of machines |
+| `redis` | from Redis at `REDIS_URL`, by `queue:work` | any number of machines sharing one Redis |
 | `memory` | in this process only | tests and one-off batch commands |
 
 **Why sync by default?** The alternatives fail quietly on a machine nobody has
@@ -66,10 +67,16 @@ the caller is still on the stack — and swallowing it would be pretending to be
 queue. A job that throws breaks the request that dispatched it, exactly as the
 code would have if it had never been deferred.
 
-**A Redis store is not built**, for the same reason the cache has none: the
-extension is not installed here, and a store written blind would be unverified.
-What makes adding one safe is `tests/Unit/Queue/StoreConformanceTest`, which
-runs the same twenty assertions against every store — and an architecture test
+**The Redis store** uses the same `REDIS_URL` and `REDIS_PREFIX` as shared
+rate limits and scheduler locks, and needs `composer require predis/predis:^3.0`.
+Reserving a job is a single Lua script, so two workers can never take the same
+job, and a reservation lapses on its own when a worker dies. Use a Redis that
+keeps what it is given: `maxmemory-policy noeviction` and persistence (AOF or
+RDB) switched on, or queued jobs can disappear. Workers compare times with their
+own clocks, so keep every machine's clock in sync.
+
+`tests/Unit/Queue/StoreConformanceTest` runs the same assertions against every
+store, Redis included when `LPHP_TEST_REDIS_URL` is set. An architecture test
 fails if a store exists that it does not cover.
 
 ## Running a worker
