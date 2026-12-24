@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Engine\Bootstrap;
 
+use App\Engine\Asset\AssetBundle;
 use App\Engine\Asset\AssetKind;
 use App\Engine\Asset\AssetManager;
 use App\Engine\Asset\AssetRegistry;
@@ -11,6 +12,7 @@ use App\Engine\Asset\AssetResolver;
 use App\Engine\Asset\AssetServer;
 use App\Engine\Asset\AssetSource;
 use App\Engine\Asset\AssetVersioning;
+use App\Engine\Asset\BundleStore;
 use App\Engine\Auth\AccessRegistry;
 use App\Engine\Auth\Authenticators\SessionAuthenticator;
 use App\Engine\Auth\Authenticators\TokenAuthenticator;
@@ -330,6 +332,11 @@ final class Bootstrap
         $views = new TemplateRegistry();
         $views->add(null, Path::join($basePath, 'templates'), TemplateSource::OVERRIDE);
 
+        // The engine's default templates (errors/*, emails/*, reports/invoice).
+        // Registered last in the search order, so a templates/errors/ file in
+        // the application, or in a theme, replaces them without any wiring.
+        $views->add(null, Path::join($basePath, 'engine', 'Template', 'Defaults'), TemplateSource::ENGINE);
+
         // Template resolution is a filesystem search per name, and a page with
         // a layout and six partials does it seven times. The manager memoises
         // within a request on its own; the cache is what carries the answer
@@ -478,6 +485,27 @@ final class Bootstrap
             }
         }, 1, 'engine');
         $container->instance(TemplateHelpers::class, $helpers);
+
+        // style()/script() register, styles()/scripts() print: one <link> and
+        // one classic <script> per page. See AssetBundle. Request-scoped state,
+        // so it starts empty on every request like the theme above.
+        $bundle = new AssetBundle($manager);
+        $container->instance(AssetBundle::class, $bundle);
+        $hooks->add('request.received', static function () use ($bundle): void {
+            $bundle->clear();
+        }, 0, 'engine');
+        $helpers->addFunction('style', static function (string $path, string $kind = 'template', ?string $name = null) use ($bundle): string {
+            $bundle->style($path, $kind, $name);
+
+            return '';
+        }, true);
+        $helpers->addFunction('script', static function (string $path, string $kind = 'template', ?string $name = null, bool $module = false) use ($bundle): string {
+            $bundle->script($path, $kind, $name, $module);
+
+            return '';
+        }, true);
+        $helpers->addFunction('styles', static fn(): string => $bundle->styleTag(), true);
+        $helpers->addFunction('scripts', static fn(): string => $bundle->scriptTags(), true);
         self::features($container, $settings, $hooks, $filters, $helpers);
 
         // The console. The framework's own commands are registered here through
@@ -507,6 +535,7 @@ final class Bootstrap
             $filters,
             (bool) $settings->get('app.debug', false),
             \is_int($maxAge = $settings->get('assets.max_age', AssetServer::IMMUTABLE_MAX_AGE)) ? $maxAge : null,
+            new BundleStore(Path::join($basePath, 'system', 'Cache', 'assets')),
         ));
 
         // Model infrastructure. Both are stateful for the life of the request

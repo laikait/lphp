@@ -189,8 +189,7 @@ final class TemplateSliceTest extends TestCase
             self::assertStringNotContainsString($leak, $body, 'the markup leaks ' . $leak);
         }
 
-        self::assertStringContainsString('/assets/core/css/app.css?v=', $body);
-        self::assertStringContainsString('/assets/template/css/theme.css?v=', $body);
+        self::assertStringContainsString('/assets/bundle.css?f=core:css/laika-ui.css,core:css/app.css,template:css/theme.css,template:css/custom.css', $body);
     }
 
     /** The layout, the page and a module partial, composed without inheritance. */

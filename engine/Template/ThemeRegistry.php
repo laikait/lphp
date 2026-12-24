@@ -44,8 +44,7 @@ final class ThemeRegistry
 
     /**
      * Folders of templates/ itself that belong to no theme, so no theme can be
-     * called after them: the site's static files, the emails (which never
-     * follow a theme; see Mailer::render()) and the base error pages.
+     * called after them: the site's static files, the emails (themed per message; see Mailer::render()) and the base error pages.
      */
     private const RESERVED = ['assets', 'emails', 'errors'];
 

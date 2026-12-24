@@ -169,7 +169,7 @@ meta, `use()`, `asset()->template()`), so `/app/default/` is the theme
 `app/default`; a doubled slash in the middle is still refused.
 Some names are refused: `assets`, `emails` and `errors`, which are folders of
 `templates/` itself, and a module id such as `Example` (`templates/Example/`
-already overrides that module). Emails never follow a theme; see
+already overrides that module). Emails follow the theme active when they are sent or queued; see
 [Mail](mail.md#building-a-message).
 
 ### Use a theme for a page
@@ -364,8 +364,8 @@ templates/gallery.twig       common introduction, navigation and section layout
 templates/home.twig          GET /, declared by modules/Shared
 modules/Example/Templates/forms.twig   GET /forms, when Example is active
 public/assets/images/laika.svg   shared header logo and favicon
-templates/errors/404.twig    any path nothing answers
-templates/errors/error.twig  every other error status
+engine/Template/Defaults/      default errors/, emails/, reports/ and components/;
+                             a file of the same name under templates/ replaces it
 templates/assets/css/theme.css   their stylesheet, /assets/template/css/theme.css
 ```
 

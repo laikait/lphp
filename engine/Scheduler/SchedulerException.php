@@ -113,6 +113,21 @@ final class SchedulerException extends FrameworkException
         ));
     }
 
+    public static function noHistory(string $id, string $store): self
+    {
+        return new self(\sprintf(
+            'The schedule "%s" uses catchUp(), but the lock store (%s) does not implement ScheduleHistory, '
+            . 'so there is nowhere to record when it last ran.',
+            $id,
+            $store,
+        ));
+    }
+
+    public static function unusableHistory(string $file): self
+    {
+        return new self(\sprintf('The schedule history file %s cannot be read or written.', $file));
+    }
+
     public static function unwritable(string $directory): self
     {
         return new self(\sprintf(

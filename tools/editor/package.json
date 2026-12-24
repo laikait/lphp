@@ -8,7 +8,8 @@
     "test:browser": "node browser-test.mjs",
     "test:release": "node release-test.mjs",
     "test:storage": "node storage-test.mjs",
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "bundle": "node bundle.mjs"
   },
   "dependencies": {
     "@tiptap/core": "3.35.2",

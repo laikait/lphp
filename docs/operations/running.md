@@ -103,8 +103,10 @@ php laika up
 ```
 
 - **`cache:warm`** prepares the configuration and module list, so a request reads
-  two ready-made files instead of searching folders. It refuses to run with debug
-  on.
+  two ready-made files instead of searching folders. It also builds the layout's
+  stylesheet bundle into `system/Cache/assets/`; a page's own extra files are
+  built on its first visit, and `cache:clear` removes them all. It refuses to run
+  with debug on.
 - **Always `cache:clear` before `cache:warm`.** Adding or removing a module, or
   editing anything in `config/`, is **not** noticed on its own. Changing an
   environment variable is.

@@ -79,6 +79,7 @@ final class CacheClearCommand
             'modules' => ModuleRegistry::cacheFile($this->application->basePath()),
             'templates' => Path::join($root, 'templates'),
             'data' => Path::join($root, 'data'),
+            'assets' => Path::join($root, 'assets'),
         ] as $label => $path) {
             if (!\file_exists($path)) {
                 $output->line(\sprintf('  %-10s nothing cached', $label));

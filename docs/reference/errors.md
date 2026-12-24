@@ -57,7 +57,10 @@ something real.
 
 ## The application's own error page
 
-Create either of these and it is used:
+The engine ships default pages in `engine/Template/Defaults/errors/`: `404`,
+`503` (maintenance) and `error` (everything else). They are self-contained, with
+no layout or asset URL, so they work out of the box. To change one, create the
+same name in your application and it wins:
 
 ```
 templates/errors/404.twig     a lost visitor
@@ -65,8 +68,9 @@ templates/errors/error.twig   everything else
 ```
 
 A template named after the status wins; `errors/error` catches the rest; with
-neither, the framework's built-in page renders. A branded 404 costs one file, and
-it extends your ordinary layout because it is an ordinary template.
+none at all, the framework's built-in page renders. A branded 404 costs one
+file, and it can extend your ordinary layout because it is an ordinary template.
+Copy the engine's file as a starting point.
 
 Both are handed two variables:
 

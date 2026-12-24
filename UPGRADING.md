@@ -44,8 +44,9 @@ The URLs and route names are unchanged. Move any custom gallery template
 overrides to `templates/Example/forms.twig`.
 
 Deploy the shared layout, gallery and home templates with
-`templates/assets/css/theme.css`, `templates/assets/js/sections.js` and
-`public/assets/images/laika.svg`. See [removing Example](docs/guides/forms-and-tables.md#remove-the-example-module)
+`templates/assets/css/theme.css`, `public/assets/js/laika.bundle.js` (which now
+includes `templates/assets/js/sections.js`; the gallery no longer loads it
+separately) and `public/assets/images/laika.svg`. See [removing Example](docs/guides/forms-and-tables.md#remove-the-example-module)
 if your application has its own examples or uses that module name.
 
 ### HTML editor assets

@@ -77,10 +77,57 @@ final class Scheduler
         return $this->timezone;
     }
 
-    /** @return list<Schedule> */
+    /**
+     * What should run at this minute, missed ->catchUp() runs included.
+     *
+     * Reads only. If the history cannot be read the schedule is listed, so
+     * that running it reports the failure instead of skipping it in silence.
+     *
+     * @return list<Schedule>
+     */
     public function due(?\DateTimeImmutable $at = null): array
     {
-        return $this->schedules->due($at ?? $this->now(), $this->timezone);
+        $at ??= $this->now();
+
+        return \array_values(\array_filter($this->schedules->all(), function (Schedule $schedule) use ($at): bool {
+            if (!$schedule->catchesUp()) {
+                return $schedule->isDue($at, $this->timezone);
+            }
+
+            try {
+                return $this->outstanding($schedule, $at);
+            } catch (\Throwable) {
+                return true;
+            }
+        }));
+    }
+
+    /**
+     * Give every new ->catchUp() schedule a starting point.
+     *
+     * Without one there is nothing to have missed, so adding catchUp() never
+     * runs a task for time that passed before the scheduler first saw it.
+     */
+    public function startCatchUp(?\DateTimeImmutable $at = null): void
+    {
+        $at ??= $this->now();
+
+        foreach ($this->schedules->all() as $schedule) {
+            if (!$schedule->catchesUp()) {
+                continue;
+            }
+
+            try {
+                $history = $this->history($schedule);
+
+                if ($history->lastRun($schedule->id()) === null) {
+                    // The minute before, so this one can still be run.
+                    $history->recordRun($schedule->id(), self::minute($at) - 60);
+                }
+            } catch (\Throwable) {
+                // due() lists this schedule and running it reports why.
+            }
+        }
     }
 
     /**
@@ -92,6 +139,7 @@ final class Scheduler
     {
         $results = [];
         $at ??= $this->now();
+        $this->startCatchUp($at);
 
         foreach ($this->due($at) as $schedule) {
             $results[] = $this->runOne($schedule, $at);
@@ -156,12 +204,34 @@ final class Scheduler
         }
 
         try {
+            $late = false;
+
+            // Asked again under the lock: another runner may have caught up
+            // between due() and here.
+            if ($schedule->catchesUp() && $occurrence !== null) {
+                if (!$this->outstanding($schedule, $occurrence)) {
+                    return new ScheduleResult($schedule, ScheduleOutcome::Skipped, 'Nothing is outstanding for this schedule.');
+                }
+
+                $late = !$schedule->isDue($occurrence, $this->timezone);
+            }
+
             if ($occurrence !== null && $this->lock instanceof SharedScheduleLock
                 && !$this->lock->claimOccurrence($schedule->id(), \intdiv($occurrence->getTimestamp(), 60))) {
                 return new ScheduleResult($schedule, ScheduleOutcome::Skipped, 'Another runner already claimed this scheduled minute.');
             }
+            // Recorded before running: a task that kills the process must not
+            // be caught up again every minute afterwards.
+            if ($schedule->catchesUp()) {
+                $this->history($schedule)->recordRun($schedule->id(), self::minute($occurrence ?? $this->now()));
+            }
+
             $this->hooks->do('schedule.started', $schedule);
             [$outcome, $message, $output] = $this->execute($schedule);
+
+            if ($late) {
+                $message = \trim('Caught up a missed run. ' . $message);
+            }
 
             return new ScheduleResult(
                 $schedule,
@@ -180,6 +250,46 @@ final class Scheduler
             }
         }
 
+    }
+
+    private function outstanding(Schedule $schedule, \DateTimeImmutable $at): bool
+    {
+        $last = $this->history($schedule)->lastRun($schedule->id());
+
+        if ($last !== null && $last === self::minute($at)) {
+            return false;
+        }
+
+        if ($schedule->isDue($at, $this->timezone)) {
+            return true;
+        }
+
+        if ($last === null || $last > $at->getTimestamp()) {
+            return false;
+        }
+
+        // Compared as wall-clock readings, so that the hour a clock repeats in
+        // autumn is not mistaken for a missed one.
+        $zone = new \DateTimeZone($schedule->timezoneName() ?? $this->timezone);
+        $utc = new \DateTimeZone('UTC');
+        $wall = static fn(\DateTimeImmutable $time): \DateTimeImmutable
+            => new \DateTimeImmutable($time->setTimezone($zone)->format('Y-m-d H:i:s'), $utc);
+
+        $next = $schedule->expression()->nextRunAfter($wall(new \DateTimeImmutable('@' . $last)));
+
+        return $next !== null && $next <= $wall($at);
+    }
+
+    private function history(Schedule $schedule): ScheduleHistory
+    {
+        return $this->lock instanceof ScheduleHistory
+            ? $this->lock
+            : throw SchedulerException::noHistory($schedule->id(), $this->lock->describe());
+    }
+
+    private static function minute(\DateTimeImmutable $at): int
+    {
+        return \intdiv($at->getTimestamp(), 60) * 60;
     }
 
     /**

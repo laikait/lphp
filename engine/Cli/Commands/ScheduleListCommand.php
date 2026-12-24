@@ -58,13 +58,14 @@ final class ScheduleListCommand
 
         $rows = [];
         $shown = 0;
+        $pending = $this->scheduler->due($now);
 
         foreach ($schedules as $schedule) {
             if ($module !== null && $schedule->module !== $module) {
                 continue;
             }
 
-            $isDue = $schedule->isDue($now, $this->scheduler->timezone());
+            $isDue = \in_array($schedule, $pending, true);
 
             if ($due && !$isDue) {
                 continue;
@@ -106,7 +107,7 @@ final class ScheduleListCommand
     private function next(Schedule $schedule, \DateTimeImmutable $now, bool $isDue): string
     {
         if ($isDue) {
-            return 'now';
+            return $schedule->isDue($now, $this->scheduler->timezone()) ? 'now' : 'now (missed)';
         }
 
         $next = $schedule->nextRunAfter($now, $this->scheduler->timezone());

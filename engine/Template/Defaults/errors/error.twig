@@ -1,0 +1,35 @@
+{#
+ # Every other status.
+ #
+ # This is the engine's default, and it is deliberately self-contained: no
+ # layout, no stylesheet, no asset URL, so it renders even when the thing that
+ # broke is the application's layout or the asset pipeline.
+ #
+ # To replace it, create templates/errors/error.twig in the application (or in a
+ # theme's errors/ folder); that file wins and this one is never reached. Extend
+ # your own layout there if you like.
+ #
+ # In scope: `error` (an ErrorDocument), `home`, and `view`.
+ #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ error.status }} {{ error.title }}</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:4rem 1rem;color:#111;background:#fafafa;text-align:center}
+main{max-width:34rem;margin:0 auto}.status{font-size:4rem;font-weight:700;margin:0;color:#888}
+h1{font-size:1.5rem;margin:.25rem 0 1rem}p{margin:0 0 1rem}a{color:#2563eb}
+@media(prefers-color-scheme:dark){body{background:#111;color:#eee}a{color:#6ea8ff}}
+</style>
+</head>
+<body>
+<main>
+<p class="status">{{ error.status }}</p>
+<h1>{{ error.status >= 500 ? 'Something went wrong at our end' : 'That request could not be completed' }}</h1>
+<p>{{ error.message }}</p>
+<p><a href="{{ home|default('/') }}">Back to the home page</a></p>
+</main>
+</body>
+</html>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Engine\Scheduler\Locks;
 
 use App\Engine\Scheduler\OwnedScheduleLock;
+use App\Engine\Scheduler\ScheduleHistory;
 
 /**
  * A lock that lives for one process.
@@ -20,10 +21,23 @@ use App\Engine\Scheduler\OwnedScheduleLock;
  * the implementation to read first and the conformance suite is what keeps the
  * other one honest against it.
  */
-final class MemoryLock implements OwnedScheduleLock
+final class MemoryLock implements OwnedScheduleLock, ScheduleHistory
 {
     /** @var array<string, array{expiresAt: int, owner: ?string}> */
     private array $locks = [];
+
+    /** @var array<string, int> */
+    private array $runs = [];
+
+    public function lastRun(string $key): ?int
+    {
+        return $this->runs[$key] ?? null;
+    }
+
+    public function recordRun(string $key, int $time): void
+    {
+        $this->runs[$key] = $time;
+    }
 
     public function describe(): string
     {

@@ -231,3 +231,46 @@ context; route URLs are worked out per request. Under every SAPI this framework
 targets those come from the same `$_SERVER`, so they always agree. A resident
 worker serving many requests in one process is the case where they could not,
 and that is a reason to revisit this rather than a bug today.
+
+<!-- Twig below: GitHub Pages must not run it as Liquid. {% raw %} -->
+
+## One stylesheet and one script per page
+
+Register files with `style()` and `script()`, and print them once with
+`styles()` and `scripts()` (the default layout already does):
+
+```twig
+{% block styles %}{{ style('css/forms.css', 'module', 'Example') }}{% endblock %}
+{% block scripts %}{{ script('js/widget.js') }}{% endblock %}
+```
+
+`style(path, kind = 'template', name = null)` and
+`script(path, kind = 'template', name = null, module = false)` return nothing.
+`styles()` prints one `<link>` for everything registered, and `scripts()` prints
+one `<script>`; duplicates are dropped and order is kept. In a PHP template use
+`$view->call('style', ...)`, `$view->call('styles')`.
+
+The bundle is `/assets/bundle.css?f=...&v=...`. The URL lists its members, so the
+server keeps no state, and each member goes through the normal resolver: a path
+that would be refused as a single asset refuses the whole bundle (404). `v`
+changes when any member does, so the URL is cached as immutable.
+
+- **Joined bundles are stored on disk** in `system/Cache/assets/`, one file per
+  distinct file list and version, whatever `CACHE_STORE` is. `php laika
+  cache:clear` removes them, files older than a week are pruned when a new one
+  is written, and `app.debug` bypasses them. An unchanged bundle is a `304`
+  without reading any member file.
+- **Register styles before `{{ styles() }}` runs.** Inside `{% block styles %}`
+  or at the top of the layout. A `style()` call in `content` comes after `<head>`
+  and is not printed.
+- **ES modules are not bundled at request time.** Concatenating files that
+  `import` one another breaks them. Pass `module = true` and the file gets its
+  own `<script type="module">`.
+- **The framework's own scripts are bundled at build time.** `app.js` and
+  `laika-ui.js` with their imports are built into `js/laika.bundle.js`. After
+  editing any of them run `npm install && npm run bundle` in `tools/editor`
+  and commit the result. The editor, QR and render modules stay separate and
+  load on demand.
+- A path or name containing `,` or `:` cannot be bundled; use `view.asset()`.
+
+<!-- {% endraw %} -->

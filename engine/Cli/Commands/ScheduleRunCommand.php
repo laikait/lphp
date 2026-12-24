@@ -35,6 +35,10 @@ final class ScheduleRunCommand
     ): int {
         $now = new \DateTimeImmutable('now', new \DateTimeZone($this->scheduler->timezone()));
 
+        if (!$dryRun) {
+            $this->scheduler->startCatchUp($now);
+        }
+
         if ($id !== null) {
             return $this->one($output, $id, $now, $force, $dryRun);
         }
@@ -115,7 +119,7 @@ final class ScheduleRunCommand
             return 1;
         }
 
-        if (!$force && !$schedule->isDue($now, $this->scheduler->timezone())) {
+        if (!$force && !\in_array($schedule, $this->scheduler->due($now), true)) {
             $output->warning(\sprintf('%s is not due (%s).', $id, $schedule->expression()->describe()));
             $output->line('Run it anyway with --force.');
 

@@ -49,6 +49,8 @@ final class Message
         public readonly array $viewData = [],
         public readonly array $attachments = [],
         public readonly array $headers = [],
+        /** The theme its view renders in: null until the Mailer pins one, '' for none. */
+        public readonly ?string $theme = null,
     ) {}
 
     public static function create(): self
@@ -104,6 +106,24 @@ final class Message
     public function view(string $template, array $data = []): self
     {
         return $this->with(view: $template, viewData: $data);
+    }
+
+    /**
+     * Render the view in this theme, wherever and whenever it is sent.
+     *
+     * Without it, the Mailer pins the theme active when the message is sent or
+     * queued, so a queued message renders as the page that queued it would
+     * have. The theme travels with the message because a worker has no request.
+     */
+    public function theme(string $theme): self
+    {
+        return $this->with(theme: $theme);
+    }
+
+    /** Render the view from templates/emails/ alone, whatever theme the page uses. */
+    public function withoutTheme(): self
+    {
+        return $this->with(theme: '');
     }
 
     public function attach(string $path, ?string $filename = null, ?string $contentType = null): self
@@ -183,6 +203,7 @@ final class Message
         ?array $viewData = null,
         ?array $attachments = null,
         ?array $headers = null,
+        ?string $theme = null,
     ): self {
         return new self(
             $from ?? $this->from,
@@ -197,6 +218,7 @@ final class Message
             $viewData ?? $this->viewData,
             $attachments ?? $this->attachments,
             $headers ?? $this->headers,
+            $theme ?? $this->theme,
         );
     }
 }

@@ -46,6 +46,8 @@ final class AssetServer
         private readonly FilterEngine $filters,
         private readonly bool $debug = false,
         ?int $maxAge = null,
+        /** Where joined bundle bodies are kept between requests; none by default. */
+        private readonly ?BundleStore $store = null,
     ) {
         $this->maxAge = $maxAge ?? self::IMMUTABLE_MAX_AGE;
     }
@@ -84,6 +86,10 @@ final class AssetServer
                 'Allow' => 'GET, HEAD',
                 'Cache-Control' => 'no-store',
             ]));
+        }
+
+        if ($path === '/' . AssetManager::PREFIX . '/bundle.css' || $path === '/' . AssetManager::PREFIX . '/bundle.js') {
+            return $this->finish($request, $path, $this->bundle($request, \substr($path, -3) === 'css' ? AssetBundle::CSS : AssetBundle::JS));
         }
 
         try {
@@ -174,6 +180,145 @@ final class AssetServer
         }
 
         return null;
+    }
+
+    // ---- bundles ----------------------------------------------------------
+
+    /**
+     * Several stylesheets or classic scripts as one response.
+     *
+     * Every member goes through the same resolver as a single asset, so a
+     * traversal, an unpublished directory or the wrong extension refuses the
+     * whole bundle with the same 404. The body is built per request; the
+     * browser caches it for a year under a versioned URL, so this runs once.
+     */
+    private function bundle(Request $request, string $type): Response
+    {
+        $list = $request->query('f');
+
+        try {
+            if (!\is_string($list)) {
+                throw AssetException::unacceptablePath('bundle', 'it names no files');
+            }
+
+            [$references, $key, $modified] = $this->members($type, $list);
+        } catch (AssetException $e) {
+            return $this->refuse($e->getMessage());
+        }
+
+        $versioned = \is_string($request->query('v')) && $request->query('v') !== '';
+        // From the members' size and mtime, so an unchanged bundle is a 304
+        // without reading or joining a single file.
+        $etag = '"' . $key . '"';
+        $headers = [
+            'Content-Type' => $type === AssetBundle::CSS ? 'text/css; charset=UTF-8' : 'text/javascript; charset=UTF-8',
+            'ETag' => $etag,
+            'Last-Modified' => \gmdate('D, d M Y H:i:s', $modified) . ' GMT',
+            'Cache-Control' => $versioned
+                ? \sprintf('public, max-age=%d, immutable', $this->maxAge)
+                : 'public, max-age=0, must-revalidate',
+            'Accept-Ranges' => 'none',
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        if ($request->matchesEtag($etag) === true) {
+            return new Response('', 304, \array_intersect_key($headers, \array_flip(['ETag', 'Cache-Control', 'Last-Modified'])));
+        }
+
+        $content = $this->joined($type, $key, $references);
+
+        $headers['Content-Length'] = (string) \strlen($content);
+
+        return new Response($content, 200, $headers);
+    }
+
+    /**
+     * Build and store a bundle ahead of the first request for it.
+     *
+     * For cache:warm. Returns false when the list names anything the resolver
+     * refuses, which is the same condition that makes the URL a 404.
+     */
+    public function warm(string $type, string $list): bool
+    {
+        try {
+            [$references, $key] = $this->members($type, $list);
+        } catch (AssetException) {
+            return false;
+        }
+
+        $this->store?->put($key, $type, $this->join($type, $references));
+
+        return true;
+    }
+
+    /**
+     * Resolve every member of a bundle, and say what these exact files are.
+     *
+     * The key is a stat per member, not a read: size and mtime say whether a
+     * stored body is still these bytes.
+     *
+     * @return array{0: list<AssetReference>, 1: string, 2: int} references, key, newest mtime
+     *
+     * @throws AssetException
+     */
+    private function members(string $type, string $list): array
+    {
+        $references = [];
+        $identity = [$type];
+        $modified = 0;
+
+        foreach (AssetBundle::decode($list) as $member) {
+            $source = $this->registry->source($member['kind'], $member['name']);
+            $path = Manifest::forSource($source)->lookup($member['path']) ?? $member['path'];
+            $reference = $this->resolver->resolve($source, $path);
+
+            if ($reference->extension() !== $type) {
+                throw AssetException::unacceptablePath($reference->path, 'it is not a .' . $type . ' file');
+            }
+
+            $references[] = $reference;
+            $identity[] = $source->key() . '|' . $reference->path . '|' . $reference->size() . '|' . $reference->modifiedAt();
+            $modified = \max($modified, $reference->modifiedAt());
+        }
+
+        return [$references, \hash('xxh128', \implode("\n", $identity)), $modified];
+    }
+
+    /**
+     * The joined body: stored if it is, built and stored if not.
+     *
+     * Not in debug: a developer editing a file within the same second and size
+     * would otherwise be served the old bytes.
+     *
+     * @param list<AssetReference> $references
+     */
+    private function joined(string $type, string $key, array $references): string
+    {
+        $content = $this->debug ? null : $this->store?->get($key, $type);
+
+        if ($content === null) {
+            $content = $this->join($type, $references);
+
+            if (!$this->debug) {
+                $this->store?->put($key, $type, $content);
+            }
+        }
+
+        return $content;
+    }
+
+    /**
+     * A stylesheet is joined with a newline; a script with a semicolon too, so
+     * a file that ends without one cannot swallow the next.
+     *
+     * @param list<AssetReference> $references
+     */
+    private function join(string $type, array $references): string
+    {
+        return \implode(
+            $type === AssetBundle::JS ? ";\n" : "\n",
+            \array_map(static fn(AssetReference $reference): string => $reference->contents(), $references),
+        );
     }
 
     // ---- delivery ---------------------------------------------------------

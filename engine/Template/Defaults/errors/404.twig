@@ -1,0 +1,35 @@
+{#
+ # The page a lost visitor sees.
+ #
+ # This is the engine's default, and it is deliberately self-contained: no
+ # layout, no stylesheet, no asset URL, so it renders even when the thing that
+ # broke is the application's layout or the asset pipeline.
+ #
+ # To replace it, create templates/errors/404.twig in the application (or in a
+ # theme's errors/ folder); that file wins and this one is never reached. Extend
+ # your own layout there if you like.
+ #
+ # In scope: `error` (an ErrorDocument), `home`, and `view`.
+ #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:0;padding:4rem 1rem;color:#111;background:#fafafa;text-align:center}
+main{max-width:34rem;margin:0 auto}.status{font-size:4rem;font-weight:700;margin:0;color:#888}
+h1{font-size:1.5rem;margin:.25rem 0 1rem}p{margin:0 0 1rem}a{color:#2563eb}
+@media(prefers-color-scheme:dark){body{background:#111;color:#eee}a{color:#6ea8ff}}
+</style>
+</head>
+<body>
+<main>
+<p class="status">404</p>
+<h1>That page is not here</h1>
+<p>The link may be out of date, or the address may have a typo in it.</p>
+<p><a href="{{ home|default('/') }}">Back to the home page</a></p>
+</main>
+</body>
+</html>

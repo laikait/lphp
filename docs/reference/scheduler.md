@@ -85,6 +85,7 @@ machines.
 A cron expression is a pure function of the clock. Two processes asking "is this
 due" in the same minute always agree, and **a machine that was switched off
 simply missed that minute** rather than firing a backlog when it comes back.
+A schedule that must not be lost that way opts in to [catching up](#catching-up).
 
 Cron is also the notation operations already reads, so an expression pasted out
 of a real crontab means here what it meant there — including the rule that
@@ -103,6 +104,35 @@ task — because an ERP that bills in two countries has month ends in two places
 Over a daylight-saving boundary a wall clock repeats an hour and skips
 another. Schedule recurring tasks in UTC if they must follow a consistent
 clock throughout the year.
+
+## Catching up
+
+```php
+$schedules->command('invoice:send-reminders')->dailyAt('02:00')->catchUp();
+```
+
+If a due minute passes without a run, the next `schedule:run` runs the task
+once. Three days of downtime on a daily task is **one** run, not three, so
+write the task to work from what is outstanding ("every unsent reminder due by
+now") rather than from the day it believes it is.
+
+| Situation | What happens |
+|---|---|
+| Machine or cron was down | One run when it returns |
+| The previous run still held the lock | One run after the lock is free |
+| `when()` did not return true | Stays outstanding until it does |
+| The task ran and failed, or the process died during it | **Not** retried; that is what a [queued job](queue.md#retry-backoff-failure) is for |
+| `catchUp()` was just added | Nothing is run for the past |
+
+`schedule:list` shows `now (missed)` for an outstanding run, and
+`--force` counts as a run.
+
+The last run is recorded by the store named in `scheduler.lock`: a `.last` file
+in `system/Schedule`, a row in the SQL lock table, or a Redis key. If the record
+is lost (a wiped directory, a Redis eviction), the schedule starts afresh and
+that catch-up is missed. The `memory` store forgets when the process ends, so
+it never catches up under cron. A custom lock store must implement
+`ScheduleHistory`; without it a `catchUp()` schedule is reported as failed.
 
 ## Not twice
 
