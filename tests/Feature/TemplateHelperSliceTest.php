@@ -36,8 +36,8 @@ final class TemplateHelperSliceTest extends TestCase
         self::assertInstanceOf(TemplateHelpers::class, $helpers);
 
         self::assertSame(['money', 'badge'], \array_keys($helpers->filters()));
-        // feature() is the engine's own; the rest came from the module.
-        self::assertSame(['feature', 'shout'], \array_keys($helpers->functions()));
+        // style(), script(), feature() are the engine's own; the rest came from the module.
+        self::assertSame(['style', 'script', 'styles', 'scripts', 'feature', 'shout'], \array_keys($helpers->functions()));
         self::assertSame('Pricing', $helpers->filters()['money']->module);
         self::assertSame(0, Money::$built, 'booting built nothing');
 

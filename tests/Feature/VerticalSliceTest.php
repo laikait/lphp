@@ -320,8 +320,8 @@ final class VerticalSliceTest extends TestCase
             ->handle(Request::create('GET', '/customers', ['server' => ['SCRIPT_NAME' => '/server.php']]))
             ->body();
 
-        self::assertStringContainsString('href="/framework/assets/core/css/app.css?v=', $apache);
-        self::assertStringContainsString('href="/assets/core/css/app.css?v=', $builtIn);
+        self::assertStringContainsString('href="/framework/assets/bundle.css?f=core:css/laika-ui.css,core:css/app.css,template:css/theme.css,template:css/custom.css&amp;v=', $apache);
+        self::assertStringContainsString('href="/assets/bundle.css?f=core:css/laika-ui.css,core:css/app.css,template:css/theme.css,template:css/custom.css&amp;v=', $builtIn);
 
         // Same page, one prefix apart.
         self::assertSame($builtIn, \str_replace('"/framework/', '"/', $apache));

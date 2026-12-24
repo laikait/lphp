@@ -129,7 +129,7 @@ try {
     await page.keyboard.press('Escape');
     // Mount a second real table and verify that AJAX only replaces its own section.
     await page.evaluate(async url=>{
-        const { mountTable }=await import(document.querySelector('script[src*="laika-ui.js"]').src);
+        const { mountTable }=await import(document.querySelector('script[src*="laika.bundle.js"]').src);
         const html=await (await fetch(url)).text();
         const second=new DOMParser().parseFromString(html,'text/html').querySelector('[data-grid]');
         document.querySelector('[data-grid]').after(second);

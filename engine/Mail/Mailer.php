@@ -42,7 +42,7 @@ final class Mailer
         private readonly ?FilterEngine $filters = null,
         private readonly ?HookEngine $hooks = null,
         private readonly ?Queue $queue = null,
-        /** Switched off while a view renders; see render(). */
+        /** Switched to the message's theme while a view renders; see render(). */
         private readonly ?ThemeRegistry $themes = null,
     ) {}
 
@@ -58,7 +58,7 @@ final class Mailer
      */
     public function send(Message $message): ?string
     {
-        $message = $this->render($message->withDefaultFrom($this->from));
+        $message = $this->render($this->pinTheme($message)->withDefaultFrom($this->from));
 
         if ($this->filters !== null) {
             /** @var Message $message */
@@ -92,18 +92,27 @@ final class Mailer
             throw MailException::noQueue();
         }
 
-        return $this->queue->push(new SendMessageJob($message), $queue, $delay);
+        return $this->queue->push(new SendMessageJob($this->pinTheme($message)), $queue, $delay);
     }
 
     /**
-     * Render the view, with no theme, whatever page is sending it.
+     * Fix the message's theme to the one active now, unless it chose its own.
      *
-     * An email is rendered when it is sent: in this request when the queue is
-     * "sync", in a worker otherwise. A worker has no request and so no theme,
-     * so letting the request's theme apply here would make the same password
-     * reset look different depending on the queue driver. Emails therefore
-     * always come from templates/emails/ (or a module's templates), and the
-     * theme the page was using is given back afterwards for the rest of it.
+     * Done when a message is sent or queued, never in the worker: a worker has
+     * no request and so no theme, and "sync" and a real queue must send the
+     * same email.
+     */
+    private function pinTheme(Message $message): Message
+    {
+        return $message->theme === null ? $message->theme($this->themes?->active() ?? '') : $message;
+    }
+
+    /**
+     * Render the view in the message's theme, if it has one.
+     *
+     * The page's own theme is given back afterwards for the rest of it. A theme
+     * this process does not know -- a worker without that provider -- renders
+     * as no theme rather than failing the job.
      */
     private function render(Message $message): Message
     {
@@ -112,7 +121,8 @@ final class Mailer
         }
 
         $previous = $this->themes?->active();
-        $this->themes?->use(null);
+        $theme = $message->theme ?? '';
+        $this->themes?->use($theme !== '' && $this->themes->has($theme) ? $theme : null);
 
         try {
             $html = $this->templates->render($message->view, $message->viewData);

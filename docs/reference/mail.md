@@ -43,12 +43,21 @@ of its own — the classic mail header injection.
 
 Bcc recipients receive the message but are never written into it.
 
-**An email never uses a [theme](templates.md#themes).** `view('emails/…')`
-always renders from `templates/emails/` (or a module's templates), even when the
-page sending it has a theme active. A queued message is rendered by a worker,
-which has no request and so no theme; if the sending page's theme applied, the
-same email would look different on the `sync` queue than on a real one. The
-page's theme is given back as soon as the email is rendered.
+**An email follows the [theme](templates.md#themes) active when it is sent or
+queued.** With `admin/dark` active, `view('emails/receipt')` looks in
+`templates/admin/dark/emails/` first, then `templates/emails/` (or a module's
+templates, or the engine's defaults in `engine/Template/Defaults/emails/`). The
+theme is pinned to the message at that moment and travels with it, so a queued
+message renders in the worker exactly as it would have inline: the worker has no
+request, but it does not need one. The page's own theme is given back as soon as
+the email is rendered.
+
+```php
+$message->theme('admin/dark');   // this theme, whatever is active
+$message->withoutTheme();        // templates/emails/ alone
+```
+
+A theme the worker does not know renders as no theme rather than failing the job.
 
 ## Sending later
 

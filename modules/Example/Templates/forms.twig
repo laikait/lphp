@@ -1,7 +1,7 @@
 {% extends "gallery.twig" %}
 {% block title %}Form gallery · Laika{% endblock %}
 {% block styles %}
-<link rel="stylesheet" href="{{ view.asset().module('Example', 'css/forms.css') }}">
+{{ style('css/forms.css', 'module', 'Example') }}
 {% endblock %}
 {% block area %}FormBuilder{% endblock %}
 {% block navigation %}<a href="{{ home }}">Back to home ↗</a>{% endblock %}

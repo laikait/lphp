@@ -336,6 +336,99 @@ final class SchedulerSliceTest extends TestCase
         self::assertSame([], $app->container()->get(ScheduleLock::class)->held());
     }
 
+    // ---- catching up -------------------------------------------------------
+
+    public function test_one_run_makes_up_for_every_missed_one(): void
+    {
+        $scheduler = $this->app()->container()->get(Scheduler::class);
+        $schedule = $scheduler->schedules()->get('customer:refresh-counts');
+        self::assertNotNull($schedule);
+        $schedule->dailyAt('02:00')->catchUp();
+
+        // First sight: nothing has been missed yet.
+        self::assertNotContains($schedule, $this->tick($scheduler, '2026-03-01 09:00'));
+
+        // Down for three days.
+        self::assertContains($schedule, $this->tick($scheduler, '2026-03-04 09:00'));
+        self::assertNotContains($schedule, $this->tick($scheduler, '2026-03-04 09:01'));
+
+        // The next occurrence runs as usual, and once.
+        self::assertContains($schedule, $this->tick($scheduler, '2026-03-05 02:00'));
+        self::assertNotContains($schedule, $this->tick($scheduler, '2026-03-05 02:00'));
+        self::assertNotContains($schedule, $this->tick($scheduler, '2026-03-05 02:01'));
+    }
+
+    public function test_without_catch_up_a_missed_run_stays_missed(): void
+    {
+        $scheduler = $this->app()->container()->get(Scheduler::class);
+        $schedule = $scheduler->schedules()->get('customer:refresh-counts');
+        self::assertNotNull($schedule);
+        $schedule->dailyAt('02:00');
+
+        $this->tick($scheduler, '2026-03-01 09:00');
+
+        self::assertNotContains($schedule, $this->tick($scheduler, '2026-03-04 09:00'));
+    }
+
+    public function test_a_stale_second_runner_does_not_catch_up_again(): void
+    {
+        $scheduler = $this->app()->container()->get(Scheduler::class);
+        $schedule = $scheduler->schedules()->get('customer:refresh-counts');
+        self::assertNotNull($schedule);
+        $schedule->dailyAt('02:00')->catchUp();
+        $this->tick($scheduler, '2026-03-01 09:00');
+
+        $late = new \DateTimeImmutable('2026-03-02 09:00 UTC');
+        $first = $scheduler->runOne($schedule, $late);
+        $second = $scheduler->runOne($schedule, $late->modify('+1 minute'));
+
+        self::assertSame(ScheduleOutcome::Ran, $first->outcome);
+        self::assertStringContainsString('Caught up', $first->message);
+        self::assertSame(ScheduleOutcome::Skipped, $second->outcome);
+    }
+
+    public function test_a_run_refused_by_its_condition_stays_outstanding(): void
+    {
+        $scheduler = $this->app()->container()->get(Scheduler::class);
+        $schedule = $scheduler->schedules()->get('customer:refresh-counts');
+        self::assertNotNull($schedule);
+        $allowed = false;
+        $schedule->dailyAt('02:00')->catchUp()->when(static function () use (&$allowed): bool {
+            return $allowed;
+        });
+        $this->tick($scheduler, '2026-03-01 09:00');
+        $this->tick($scheduler, '2026-03-02 02:00');
+
+        $allowed = true;
+
+        self::assertContains($schedule, $this->tick($scheduler, '2026-03-02 02:05'));
+    }
+
+    public function test_the_hour_repeated_in_autumn_is_not_a_missed_run(): void
+    {
+        $scheduler = $this->app()->container()->get(Scheduler::class);
+        $schedule = $scheduler->schedules()->get('customer:refresh-counts');
+        self::assertNotNull($schedule);
+        $schedule->dailyAt('02:30')->timezone('Europe/Berlin')->catchUp();
+
+        // 02:30 CEST, then 02:10 and 02:20 CET forty-odd minutes later.
+        $this->tick($scheduler, '2026-10-24 12:00');
+        self::assertContains($schedule, $this->tick($scheduler, '2026-10-25 00:30'));
+        self::assertNotContains($schedule, $this->tick($scheduler, '2026-10-25 01:10'));
+        self::assertNotContains($schedule, $this->tick($scheduler, '2026-10-25 01:20'));
+    }
+
+    /** @return list<\App\Engine\Scheduler\Schedule> what was due, having run it */
+    private function tick(Scheduler $scheduler, string $utc): array
+    {
+        $at = new \DateTimeImmutable($utc . ' UTC');
+        $scheduler->startCatchUp($at);
+        $due = $scheduler->due($at);
+        $scheduler->run($at);
+
+        return $due;
+    }
+
     /** @return array{int, string} */
     private function console(Application $app, string ...$arguments): array
     {

@@ -85,11 +85,10 @@ final class MailerTest extends TestCase
     }
 
     /**
-     * An email never follows a theme. A queued message renders in a worker,
-     * which has no request and so no theme; letting the sending page's theme
-     * apply would make "sync" and a real queue send different emails.
+     * An email renders in the theme active when it was sent or queued, and the
+     * theme travels with the message so "sync" and a real queue agree.
      */
-    public function test_an_email_renders_without_the_active_theme_and_gives_it_back(): void
+    public function test_an_email_follows_the_theme_active_when_it_was_sent_and_gives_it_back(): void
     {
         $theme = 'zzmail' . \bin2hex(\random_bytes(4));
         $root = $this->basePath('templates/' . $theme);
@@ -107,15 +106,22 @@ final class MailerTest extends TestCase
 
             $this->mailer()->send($message);
             $this->mailer()->queue($message);   // the "sync" queue: rendered inline, in this request
+            $this->mailer()->send($message->withoutTheme());
 
-            foreach ($this->sent()->sent() as $envelope) {
-                self::assertStringContainsString('<p>Order 3 for Ana</p>', $envelope->raw, 'the HTML came from templates/emails/');
-                self::assertStringContainsString("\r\nOrder 3 for Ana", $envelope->raw, 'and so did the text part');
-                self::assertStringNotContainsString('THEMED', $envelope->raw);
+            $sent = $this->sent()->sent();
+            self::assertCount(3, $sent);
+
+            foreach ([$sent[0], $sent[1]] as $envelope) {
+                self::assertStringContainsString('<p>THEMED</p>', $envelope->raw);
+                self::assertStringContainsString("\r\nTHEMED", $envelope->raw, 'and so did the text part');
             }
 
-            self::assertCount(2, $this->sent()->sent());
+            self::assertStringContainsString('<p>Order 3 for Ana</p>', $sent[2]->raw, 'withoutTheme() reads templates/emails/');
             self::assertSame($theme, $themes->active(), 'the page keeps its theme for the rest of its render');
+
+            $themes->use(null);
+            $this->mailer()->send($message->theme($theme));
+            self::assertStringContainsString('<p>THEMED</p>', $this->sent()->sent()[3]->raw, 'an explicit theme needs no active one');
         } finally {
             @\unlink($root . '/emails/receipt.twig');
             @\unlink($root . '/emails/receipt.text.twig');

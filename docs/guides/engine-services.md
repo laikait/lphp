@@ -152,7 +152,7 @@ is required.
 
 ### Render an invoice
 
-The bundled [invoice template](../../templates/reports/invoice.twig) accepts
+The bundled [invoice template](../../engine/Template/Defaults/reports/invoice.twig) accepts
 display-ready amounts. Calculate totals in the billing application and authorize
 access to the invoice before passing its data to the template.
 

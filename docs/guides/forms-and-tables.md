@@ -337,7 +337,7 @@ custom Twig layout, add these assets once.
 - `template('components/form')` receives `grid`, the `fields` map and `errors`.
   `fieldTemplate('components/field')` receives `name`, `label`, `input` and
   `error`. `template('components/table')` receives `controls`, `table`,
-  `pagination` and `data`. See the [Twig examples](../../templates/components/form.twig).
+  `pagination` and `data`. These are the engine's defaults: create the same file under `templates/components/` to replace one. See the [Twig examples](../../engine/Template/Defaults/components/form.twig).
   A PHP view can use `<?= $grid ?>` or `<?= $controls, $table, $pagination ?>`.
   Only print framework-generated markup directly. Escape values from the
   data and error arrays.

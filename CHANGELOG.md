@@ -13,6 +13,30 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Added
 
+- `->catchUp()` on a schedule runs it once if its due time passed without a
+  run, for example while the machine was down. It is off by default. The lock
+  stores record the last run; no migration is needed. See
+  [catching up](docs/reference/scheduler.md#catching-up).
+- `style()`, `script()`, `styles()` and `scripts()` template functions: a page's
+  stylesheets and classic scripts load as one `/assets/bundle.css` and one
+  `/assets/bundle.js`. ES modules stay separate at request time; `app.js` and
+  `laika-ui.js` are built into one `js/laika.bundle.js` (`npm run bundle` in
+  `tools/editor`). See
+  [assets](docs/reference/assets.md#one-stylesheet-and-one-script-per-page).
+  Joined bodies are stored in `system/Cache/assets/`. The default layout and Example forms page use them, so pages now link one
+  bundle URL instead of one `<link>` per file.
+
+### Changed
+
+- **Default error, email, invoice and component templates live in the engine.**
+  `errors/*`, `emails/*`, `reports/invoice` and `components/*` moved from `templates/` to
+  `engine/Template/Defaults/` and are found after the application's own
+  `templates/`. A file of the same name in `templates/` replaces each one; copy
+  from the engine to customise. The error pages are now self-contained and no
+  longer extend `layout.twig`.
+
+### Added
+
 - **Mutual TLS.** `Client::withClientCertificate()` presents a client
   certificate to a service that asks for one, and `withCaBundle()` trusts a
   private CA for it. On the way in, `meta(['mtls' => true])` on a route

@@ -897,6 +897,7 @@ final class ArchitectureTest extends TestCase
     public function test_the_asset_layer_holds_infrastructure_only(): void
     {
         $infrastructure = [
+            'AssetBundle.php',
             'AssetException.php',
             'AssetKind.php',
             'AssetManager.php',
@@ -906,6 +907,7 @@ final class ArchitectureTest extends TestCase
             'AssetServer.php',
             'AssetSource.php',
             'AssetVersioning.php',
+            'BundleStore.php',
             'Manifest.php',
             'MimeTypes.php',
         ];
@@ -971,7 +973,8 @@ final class ArchitectureTest extends TestCase
     {
         // AssetReference is the resolver's own result type: holding one already
         // means every check passed, which is the entire point of the type.
-        $permitted = ['AssetResolver.php', 'AssetReference.php', 'AssetSource.php', 'Manifest.php'];
+        // BundleStore reads its own cache files, which are not asset paths.
+        $permitted = ['AssetResolver.php', 'AssetReference.php', 'AssetSource.php', 'Manifest.php', 'BundleStore.php'];
 
         foreach ($this->engineFiles() as $path) {
             $relative = $this->relative($path);
@@ -2841,6 +2844,7 @@ final class ArchitectureTest extends TestCase
             'engine/Scheduler/OwnedScheduleLock.php',
             'engine/Scheduler/Schedule.php',
             'engine/Scheduler/ScheduleCollector.php',
+            'engine/Scheduler/ScheduleHistory.php',
             'engine/Scheduler/ScheduleLock.php',
             'engine/Scheduler/ScheduleOutcome.php',
             'engine/Scheduler/ScheduleRegistry.php',

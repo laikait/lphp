@@ -22,7 +22,8 @@ namespace App\Engine\Scheduler;
  * machines. A cron expression is a pure function of the clock, so two
  * processes asking "is this due" in the same minute always agree, and a machine
  * that was switched off simply missed that minute rather than firing a backlog
- * the moment it comes back.
+ * the moment it comes back. catchUp() is the opt-in exception: it records the
+ * last run and makes up for any number of missed ones with a single run.
  *
  * The cost is honest and worth stating: nothing finer than a minute, because
  * the process that asks is started by cron once a minute. A task that must run
@@ -60,6 +61,8 @@ final class Schedule
     private ?string $queue = null;
 
     private ?\Closure $guard = null;
+
+    private bool $catchUp = false;
 
     /**
      * @param mixed        $handler   a command name, a job class-string, or a closure
@@ -233,6 +236,27 @@ final class Schedule
         $zone = $this->timezone ?? $fallbackTimezone;
 
         return $this->expression->nextRunAfter($at->setTimezone(new \DateTimeZone($zone)));
+    }
+
+    // ---- missed runs -------------------------------------------------------
+
+    /**
+     * Run once, at the next opportunity, if a due minute passed without a run.
+     *
+     * Off by default. However many runs were missed, one makes up for them, so
+     * the task should work from what is outstanding rather than assume which
+     * occurrence it is. A run that was attempted and failed is not missed.
+     */
+    public function catchUp(): self
+    {
+        $this->catchUp = true;
+
+        return $this;
+    }
+
+    public function catchesUp(): bool
+    {
+        return $this->catchUp;
     }
 
     // ---- what must not happen twice ---------------------------------------

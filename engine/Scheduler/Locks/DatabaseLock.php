@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Engine\Scheduler\Locks;
 
 use App\Engine\Database\Connection;
+use App\Engine\Scheduler\ScheduleHistory;
 use App\Engine\Scheduler\SharedScheduleLock;
 use App\Engine\Workflow\UniqueClaim;
 
 /** @internal SQL-backed overlap leases and scheduled-minute claims. */
-final class DatabaseLock implements SharedScheduleLock
+final class DatabaseLock implements SharedScheduleLock, ScheduleHistory
 {
     public const TABLE = 'laika_schedule_locks';
 
@@ -54,6 +55,29 @@ final class DatabaseLock implements SharedScheduleLock
             ->where('expires_at', '>', \time())->first();
 
         return $row === null ? null : (int) $row['expires_at'];
+    }
+
+    public function lastRun(string $key): ?int
+    {
+        $row = ($this->connect)()->table(self::TABLE)->where('id', self::id('history', $key))->first();
+
+        return $row === null ? null : (int) $row['owner'];
+    }
+
+    public function recordRun(string $key, int $time): void
+    {
+        $db = ($this->connect)();
+        $id = self::id('history', $key);
+
+        if ($db->table(self::TABLE)->where('id', $id)->update(['owner' => (string) $time]) > 0) {
+            return;
+        }
+
+        // The time goes in `owner` so that the table needs no new column.
+        UniqueClaim::insert($db, self::TABLE, [
+            'id' => $id, 'kind' => 'history', 'task_key' => $key,
+            'owner' => (string) $time, 'expires_at' => \PHP_INT_MAX,
+        ]);
     }
 
     public function held(): array

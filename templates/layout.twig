@@ -27,10 +27,13 @@
 <title>{% block title %}{{ title|default('Laika') }}{% endblock %}</title>
 {% set logo = view.asset().core('images/laika.svg') %}
 <link rel="icon" type="image/svg+xml" href="{{ logo }}">
-<link rel="stylesheet" href="{{ view.asset().core('css/laika-ui.css') }}">
-<link rel="stylesheet" href="{{ view.asset().core('css/app.css') }}">
-<link rel="stylesheet" href="{{ view.asset().template('css/theme.css') }}">
+{# Registered here, printed once below as a single bundle; pages add theirs in `styles`. #}
+{{ style('css/laika-ui.css', 'core') }}
+{{ style('css/app.css', 'core') }}
+{{ style('css/theme.css', 'template') }}
+{{ style('css/custom.css', 'template') }}
 {% block styles %}{% endblock %}
+{{ styles() }}
 </head>
 <body id="top">
 <header class="site-header">
@@ -42,8 +45,9 @@
 </header>
 <main>{% block content %}{{ content|default('')|raw }}{% endblock %}</main>
 <footer class="site-footer">{% block footer %}Laika Framework{% endblock %}</footer>
-<script type="module" src="{{ view.asset().core('js/app.js') }}"></script>
-<script type="module" src="{{ view.asset().core('js/laika-ui.js') }}"></script>
+{# app.js, laika-ui.js and sections.js with their imports, built by `npm run bundle` in tools/editor. #}
+{{ script('js/laika.bundle.js', 'core', null, true) }}
 {% block scripts %}{% endblock %}
+{{ scripts() }}
 </body>
 </html>

@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Engine\Cli\Commands;
 
+use App\Engine\Asset\AssetBundle;
+use App\Engine\Asset\AssetServer;
 use App\Engine\Cli\Output;
 use App\Engine\Config\Config;
 use App\Engine\Config\ConfigCache;
 use App\Engine\Core\Application;
 use App\Engine\Module\ModuleDiscovery;
 use App\Engine\Module\ModuleRegistry;
+use App\Engine\Template\TemplateManager;
 
 /**
  * Build the production boot path: the configuration cache and the module
@@ -52,6 +55,9 @@ final class CacheWarmCommand
         private readonly Application $application,
         private readonly Config $config,
         private readonly ConfigCacheCommand $configCache,
+        private readonly AssetServer $assets,
+        private readonly AssetBundle $bundle,
+        private readonly TemplateManager $templates,
     ) {}
 
     public function __invoke(Output $output): int
@@ -104,6 +110,8 @@ final class CacheWarmCommand
             return 1;
         }
 
+        $bundles = $this->warmAssets($output);
+
         $output->success('Boot path cached.');
         $output->pairs([
             'Configuration' => \sprintf(
@@ -113,6 +121,10 @@ final class CacheWarmCommand
                 \count($built['environment']) === 1 ? '' : 's',
             ),
             'Modules' => \sprintf('%s (%d installed)', $modules, \count($registry->installed())),
+            'Asset bundles' => \sprintf(
+                '%d built in system/Cache/assets (the layout\'s; a page\'s own files are built on its first visit)',
+                $bundles,
+            ),
             'Routes' => 'not cached -- declared by module.php, which runs on every boot anyway',
             'Dependencies' => 'not cached -- resolved in microseconds from what module.php declares',
             'MCP' => 'not cached -- capabilities are declared by module.php, like routes (see mcp:list)',
@@ -122,5 +134,37 @@ final class CacheWarmCommand
         $output->line('Neither cache notices a file being edited or a module being added. Run cache:clear when you deploy.');
 
         return 0;
+    }
+
+    /**
+     * Build the stylesheet and script bundles the default layout registers.
+     *
+     * The layout is rendered once and AssetBundle says what it asked for, so
+     * this cannot drift from the template: change the layout and the next
+     * warm builds the new list. What a page adds in its own blocks is not known
+     * here and is built when the page is first requested.
+     *
+     * @return int how many bundles were stored
+     */
+    private function warmAssets(Output $output): int
+    {
+        $built = 0;
+        $this->bundle->clear();
+
+        try {
+            $this->templates->render('layout');
+
+            foreach ($this->bundle->lists() as $type => $list) {
+                $built += (int) $this->assets->warm($type, $list);
+            }
+        } catch (\Throwable $e) {
+            // A layout that cannot render without a request costs a warm
+            // step, not the deployment: the bundles are built on first use.
+            $output->warning('Asset bundles were not pre-built: ' . $e->getMessage());
+        } finally {
+            $this->bundle->clear();
+        }
+
+        return $built;
     }
 }

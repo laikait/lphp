@@ -26,6 +26,12 @@ final class TemplateSource
     /** A module's own Templates/ directory. */
     public const MODULE = 100;
 
+    /**
+     * The engine's own defaults, such as its error pages. Searched after
+     * everything else, and never part of the namespace override rule.
+     */
+    public const ENGINE = 200;
+
     private const NAMESPACE_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9._-]*$/';
 
     public readonly string $root;

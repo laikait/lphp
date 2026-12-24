@@ -92,7 +92,7 @@ final class DefaultPagesSliceTest extends TestCase
         self::assertStringContainsString('data-rich="html"', $page->body());
         self::assertSame(2, \substr_count($page->body(), ' data-searchable'));
         self::assertStringContainsString('data-placeholder="Select a place"', $page->body());
-        foreach (['action="/demo/forms#profile"', 'data-remote="/demo/forms/options"', '<optgroup label="Fruit">', 'data-section="step"', 'data-drop', 'name="_method" value="PATCH"', 'name="_token"', '/demo/assets/module/Example/css/forms.css'] as $fragment) {
+        foreach (['action="/demo/forms#profile"', 'data-remote="/demo/forms/options"', '<optgroup label="Fruit">', 'data-section="step"', 'data-drop', 'name="_method" value="PATCH"', 'name="_token"', '/demo/assets/bundle.css?f=core:css/laika-ui.css,core:css/app.css,template:css/theme.css,template:css/custom.css,module:Example:css/forms.css'] as $fragment) {
             self::assertStringContainsString($fragment, $page->body());
         }
     }
@@ -152,8 +152,8 @@ final class DefaultPagesSliceTest extends TestCase
         self::assertStringContainsString('<title>Welcome</title>', $body);
         self::assertStringContainsString('Your application is running', $body);
         self::assertStringContainsString('<header class="site-header">', $body, 'rendered through the layout');
-        self::assertStringContainsString('href="/assets/core/css/app.css?v=', $body);
-        self::assertStringContainsString('href="/assets/template/css/theme.css?v=', $body);
+        self::assertStringContainsString('href="/assets/bundle.css?f=core:css/laika-ui.css,core:css/app.css,template:css/theme.css,template:css/custom.css&amp;v=', $body);
+        self::assertStringContainsString('core:css/app.css,template:css/theme.css,template:css/custom.css', $body);
     }
 
     /**
@@ -166,7 +166,7 @@ final class DefaultPagesSliceTest extends TestCase
         $body = $this->get($app, '/', '/framework')->body();
 
         self::assertStringContainsString('<a class="brand" href="/framework/">', $body);
-        self::assertStringContainsString('href="/framework/assets/core/css/app.css?v=', $body);
+        self::assertStringContainsString('href="/framework/assets/bundle.css?f=core:css/laika-ui.css,core:css/app.css,template:css/theme.css,template:css/custom.css&amp;v=', $body);
     }
 
     /** A public default page says nothing about the machine it runs on. */
@@ -209,7 +209,7 @@ final class DefaultPagesSliceTest extends TestCase
 
         self::assertStringContainsString('<title>Page not found</title>', $body);
         self::assertStringContainsString('That page is not here', $body);
-        self::assertStringContainsString('<header class="site-header">', $body, 'rendered through the layout');
+        self::assertStringNotContainsString('site-header', $body, 'the engine default is self-contained, not in the layout');
     }
 
     /** The way back home is the one link a 404 page must get right. */
@@ -218,7 +218,7 @@ final class DefaultPagesSliceTest extends TestCase
         $app = $this->shipped(['http' => ['base_path' => '/framework']]);
         $body = $this->get($app, '/missing', '/framework')->body();
 
-        self::assertStringContainsString('<a class="button" href="/framework/">Back to the home page</a>', $body);
+        self::assertStringContainsString('<a href="/framework/">Back to the home page</a>', $body);
     }
 
     /** The page never repeats the address back, so the address cannot inject markup. */

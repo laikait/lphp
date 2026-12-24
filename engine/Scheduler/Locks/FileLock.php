@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Engine\Scheduler\Locks;
 
 use App\Engine\Scheduler\OwnedScheduleLock;
+use App\Engine\Scheduler\ScheduleHistory;
 use App\Engine\Scheduler\SchedulerException;
 use App\Engine\Support\FileMutex;
 
@@ -15,9 +16,12 @@ use App\Engine\Support\FileMutex;
  * Releasing the mutex does not release the lease. The mutex is held only
  * while reading or changing a lease, never while a task runs.
  */
-final class FileLock implements OwnedScheduleLock
+final class FileLock implements OwnedScheduleLock, ScheduleHistory
 {
     public const EXTENSION = '.lock';
+
+    /** Run records; not locks, so flush() leaves them. */
+    public const HISTORY_EXTENSION = '.last';
 
     public function __construct(
         private readonly string $directory,
@@ -61,6 +65,40 @@ final class FileLock implements OwnedScheduleLock
         }
 
         return $record['expiresAt'];
+    }
+
+    public function lastRun(string $key): ?int
+    {
+        $file = $this->pathFor($key, self::HISTORY_EXTENSION);
+
+        if (!\is_file($file)) {
+            return null;
+        }
+
+        $contents = @\file_get_contents($file);
+
+        if ($contents === false) {
+            throw SchedulerException::unusableHistory($file);
+        }
+
+        return \ctype_digit($contents) ? (int) $contents : null;
+    }
+
+    public function recordRun(string $key, int $time): void
+    {
+        $this->ensureDirectory();
+
+        $file = $this->pathFor($key, self::HISTORY_EXTENSION);
+
+        FileMutex::run($this->mutex(), static function () use ($file, $time): void {
+            $temporary = $file . '.tmp';
+
+            if (@\file_put_contents($temporary, (string) $time) !== \strlen((string) $time) || !@\rename($temporary, $file)) {
+                @\unlink($temporary);
+
+                throw SchedulerException::unusableHistory($file);
+            }
+        });
     }
 
     public function held(): array
@@ -177,12 +215,12 @@ final class FileLock implements OwnedScheduleLock
      * readable half is what makes a directory listing useful at the moment
      * somebody is looking at it wondering why a task is being skipped.
      */
-    private function pathFor(string $key): string
+    private function pathFor(string $key, string $extension = self::EXTENSION): string
     {
         $safe = \preg_replace('/[^A-Za-z0-9._-]+/', '-', $key) ?? 'lock';
 
         return $this->directory . \DIRECTORY_SEPARATOR
-            . \substr($safe, 0, 48) . '-' . \substr(\hash('xxh128', $key), 0, 12) . self::EXTENSION;
+            . \substr($safe, 0, 48) . '-' . \substr(\hash('xxh128', $key), 0, 12) . $extension;
     }
 
     private function ensureDirectory(): void

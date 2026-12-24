@@ -12,6 +12,7 @@ use App\Engine\Scheduler\Locks\FileLock;
 use App\Engine\Scheduler\Locks\MemoryLock;
 use App\Engine\Scheduler\Locks\RedisLock;
 use App\Engine\Scheduler\OwnedScheduleLock;
+use App\Engine\Scheduler\ScheduleHistory;
 use App\Engine\Scheduler\ScheduleLock;
 use App\Engine\Workflow\CoordinationMigration;
 use App\Tests\Support\TestCase;
@@ -75,6 +76,23 @@ final class LockConformanceTest extends TestCase
                 return new FileLock($directory);
             }],
         ];
+    }
+
+    /** @param \Closure(): ScheduleLock $make */
+    #[DataProvider('locks')]
+    public function test_a_run_is_recorded_replaced_and_is_not_a_lock(\Closure $make): void
+    {
+        $lock = $make();
+        self::assertInstanceOf(ScheduleHistory::class, $lock);
+        self::assertNull($lock->lastRun('billing:recalculate'));
+
+        $lock->recordRun('billing:recalculate', 1_700_000_040);
+        $lock->recordRun('billing:recalculate', 1_700_000_100);
+        $lock->recordRun('billing:recalculate', 1_700_000_100);
+
+        self::assertSame(1_700_000_100, $lock->lastRun('billing:recalculate'));
+        self::assertSame([], $lock->held());
+        self::assertTrue($lock->acquire('billing:recalculate', 60));
     }
 
     /** @param \Closure(): ScheduleLock $make */

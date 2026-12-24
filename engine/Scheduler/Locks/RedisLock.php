@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace App\Engine\Scheduler\Locks;
 
 use App\Engine\Cache\RedisConnection;
+use App\Engine\Scheduler\ScheduleHistory;
 use App\Engine\Scheduler\SharedScheduleLock;
 
 /** @internal Redis overlap leases and independent one-day occurrence claims. */
-final class RedisLock implements SharedScheduleLock
+final class RedisLock implements SharedScheduleLock, ScheduleHistory
 {
     private const RELEASE = <<<'LUA'
         if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
@@ -49,6 +50,18 @@ final class RedisLock implements SharedScheduleLock
         $ttl = $this->redis->command(['PTTL', $this->key($key)]);
 
         return \is_int($ttl) && $ttl >= 0 ? \time() + \max(1, (int) \ceil($ttl / 1000)) : null;
+    }
+
+    public function lastRun(string $key): ?int
+    {
+        $value = $this->redis->command(['GET', $this->redis->key('history:' . \bin2hex($key))]);
+
+        return \is_string($value) && \ctype_digit($value) ? (int) $value : null;
+    }
+
+    public function recordRun(string $key, int $time): void
+    {
+        $this->redis->command(['SET', $this->redis->key('history:' . \bin2hex($key)), (string) $time]);
     }
 
     public function held(): array
