@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace App\Engine\Bootstrap;
 
+use App\Engine\Asset\AssetBundle;
 use App\Engine\Asset\AssetKind;
 use App\Engine\Asset\AssetManager;
 use App\Engine\Asset\AssetRegistry;
 use App\Engine\Asset\AssetResolver;
-use App\Engine\Asset\AssetBundle;
-use App\Engine\Asset\BundleStore;
 use App\Engine\Asset\AssetServer;
 use App\Engine\Asset\AssetSource;
 use App\Engine\Asset\AssetVersioning;
+use App\Engine\Asset\BundleStore;
 use App\Engine\Auth\AccessRegistry;
 use App\Engine\Auth\Authenticators\SessionAuthenticator;
 use App\Engine\Auth\Authenticators\TokenAuthenticator;
