@@ -96,6 +96,28 @@ export function initTemporal(input) {
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.dispatchEvent(new Event('change', { bubbles: true }));
     }
+    // A hit test also catches what a clipping ancestor or a sticky header hides.
+    function visible() {
+        const box = panel.getBoundingClientRect();
+        const scope = panel.getRootNode();
+        for (let row = 0; row <= 8; row++) {
+            // Stay inside the rounded corners and just inside the top and bottom edges.
+            const y = box.top + 1 + (box.height - 2) * row / 8;
+            for (let column = 1; column <= 9; column += 2) {
+                if (!panel.contains(scope.elementFromPoint(box.left + box.width * column / 10, y))) return false;
+            }
+        }
+        return true;
+    }
+    // Open upward only when the panel is cut off below the input and whole above it.
+    function placeAbove() {
+        panel.classList.remove('lt-above');
+        if (getComputedStyle(panel).position !== 'absolute' || visible()) return false;
+        panel.classList.add('lt-above');
+        if (visible()) return true;
+        panel.classList.remove('lt-above');
+        return false;
+    }
     function open(keyboard = false) {
         if (input.disabled || input.readOnly) return;
         active?.();
@@ -156,7 +178,7 @@ export function initTemporal(input) {
                 panel.style.insetInlineEnd = '0';
             }
         }
-        panel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (!placeAbove()) panel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
 
     toggle.onclick = event => panel.hidden ? open(event.detail === 0) : close(true);

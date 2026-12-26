@@ -469,6 +469,11 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Fixed
 
+- **The date and time picker opens upward when there is no room below it.**
+  Near the bottom of a short page the panel ran past the end of the document,
+  which made the page taller and scrolled the footer up behind it. The panel
+  now opens above the input when it is cut off below and fits above, taking
+  sticky headers and scrolling containers into account.
 - Studio visual tests now use the same capture font inside template previews on Linux runners.
 
 - **The form demo now shows the image gallery on local Apache and PHP-FPM installations.**
