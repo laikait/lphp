@@ -392,8 +392,10 @@ final class StarterModulesTest extends TestCase
         $path = '/accounts/me/totp';
         $enrollment = $this->data($this->send('person', 'POST', $path . '/begin', ['current_password' => self::PASSWORD]));
         self::assertIsString($enrollment['secret']);
+        // Confirm with this step's code and sign in with the next one's: each is
+        // still in the window if a step ends before the request is checked.
         $confirmation = $this->data($this->send('person', 'POST', $path . '/confirm', [
-            'current_password' => self::PASSWORD, 'code' => Totp::code($enrollment['secret'], \time() - Totp::PERIOD),
+            'current_password' => self::PASSWORD, 'code' => Totp::code($enrollment['secret']),
         ]));
         self::assertIsArray($confirmation['recovery_codes']);
         $recovery = $confirmation['recovery_codes'][0];
@@ -413,7 +415,7 @@ final class StarterModulesTest extends TestCase
         $token = $container->get(PasswordReset::class)->token($account);
         $reset = ['token' => $token, 'password' => 'replacement-password'];
         self::assertSame(200, $this->send('person', 'POST', '/accounts/password/reset', $reset)->status());
-        $code = Totp::code($enrollment['secret']);
+        $code = Totp::code($enrollment['secret'], \time() + Totp::PERIOD);
         self::assertSame(401, $this->send('person', 'POST', '/accounts/challenge', ['code' => $code])->status());
         self::assertSame(404, $this->send('person', 'POST', '/accounts/password/reset', $reset)->status());
         self::assertSame(401, $this->send('person', 'POST', '/accounts/sign-in', $credentials)->status());
