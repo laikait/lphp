@@ -270,6 +270,7 @@
     background:var(--lt-bg); box-shadow:0 12px 34px #10253220,0 2px 6px #1025320a;
     font-size:.9rem; scroll-margin-block:1rem;
 }
+.laika-temporal .lt-panel:where(.lt-above) { top:auto; bottom:calc(100% + .5rem) }
 .laika-temporal .lt-head { display:flex; align-items:center; gap:.3rem; justify-content:center; margin-bottom:.65rem }
 .lt-head button:first-child svg { transform:rotate(90deg) }
 .lt-head button:last-child svg { transform:rotate(-90deg) }
@@ -278,8 +279,10 @@
     min-width:0; color:inherit; border:0; background:var(--lt-soft); font:inherit; font-weight:600;
     border-radius:.45rem; height:2.1rem; padding:0 .45rem; cursor:pointer;
 }
+/* The browser's arrow ignores padding; a transparent border moves it off the edge. */
+.lt-head select { border-inline-end:.4rem solid transparent }
 .lt-head select:first-of-type { flex:1 }
-.lt-head select:last-of-type { flex:none; width:5.1rem }
+.lt-head select:last-of-type { flex:none; width:5.5rem }
 .laika-temporal .lt-grid {
     display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); justify-items:center;
     row-gap:.16rem; text-align:center; font-size:.87rem;
@@ -302,7 +305,7 @@
 .laika-temporal .lt-panel :focus-visible { outline:2px solid currentColor; outline-offset:1px }
 .laika-temporal .lt-panel [aria-pressed=true]:focus-visible { outline-color:var(--lt-text) }
 @media (max-width:42rem) {
-    .laika-temporal .lt-panel { position:relative; width:100%; top:auto; margin-top:.55rem; display:block; box-shadow:0 3px 10px #10253210 }
+    .laika-temporal .lt-panel { position:relative; width:100%; inset-block:auto; margin-top:.55rem; display:block; box-shadow:0 3px 10px #10253210 }
 }
 
 /* Searchable selects keep a focusable form control for native validation. */
@@ -479,7 +482,7 @@ body:has([data-grid][data-expanded]) { overflow:hidden }
 .laika-datatable .lt-row input[data-temporal] { width:0 }
 .laika-datatable .lt-panel { width:min(21rem,calc(100vw - 2rem)) }
 .laika-sheet .laika-temporal { flex:1 1 14rem }
-.laika-sheet .lt-panel,.laika-datatable [data-inline] .lt-panel { position:relative; top:auto; display:block; margin-top:.4rem }
+.laika-sheet .lt-panel,.laika-datatable [data-inline] .lt-panel { position:relative; inset-block:auto; display:block; margin-top:.4rem }
 .laika-datatable .lt-panel[hidden] { display:none }
 [data-grid] .laika-tools [data-laika-search] { flex:1 1 14rem; gap:.5rem; align-items:end }
 [data-grid] .laika-tools [data-laika-search]:has(.lt-field) { flex-basis:100% }
@@ -502,7 +505,7 @@ body:has([data-grid][data-expanded]) { overflow:hidden }
 @container (max-width: 38rem) {
     [data-grid] .laika-tools [data-laika-search] { flex-basis:100% }
     [data-grid] .laika-tools .lt-field { flex-basis:100% }
-    [data-grid] .laika-tools .lt-panel { position:relative; display:block; top:auto; margin-top:.45rem; width:100% }
+    [data-grid] .laika-tools .lt-panel { position:relative; display:block; inset-block:auto; margin-top:.45rem; width:100% }
 }
 .laika-pages [data-page-jump] { display:flex; gap:.35rem; align-items:center; margin:0 }
 .laika-pages [data-page-jump] input[type=number] { width:6rem }

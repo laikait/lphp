@@ -1208,6 +1208,9 @@ Press Alt + Down to open from the input. In the calendar, arrow keys move
 by day or week, Page Up and Page Down move by month, and Enter or Space
 selects a day. Escape closes the panel without applying pending changes.
 
+The panel opens below the input, or above it when it only fits there. On
+narrow screens it always opens below and pushes the page down.
+
 The time selector follows the browser's 12-hour or 24-hour preference.
 Submitted values remain `YYYY-MM-DD`, `HH:mm` and `YYYY-MM-DDTHH:mm` with
 no timezone conversion. The native inputs still work without JavaScript.
