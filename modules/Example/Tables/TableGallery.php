@@ -28,7 +28,7 @@ final class TableGallery
         'sorting' => ['Sorting and pagination', 'Choose multiple sort keys and adjust the page size.'],
         'editing' => ['Inline editing', 'Create an item or open Edit in a cell. Undo restores your previous change.'],
         'actions' => ['Row and bulk actions', 'Select items to change their status. Open a row menu to duplicate, archive or restore.'],
-        'relations' => ['Relationships and trees', 'Expand a parent row and open Details to see its stock locations.'],
+        'relations' => ['Relationships and trees', 'Expand a parent row to see its children. Open Details for stock locations. A dash means no parent.'],
         'analytics' => ['Grouping and analytics', 'Compare stock by category and status. Subtotals show the displayed rows.'],
         'reports' => ['Export and reporting', 'Choose columns or select rows before downloading a report.'],
         'live' => ['Live updates', 'Stock refreshes every five seconds. Changed rows light up.'],
@@ -149,7 +149,7 @@ final class TableGallery
                     ->selectAllMatching()->advancedFilters();
                 break;
             case 'relations':
-                $table->column('parent')->relationship('family', $db->table('products'), 'parent', 'name')->tree('parent')->paginate(12)->children(static fn(array $row): array => [
+                $table->column('parent', 'Parent ID')->relationship('family', $db->table('products'), 'parent', 'name', label: 'Parent')->tree('parent')->paginate(12)->children(static fn(array $row): array => [
                     ['Location' => 'Dhaka', 'Units' => (int) ($row['stock'] / 2)],
                     ['Location' => 'Sylhet', 'Units' => (int) \ceil($row['stock'] / 2)],
                 ]);

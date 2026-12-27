@@ -403,6 +403,27 @@ body:has([data-grid][data-expanded]) { overflow:hidden }
 [data-grid].laika-native .laika-table :is(th,td),.laika-pivot :is(th,td) { padding:var(--pad) .75rem; color:var(--ink); text-align:start; background:var(--surface); border-bottom:1px solid var(--edge) }
 [data-grid].laika-native .laika-table :is(th,tr:hover td),.laika-pivot th { background:var(--subtle) }
 [data-grid] th { position:relative; font-size:.87rem }
+/* Tree rows and row details share the first cell's line. */
+[data-grid] tr:has(>td>[data-row-detail],>.laika-tree)>td { vertical-align:baseline }
+[data-grid] :is(td:has(>[data-row-detail]),.laika-tree) { line-height:1.75rem }
+[data-grid] [data-row-detail] { display:inline-block; vertical-align:top; margin:0; margin-inline-start:.6rem; padding:0 }
+[data-grid] [data-row-detail]>summary { margin:0; padding:0; font-size:.85rem; font-weight:500; line-height:1.75rem; color:var(--accent) }
+[data-grid] [data-row-detail]>table { border-collapse:collapse; margin-block:.3rem }
+[data-grid].laika-native .laika-table [data-row-detail] :is(th,td) { padding:.35rem .6rem; font-size:.85rem; background:none }
+[data-grid] button.laika-twist:not(.laika-button) { width:1.75rem; height:1.75rem; padding:0; margin:0; margin-inline-end:.5rem; line-height:1; vertical-align:top }
+[data-grid].laika-native .laika-table td.laika-tree { padding-inline-start:calc(.75rem + var(--depth,0)*1.25rem) }
+[data-grid] .laika-branch { display:inline-block; width:1.75rem; height:1.75rem; margin-inline-end:.5rem; vertical-align:top; position:relative }
+[data-grid] .laika-child::before { content:""; position:absolute; inset-inline:.85rem .2rem; inset-block:.2rem .85rem; border:solid var(--edge); border-width:0 0 1.5px; border-inline-start-width:1.5px; border-end-start-radius:.3rem }
+[data-grid] .laika-line { display:flex; align-items:flex-start }
+[data-grid] .laika-line>:is(.laika-twist,.laika-branch) { flex:none }
+[data-grid] .laika-value { align-self:baseline } /* The row's other cells align with the value. */
+[data-grid] .laika-line>[data-row-detail] { margin-inline-start:auto; padding-inline-start:.6rem }
+[data-grid] .laika-line>[data-row-detail]>summary { width:fit-content; margin-inline-start:auto }
+/* Hang the nested table below the expand button and value, so opening it barely widens the column. */
+[data-grid] .laika-line>[data-row-detail]>table { margin-inline-start:-3.6rem }
+[data-grid].laika-native .laika-table .laika-tree [data-row-detail] :is(th,td) { padding-inline:0 .75rem }
+[data-grid].laika-native .laika-table .laika-tree [data-row-detail] :is(th,td):last-child { padding-inline-end:0 }
+[data-grid] tr[data-parent]>td:empty::after { content:"—"; opacity:.55 }
 [data-grid] [data-pin] { position:sticky; z-index:1; box-shadow:1px 0 var(--edge),-1px 0 var(--edge) }
 [data-grid] thead [data-pin] { z-index:3 }
 [data-grid] .laika-grip { position:absolute; right:0; inset-block:15%; width:8px; cursor:col-resize; border-right:2px solid var(--edge); touch-action:none }
@@ -451,6 +472,7 @@ body:has([data-grid][data-expanded]) { overflow:hidden }
     [data-cards] .laika-scroll>table>thead { position:absolute; clip-path:inset(100%) }
     [data-cards] .laika-scroll>table>tbody>tr[data-key] { display:block; border-bottom:5px solid var(--edge) }
     [data-cards] .laika-scroll>table>tbody>tr[data-key]>td { display:flex; align-items:center; gap:.5rem; white-space:normal; overflow-wrap:anywhere; position:static; flex-wrap:wrap }
+    [data-grid][data-cards] .laika-line>[data-row-detail]>table { margin-inline-start:0 }
     [data-cards] td[data-label]::before { content:attr(data-label); margin-right:auto; font-weight:600 }
 }
 /* Use the embedding template's color scheme, including explicit light themes. */

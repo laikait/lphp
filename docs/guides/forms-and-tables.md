@@ -163,6 +163,8 @@ $form->select('products')->multiple(5)->options($products)->searchable()
 - Type to filter, use the arrow keys to highlight a result, press Enter
   to select it, or Escape to close. The clear button removes the selection.
   In a multi-select, use the × on a tag to remove just that item.
+- Local search ignores case and accents: `zoe` finds `Zoé`, and `Zoé` finds
+  `Zoe`. Remote endpoints receive the term as typed and do their own matching.
 - Remote queries run on open and as you type. The dropdown shows loading,
   empty and error messages. Changing a parent clears the dependent selection.
   Selected values survive searches that return different results.

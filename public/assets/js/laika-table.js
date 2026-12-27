@@ -487,10 +487,36 @@ function decorate(root,cfg,rows,previous,url,t) {
             }
         }
     }
+    if (cfg.tree) {
+        const byKey=new Map(rows.map(row=>[row.dataset.key,row]));
+        // With one level of parents, a child's value sits right under its parent's.
+        const nested=rows.some(row=>children.has(row.dataset.key) && byKey.has(row.dataset.parent));
+        for (const row of rows) {
+            const seen=new Set([row]);
+            let parent=byKey.get(row.dataset.parent);
+            while (parent && !seen.has(parent)) {
+                seen.add(parent);
+                parent=byKey.get(parent.dataset.parent);
+            }
+            const first=cell(row,cfg.columns[0]);
+            first.classList.add('laika-tree');
+            const depth=seen.size-1;
+            first.style.setProperty('--depth',nested?depth:0);
+            // One flex line keeps the marker, value and Details together at any width.
+            const value=node('span',null,{className:'laika-value'}), line=node('div',null,{className:'laika-line'});
+            const details=[...first.children].filter(el=>el.matches('[data-row-detail]'));
+            value.append(...first.childNodes);
+            line.append(value,...details);
+            if (!children.has(row.dataset.key)) line.prepend(node('span',null,{className:depth?'laika-branch laika-child':'laika-branch',ariaHidden:'true'}));
+            first.append(line);
+        }
+    }
     for (const row of rows) {
         if (!children.has(row.dataset.key)) continue;
         const expand=button('▸',()=>toggle(row,row.ariaExpanded!=='true'),t('Expand'));
-        cell(row,cfg.columns[0]).prepend(expand);
+        expand.className='laika-twist';
+        const first=cell(row,cfg.columns[0]);
+        (first.querySelector('.laika-line') || first).prepend(expand);
         function toggle(parent,show,seen=new Set()) {
             if (seen.has(parent)) return;
             seen.add(parent);

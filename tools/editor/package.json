@@ -5,6 +5,7 @@
   "scripts": {
     "test": "node document.test.mjs",
     "test:tables": "node table-test.mjs",
+    "test:select": "node select-test.mjs",
     "test:temporal": "node temporal-test.mjs",
     "test:browser": "node browser-test.mjs",
     "test:release": "node release-test.mjs",

@@ -80,8 +80,27 @@ try {
     assert.equal(await first('td[data-col=featured] input[type=checkbox]').isChecked(),false);
     await visit('relations');
     assert.equal(await page.locator('tr[data-key]:visible').count(),2);
+    const top=selector=>first(selector).evaluate(el=>el.getBoundingClientRect().top);
+    assert.ok(Math.abs(await top('.laika-twist')-await top('[data-row-detail] summary'))<6,'Expand and Details share a line');
+    assert.match(await first('td[data-col=family]').evaluate(el=>getComputedStyle(el,'::after').content),/—/);
     await click('[title=Expand]');
     assert.equal(await page.locator('tr[data-key]:visible').count(),7);
+    assert.equal(await page.locator('td[data-col=family]').nth(1).innerText(),'Tea 1');
+    const edges=await page.locator('tr[data-key]:visible td.laika-tree').evaluateAll(cells=>cells.map(el=>{
+        const range=document.createRange();
+        range.selectNodeContents(el.querySelector('.laika-value'));
+        return [range.getBoundingClientRect().left,el.querySelector('summary').getBoundingClientRect().right].map(Math.round).join();
+    }));
+    assert.equal(new Set(edges).size,1,'Parent and child values and Details line up: '+edges);
+    assert.equal(await page.locator('.laika-child:visible').count(),5);
+    const offsets=await page.locator('tr[data-key]:visible').evaluateAll(rows=>rows.map(row=>{
+        const range=document.createRange();
+        const middle=el=>{ range.selectNodeContents(el); const box=range.getBoundingClientRect(); return (box.top+box.bottom)/2; };
+        return Math.abs(middle(row.querySelector('.laika-value'))-middle(row.querySelector('[data-col=name]')));
+    }));
+    assert.ok(Math.max(...offsets)<3,'Each row shares one text line: '+offsets);
+    await click('[data-row-detail] summary');
+    assert.ok(Math.abs(await top('.laika-twist')-await top('[data-row-detail] summary'))<6,'Open Details stays on the line');
     await visit('actions');
     await click('[title=Actions]');
     await click('.laika-actions:popover-open button:has-text("Archive")');
