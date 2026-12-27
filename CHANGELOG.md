@@ -28,6 +28,12 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Changed
 
+- Tree tables mark child rows with a branch line, line up their values and
+  Details with the parent row, and show a dash in empty cells. Exported data is unchanged.
+- Searchable dropdowns ignore accents when their options are in the page:
+  `zoe` finds `Zoé`, and `Zoé` finds `Zoe`. Group labels match the same way.
+  Remote selects still send the term as typed. See
+  [search inside a dropdown](docs/guides/forms-and-tables.md#search-inside-a-dropdown).
 - **Default error, email, invoice and component templates live in the engine.**
   `errors/*`, `emails/*`, `reports/invoice` and `components/*` moved from `templates/` to
   `engine/Template/Defaults/` and are found after the application's own

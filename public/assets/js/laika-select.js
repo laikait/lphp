@@ -54,6 +54,10 @@ function replaceOptions(select, groups, keep) {
     select.replaceChildren(fragment);
 }
 
+// Local search ignores case and accents. Only U+0300 to U+036F are stripped, so
+// vowel signs in other scripts still count.
+const fold = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+
 let sequence = 0;
 let closeActive;
 
@@ -229,7 +233,7 @@ function createDropdown(select, search, cancel) {
     function results(term, preserve = false) {
         const current = preserve ? choices[index]?.id : null;
         filter = term;
-        const match = term.toLocaleLowerCase();
+        const match = fold(term);
         message('');
         displayingResults = true;
         const full = select.multiple && select.selectedOptions.length >= limit;
@@ -237,7 +241,7 @@ function createDropdown(select, search, cancel) {
         for (const option of select.options) {
             if (!option.value || option.hidden) continue;
             const group = option.closest('optgroup');
-            if (match && !option.text.toLocaleLowerCase().includes(match) && !group?.label.toLocaleLowerCase().includes(match)) continue;
+            if (match && !fold(option.text).includes(match) && !(group && fold(group.label).includes(match))) continue;
             if (group !== lastGroup) {
                 lastGroup = group;
                 container = list;
