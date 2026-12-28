@@ -845,7 +845,9 @@ try {
     );
     await page.click('[data-tool="Templates"]');
     await page.waitForSelector('.designerReady');
-    await page.getByText('Model fields', { exact: true }).click();
+    // The first preview renders after the designer is ready and moves the panels below it, so a click can miss.
+    await page.locator('.viewStudio .viewCanvas[aria-busy="false"]').waitFor();
+    await page.getByText('Model fields', { exact: true }).press('Enter');
     await page.getByLabel('Source model').selectOption('Shop/Catalog/Product');
     await page.locator('.viewStudio').getByLabel('name', { exact: true }).check();
     await page.getByText('Insert selected fields', { exact: true }).click();

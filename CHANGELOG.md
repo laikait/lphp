@@ -475,6 +475,10 @@ public, is in [`STABILITY.md`](STABILITY.md).
 
 ### Fixed
 
+- **Finding the locales of a translation scope no longer reads every message.**
+  With the database translation store, looking up which enabled locales have
+  messages in a namespace or scope now stops at the first message of each
+  locale. The result is the same; no migration is needed.
 - **The date and time picker opens upward when there is no room below it.**
   Near the bottom of a short page the panel ran past the end of the document,
   which made the page taller and scrolled the footer up behind it. The panel

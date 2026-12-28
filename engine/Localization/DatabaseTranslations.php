@@ -6,6 +6,7 @@ namespace App\Engine\Localization;
 
 use App\Engine\Database\Connection;
 use App\Engine\Database\Query\QueryBuilder;
+use App\Engine\Database\Query\RawExpression;
 
 final class DatabaseTranslations
 {
@@ -43,10 +44,12 @@ final class DatabaseTranslations
         $locales = $db->table(self::LOCALES)->select('locales.code')->where('locales.is_enabled', true)->orderBy('locales.code');
 
         if ($namespace !== TranslationCatalog::ROOT || $scope !== '') {
-            $locales = $locales->join(self::MESSAGES, 'locales.code', '=', 'translations.locale_code')
-                ->where('translations.namespace', $namespace)
-                ->where('translations.scope', $scope)
-                ->groupBy('locales.code');
+            // One matching row per locale is enough: a join would read every message to find a few codes.
+            $locales = $locales->where(new RawExpression(
+                'EXISTS (SELECT 1 FROM translations WHERE translations.locale_code = locales.code'
+                . ' AND translations.namespace = ? AND translations.scope = ?)',
+                [$namespace, $scope],
+            ));
         }
 
         $codes = [];
